@@ -1,0 +1,24 @@
+# Rust build output
+/target/
+**/*.rs.bk
+
+# ISOTOPE runtime state & secrets
+*.id
+*.vault
+server_state.json
+server_state.json.tmp
+/downloads/
+/.isotope/
+
+# Logs & temporary files
+*.log
+*.tmp
+*.swp
+*.swo
+*~
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
