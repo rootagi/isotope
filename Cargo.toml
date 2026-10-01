@@ -1,0 +1,111 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/isotope-crypto",
+    "crates/isotope-protocol",
+    "crates/isotope-vault",
+    "crates/isotope-net",
+    "crates/isotope-server",
+    "crates/isotope-textarea",
+    "crates/isotope-markdown",
+    "crates/isotope-inline",
+    "crates/isotope-tui",
+    "crates/isotope-cli",
+]
+default-members = ["crates/isotope-cli"]
+
+[workspace.package]
+version = "6.1.0"
+license = "Apache-2.0"
+authors = ["AGI <248829238+rootagi@users.noreply.github.com>"]
+repository = "https://github.com/rootagi/isotope"
+
+[workspace.dependencies]
+# Internal workspace crates
+isotope-crypto = { path = "crates/isotope-crypto" }
+isotope-protocol = { path = "crates/isotope-protocol" }
+isotope-vault = { path = "crates/isotope-vault" }
+isotope-net = { path = "crates/isotope-net" }
+isotope-server = { path = "crates/isotope-server" }
+isotope-textarea = { path = "crates/isotope-textarea" }
+isotope-markdown = { path = "crates/isotope-markdown" }
+isotope-inline = { path = "crates/isotope-inline" }
+isotope-tui = { path = "crates/isotope-tui" }
+
+# Core async & serialization
+tokio = { version = "1.0", features = ["full"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+bincode = "1.3"
+bytes = "1.4"
+chrono = { version = "0.4", features = ["serde"] }
+dashmap = "5.5"
+anyhow = "1.0"
+thiserror = "1.0"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+futures-util = "0.3"
+clap = { version = "4.0", features = ["derive"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+dirs = "5.0"
+
+# Cryptography
+snow = { version = "0.9", features = ["ring-resolver"] }
+rand = "0.8"
+rand_chacha = "0.3"
+base64 = "0.21"
+blake3 = "1.5"
+hex = "0.4"
+zeroize = { version = "1.6", features = ["derive"] }
+sha2 = "0.10"
+hmac = "0.12"
+subtle = "2"
+bs58 = "0.5"
+unsigned-varint = "0.7"
+pqcrypto-kyber = "0.8"
+pqcrypto-traits = "0.3.5"
+chacha20poly1305 = "0.10"
+argon2 = { version = "0.5.3", features = ["std"] }
+x25519-dalek = { version = "2.0", features = ["static_secrets"] }
+curve25519-dalek = { version = "4.1", features = ["rand_core"] }
+ed25519-dalek = { version = "2.1", features = ["rand_core", "zeroize"] }
+
+# TUI & Rendering (Grok-Build stack)
+ratatui = { version = "0.29", features = ["crossterm", "unstable-widget-ref", "unstable-backend-writer"] }
+ratatui-core = "0.1"
+crossterm = { version = "0.28", features = ["event-stream", "bracketed-paste"] }
+tui-scrollbar = "0.2"
+unicode-width = "0.2"
+unicode-segmentation = "1.12"
+unicode-bidi = "0.3"
+unicode-bidi-mirroring = "0.4"
+pulldown-cmark = "0.13"
+fuzzy-matcher = "0.3"
+textwrap = "0.16.2"
+syntect = { version = "5.3", default-features = false, features = ["default-onig"] }
+two-face = { version = "0.4", default-features = false, features = ["syntect-onig"] }
+anstyle = "1.0"
+anstyle-lossy = "1.1.4"
+anstyle-parse = "0.2"
+anstyle-syntect = "1.0.4"
+html-escape = "0.2"
+linkify = "0.10"
+supports-color = "3.0"
+strum = { version = "0.27", features = ["derive"] }
+url = "2"
+dark-light = "2"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+similar = "2.7"
+qrcode = "0.14"
+libc = "0.2"
+rpassword = "7.4.0"
+audiopus = "0.2.0"
+
+# Testing
+proptest = "1.0"
+pretty_assertions = "1"
+tempfile = "3"
+
+[profile.release]
+incremental = true
+lto = "thin"
