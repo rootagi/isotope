@@ -126,3 +126,124 @@ function Install-BuildTools {
         "--add", "Microsoft.VisualStudio.Component.Windows10SDK"
     ) -Wait
 
+    Write-Success "Visual Studio Build Tools installed."
+}
+
+# -- Install & Configure Tor ----------------------------------------------------
+function Install-Tor {
+    if ($SkipTor) { Write-Warn "Skipping Tor setup (--SkipTor flag)."; return }
+
+    Write-Step "Installing & Configuring Tor"
+
+    $TorDir = "C:\Tor"
+    $TorExe = "$TorDir\tor.exe"
+    $TorRcFile = "$TorDir\torrc"
+    $TorDataDir = "$TorDir\data"
+
+    if (Test-Path $TorExe) {
+        Write-Success "Tor already found at $TorExe"
+    } else {
+        Write-Info "Downloading Tor Expert Bundle for Windows..."
+        $TorVersion = "15.0.4"
+        $TorUrl = "https://archive.torproject.org/tor-package-archive/torbrowser/$TorVersion/tor-expert-bundle-windows-x86_64-$TorVersion.tar.gz"
+        $TorArchive = "$env:TEMP\tor-expert-bundle.tar.gz"
+
+        Invoke-WebRequest -Uri $TorUrl -OutFile $TorArchive -UseBasicParsing
+        Write-Success "Tor downloaded."
+
+        Write-Info "Extracting Tor..."
+        # Use tar (available in Win10 build 17063+)
+        $TorExtractDir = "$env:TEMP\tor_extract"
+        New-Item -ItemType Directory -Path $TorExtractDir -Force | Out-Null
+        & tar -xzf $TorArchive -C $TorExtractDir
+
+        # Move to C:\Tor
+        $ExtractedTorDir = Get-ChildItem $TorExtractDir -Recurse -Filter "tor.exe" | Select-Object -First 1 -ExpandProperty DirectoryName
+        New-Item -ItemType Directory -Path $TorDir -Force | Out-Null
+        Copy-Item "$ExtractedTorDir\*" -Destination $TorDir -Recurse -Force
+        Write-Success "Tor extracted to $TorDir"
+    }
+
+    # Create data directory
+    New-Item -ItemType Directory -Path $TorDataDir -Force | Out-Null
+
+    # Write torrc
+    if (-not (Test-Path $TorRcFile)) {
+        Write-Info "Creating Tor configuration at $TorRcFile..."
+        @"
+SocksPort 9050
+ControlPort 9051
+CookieAuthentication 1
+DataDirectory $TorDataDir
+"@ | Set-Content -Path $TorRcFile -Encoding UTF8
+        Write-Success "Tor config written: $TorRcFile"
+    } else {
+        Write-Success "Tor config already exists at $TorRcFile"
+    }
+
+    # Create a Tor startup script
+    $TorStartScript = "$ScriptRoot\start-tor.ps1"
+    @"
+# ISOTOPE - Start Tor Service (Windows)
+Write-Host "[*] Starting Tor..." -ForegroundColor Cyan
+Write-Host "[*] Waiting for Tor to bootstrap (100%)..."
+Write-Host "[*] Leave this window open while using ISOTOPE." -ForegroundColor Yellow
+& "C:\Tor\tor.exe" -f "C:\Tor\torrc"
+"@ | Set-Content -Path $TorStartScript -Encoding UTF8
+
+    Write-Success "Tor startup script created: $TorStartScript"
+    Write-Warn "Start Tor first with: .\start-tor.ps1  (keep it running in a separate window)"
+}
+
+# -- Build ISOTOPE --------------------------------------------------------------
+function Build-Isotope {
+    if ($SkipBuild) { Write-Warn "Skipping build (--SkipBuild flag)."; return }
+
+    Write-Step "Building ISOTOPE (Release Mode)"
+    Write-Info "Compiling cryptographic dependencies - this may take a few minutes..."
+
+    if (-not (Test-Path "$ScriptRoot\Cargo.toml")) {
+        Write-Fail "Cargo.toml not found. Run this script from the isotope project root directory."
+    }
+
+    Push-Location $ScriptRoot
+    try {
+        cargo build --release
+        Write-Success "Build complete: $ScriptRoot\target\release\isotope.exe"
+    } finally {
+        Pop-Location
+    }
+}
+
+# -- Install binary to user PATH ------------------------------------------------
+function Install-Binary {
+    if ($SkipInstall) { Write-Warn "Skipping binary install (--SkipInstall flag)."; return }
+
+    Write-Step "Installing ISOTOPE to User PATH"
+    $BinarySource = "$ScriptRoot\target\release\isotope.exe"
+
+    if (-not (Test-Path $BinarySource)) {
+        Write-Warn "Binary not found at $BinarySource. Skipping install."
+        return
+    }
+
+    $InstallDir = "$env:USERPROFILE\.local\bin"
+    New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+    Copy-Item $BinarySource -Destination "$InstallDir\isotope.exe" -Force
+
+    # Add to user PATH if not already there
+    $CurrentPath = [System.Environment]::GetEnvironmentVariable("Path", "User")
+    if ($CurrentPath -notlike "*$InstallDir*") {
+        [System.Environment]::SetEnvironmentVariable("Path", "$CurrentPath;$InstallDir", "User")
+        $env:PATH += ";$InstallDir"
+        Write-Info "Added $InstallDir to user PATH."
+        Write-Warn "Restart your terminal for 'isotope' to be available globally."
+    }
+
+    Write-Success "Installed: $InstallDir\isotope.exe"
+}
+
+# -- Generate Quick-Start Scripts -----------------------------------------------
+function Generate-QuickStart {
+    Write-Step "Generating Quick-Start Scripts"
+
