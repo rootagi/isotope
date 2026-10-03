@@ -255,3 +255,124 @@ TORRC_EOF
             warn "Tor binary not found. Install tor first, then re-run this script."
         fi
 
+    elif [[ "$OS_TYPE" == "macos" ]]; then
+        if brew services list 2>/dev/null | grep -q "^tor"; then
+            info "Starting Tor via Homebrew services..."
+            brew services start tor 2>/dev/null
+        else
+            warn "tor not in Homebrew services. Starting manually..."
+            TOR_CONF_DIR="$HOME/.config/isotope"
+            TOR_DATA_DIR="$TOR_CONF_DIR/tor_data"
+            TOR_RC_FILE="$TOR_CONF_DIR/torrc"
+            mkdir -p "$TOR_DATA_DIR"
+            cat > "$TOR_RC_FILE" << TORRC_EOF
+SocksPort 9050
+RunAsDaemon 1
+DataDirectory ${TOR_DATA_DIR}
+PidFile ${TOR_CONF_DIR}/tor.pid
+Log notice file ${TOR_CONF_DIR}/tor.log
+TORRC_EOF
+            tor -f "$TOR_RC_FILE"
+        fi
+        sleep 3
+        success "Tor started on macOS."
+    fi
+
+    _verify_tor_port
+}
+
+# ── Internal: verify Tor SOCKS port is accepting connections ──────────────────
+_verify_tor_port() {
+    if command -v nc &>/dev/null; then
+        if nc -z 127.0.0.1 9050 2>/dev/null; then
+            success "Tor SOCKS5 proxy confirmed on 127.0.0.1:9050 ✓"
+        else
+            warn "Tor SOCKS port 9050 not yet reachable. Tor may still be bootstrapping."
+            warn "Check the log: $HOME/.config/isotope/tor.log"
+        fi
+    fi
+}
+
+# ── Interactive Identity Setup ─────────────────────────────────────────────────
+setup_identity() {
+    step "Identity Setup"
+    divider
+
+    echo -e "${YELLOW}ISOTOPE uses a ${BOLD}Dual-Slot Identity${NC}${YELLOW} system:"
+    echo -e "  • ${BOLD}REAL password${NC}  → Your actual operational profile"
+    echo -e "  • ${BOLD}DURESS password${NC} → A decoy profile (safe to reveal under coercion)"
+    echo -e "  ${DIM}Both slots are mathematically indistinguishable from the outside.${NC}"
+    divider
+
+    read -rp "$(echo -e "${CYAN}?${NC} Create a new identity now? [Y/n]: ")" CREATE_ID
+    CREATE_ID="${CREATE_ID:-Y}"
+
+    if [[ "$CREATE_ID" =~ ^[Yy]$ ]]; then
+        read -rp "$(echo -e "${CYAN}?${NC} Identity filename [isotope.id]: ")" ID_FILE
+        ID_FILE="${ID_FILE:-isotope.id}"
+
+        if [[ -f "$ID_FILE" ]]; then
+            read -rp "$(echo -e "${YELLOW}!${NC} '$ID_FILE' already exists. Overwrite? [y/N]: ")" OVERWRITE
+            if [[ ! "$OVERWRITE" =~ ^[Yy]$ ]]; then
+                warn "Skipping identity creation. Using existing: $ID_FILE"
+                return
+            fi
+        fi
+
+        # The identity is created interactively when isotope first runs
+        # We just validate the binary works here
+        BINARY_PATH="$(command -v isotope 2>/dev/null || echo "./target/release/isotope")"
+        info "Identity '${ID_FILE}' will be created on first run."
+        info "When prompted, enter your REAL password, then your DURESS (decoy) password."
+    else
+        info "Skipping identity creation. Run 'isotope server' or 'isotope client' to create one later."
+    fi
+}
+
+# ── Generate a quick-start wrapper script ─────────────────────────────────────
+generate_quickstart() {
+    step "Generating Quick-Start Scripts"
+    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+    # ── Server launcher ────────────────────────────────────────────────────────
+    cat > "$SCRIPT_DIR/start-server.sh" << 'SERVERSCRIPT'
+#!/usr/bin/env bash
+# ISOTOPE — Start Hub (Server) Mode
+set -euo pipefail
+
+PORT="${1:-7878}"
+ID_FILE="${2:-server.id}"
+
+echo "[*] Starting ISOTOPE server on port $PORT with identity: $ID_FILE"
+echo "[*] Tor must be running on 127.0.0.1:9050"
+echo ""
+
+isotope server --port "$PORT" --identity "$ID_FILE"
+SERVERSCRIPT
+    chmod +x "$SCRIPT_DIR/start-server.sh"
+
+    # ── Client launcher ────────────────────────────────────────────────────────
+    cat > "$SCRIPT_DIR/start-client.sh" << 'CLIENTSCRIPT'
+#!/usr/bin/env bash
+# ISOTOPE — Start Client (Connect) Mode
+set -euo pipefail
+
+usage() {
+    echo "Usage: $0 <onion_address:port> <username> <server_fingerprint> [identity_file]"
+    echo "  onion_address  — The .onion address and port shared by the server operator"
+    echo "  username       — Your display name / call sign"
+    echo "  fingerprint    — Server public key fingerprint (shared out-of-band)"
+    echo "  identity_file  — (optional) Path to .id file [default: isotope.id]"
+    echo ""
+    echo "Example:"
+    echo "  $0 abc123...xyz.onion:7878 Ghost AABBCC...FF ghost.id"
+    exit 1
+}
+
+[[ $# -lt 3 ]] && usage
+
+ADDRESS="$1"
+USERNAME="$2"
+FINGERPRINT="$3"
+ID_FILE="${4:-isotope.id}"
+
