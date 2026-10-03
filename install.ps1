@@ -247,3 +247,130 @@ function Install-Binary {
 function Generate-QuickStart {
     Write-Step "Generating Quick-Start Scripts"
 
+    # -- Server script ----------------------------------------------------------
+    @'
+# ISOTOPE - Start Hub (Server) Mode
+param(
+    [int]$Port = 7878,
+    [string]$IdentityFile = "server.id"
+)
+Write-Host "[*] Starting ISOTOPE server on port $Port with identity: $IdentityFile" -ForegroundColor Cyan
+Write-Host "[*] Tor must be running (run .\start-tor.ps1 first)" -ForegroundColor Yellow
+Write-Host ""
+& isotope server --port $Port --identity $IdentityFile
+'@ | Set-Content -Path "$ScriptRoot\start-server.ps1" -Encoding UTF8
+
+    # -- Client script ----------------------------------------------------------
+    @'
+# ISOTOPE - Start Client (Connect) Mode
+param(
+    [Parameter(Mandatory=$true)]  [string]$Address,
+    [Parameter(Mandatory=$true)]  [string]$Username,
+    [Parameter(Mandatory=$true)]  [string]$Fingerprint,
+    [string]$IdentityFile = "isotope.id"
+)
+Write-Host "[*] Connecting to $Address as '$Username'" -ForegroundColor Cyan
+Write-Host "[*] Tor must be running (run .\start-tor.ps1 first)" -ForegroundColor Yellow
+Write-Host ""
+& isotope client `
+    --address $Address `
+    --username $Username `
+    --peer-fingerprint $Fingerprint `
+    --identity $IdentityFile
+'@ | Set-Content -Path "$ScriptRoot\start-client.ps1" -Encoding UTF8
+
+    # -- Ephemeral script -------------------------------------------------------
+    @'
+# ISOTOPE - Start Ephemeral (Zero-Trace) Client
+param(
+    [Parameter(Mandatory=$true)]  [string]$Address,
+    [Parameter(Mandatory=$true)]  [string]$Username,
+    [Parameter(Mandatory=$true)]  [string]$Fingerprint
+)
+Write-Host "[*] Starting EPHEMERAL session (no identity stored)" -ForegroundColor Cyan
+Write-Host "[*] Tor must be running (run .\start-tor.ps1 first)" -ForegroundColor Yellow
+Write-Host ""
+& isotope client `
+    --address $Address `
+    --username $Username `
+    --peer-fingerprint $Fingerprint `
+    --temp
+'@ | Set-Content -Path "$ScriptRoot\start-ephemeral.ps1" -Encoding UTF8
+
+    # -- Tor status checker -----------------------------------------------------
+    @'
+# ISOTOPE - Check Tor Connectivity
+Write-Host "[*] Checking Tor SOCKS proxy on 127.0.0.1:9050..." -ForegroundColor Cyan
+$TorTest = Test-NetConnection -ComputerName 127.0.0.1 -Port 9050 -WarningAction SilentlyContinue
+if ($TorTest.TcpTestSucceeded) {
+    Write-Host "[OK] Tor SOCKS5 port is open." -ForegroundColor Green
+} else {
+    Write-Host "[FAIL] Tor SOCKS port 9050 is NOT reachable." -ForegroundColor Red
+    Write-Host "       Start Tor with: .\start-tor.ps1" -ForegroundColor Yellow
+    exit 1
+}
+Write-Host "[*] Testing Tor network connectivity..." -ForegroundColor Cyan
+try {
+    $Response = Invoke-RestMethod -Uri "https://check.torproject.org/api/ip" `
+        -Proxy "socks5://127.0.0.1:9050" -TimeoutSec 20 -ErrorAction Stop
+    if ($Response.IsTor) {
+        Write-Host "[OK] Connected via Tor! Exit IP: $($Response.IP)" -ForegroundColor Green
+    } else {
+        Write-Host "[WARN] Tor check returned: $($Response | ConvertTo-Json)" -ForegroundColor Yellow
+    }
+} catch {
+    Write-Host "[WARN] Could not verify Tor routing (SOCKS proxy may not be supported by Invoke-RestMethod on this version)." -ForegroundColor Yellow
+    Write-Host "       Verify manually: curl --socks5-hostname 127.0.0.1:9050 https://check.torproject.org" -ForegroundColor DarkGray
+}
+'@ | Set-Content -Path "$ScriptRoot\check-tor.ps1" -Encoding UTF8
+
+    Write-Success "Quick-start scripts created:"
+    Write-Host "  -> start-server.ps1    - Launch ISOTOPE as a Hub/Server" -ForegroundColor Green
+    Write-Host "  -> start-client.ps1    - Connect to an existing Hub" -ForegroundColor Green
+    Write-Host "  -> start-ephemeral.ps1 - Connect with zero-trace ephemeral mode" -ForegroundColor Green
+    Write-Host "  -> start-tor.ps1       - Start the Tor service" -ForegroundColor Green
+    Write-Host "  -> check-tor.ps1       - Verify Tor is routing correctly" -ForegroundColor Green
+}
+
+# -- Print Summary --------------------------------------------------------------
+function Print-Summary {
+    Write-Divider
+    Write-Host ""
+    Write-Host "  ISOTOPE installation complete!" -ForegroundColor Green -NoNewline
+    Write-Host ""
+    Write-Host ""
+    Write-Host "  Quick Start (Windows):" -ForegroundColor White
+    Write-Host "  # 1. Start Tor (keep this window open):" -ForegroundColor DarkGray
+    Write-Host "  .\start-tor.ps1" -ForegroundColor Cyan
+    Write-Host ""
+    Write-Host "  # 2. Start a server:" -ForegroundColor DarkGray
+    Write-Host "  .\start-server.ps1 -Port 7878 -IdentityFile server.id" -ForegroundColor Cyan
+    Write-Host ""
+    Write-Host "  # 3. Connect as client:" -ForegroundColor DarkGray
+    Write-Host "  .\start-client.ps1 -Address abc.onion:7878 -Username Ghost -Fingerprint AABB...FF" -ForegroundColor Cyan
+    Write-Host ""
+    Write-Host "  # 4. Zero-trace ephemeral mode:" -ForegroundColor DarkGray
+    Write-Host "  .\start-ephemeral.ps1 -Address abc.onion:7878 -Username Ghost -Fingerprint AABB...FF" -ForegroundColor Cyan
+    Write-Host ""
+    Write-Host "  Emergency: Press Ctrl+X inside ISOTOPE to trigger instant panic wipe." -ForegroundColor Yellow
+    Write-Host ""
+    Write-Divider
+}
+
+# -- Main -----------------------------------------------------------------------
+Write-Banner
+
+if (-not (Test-Admin)) {
+    Write-Warn "Not running as Administrator. Some steps (Tor install, system PATH) may require elevation."
+    Write-Warn "Re-run as Administrator if you encounter permission errors."
+}
+
+Install-Choco
+Install-Git
+Install-BuildTools
+Install-Rust
+Install-Tor
+Build-Isotope
+Install-Binary
+Generate-QuickStart
+Print-Summary
