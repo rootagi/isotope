@@ -376,3 +376,126 @@ USERNAME="$2"
 FINGERPRINT="$3"
 ID_FILE="${4:-isotope.id}"
 
+echo "[*] Connecting to $ADDRESS as '$USERNAME'"
+echo "[*] Tor must be running on 127.0.0.1:9050"
+echo ""
+
+isotope client \
+    --address "$ADDRESS" \
+    --username "$USERNAME" \
+    --peer-fingerprint "$FINGERPRINT" \
+    --identity "$ID_FILE"
+CLIENTSCRIPT
+    chmod +x "$SCRIPT_DIR/start-client.sh"
+
+    # ── Ephemeral (no-trace) client launcher ───────────────────────────────────
+    cat > "$SCRIPT_DIR/start-ephemeral.sh" << 'EPHEMERALSCRIPT'
+#!/usr/bin/env bash
+# ISOTOPE — Start Ephemeral (No-Trace) Client
+# No identity file is created or stored. Session keys are lost on exit.
+set -euo pipefail
+
+usage() {
+    echo "Usage: $0 <onion_address:port> <username> <server_fingerprint>"
+    exit 1
+}
+
+[[ $# -lt 3 ]] && usage
+
+ADDRESS="$1"
+USERNAME="$2"
+FINGERPRINT="$3"
+
+echo "[*] Starting EPHEMERAL session (no identity stored)"
+echo "[*] Tor must be running on 127.0.0.1:9050"
+echo ""
+
+isotope client \
+    --address "$ADDRESS" \
+    --username "$USERNAME" \
+    --peer-fingerprint "$FINGERPRINT" \
+    --temp
+EPHEMERALSCRIPT
+    chmod +x "$SCRIPT_DIR/start-ephemeral.sh"
+
+    # ── Tor status checker ─────────────────────────────────────────────────────
+    cat > "$SCRIPT_DIR/check-tor.sh" << 'TORSCRIPT'
+#!/usr/bin/env bash
+# ISOTOPE — Check Tor Connectivity
+set -euo pipefail
+
+echo "[*] Checking Tor SOCKS proxy on 127.0.0.1:9050..."
+if nc -z 127.0.0.1 9050 2>/dev/null; then
+    echo "[OK] Tor SOCKS5 port is open."
+else
+    echo "[FAIL] Tor SOCKS port 9050 is NOT reachable."
+    echo "       Start Tor with: sudo systemctl start tor"
+    exit 1
+fi
+
+echo "[*] Testing Tor network connectivity..."
+if command -v curl &>/dev/null; then
+    RESULT=$(curl -s --socks5-hostname 127.0.0.1:9050 --max-time 20 https://check.torproject.org/api/ip 2>/dev/null || echo "FAILED")
+    if echo "$RESULT" | grep -q '"IsTor":true'; then
+        TOR_IP=$(echo "$RESULT" | grep -o '"IP":"[^"]*"' | cut -d'"' -f4)
+        echo "[OK] Connected via Tor! Exit node IP: $TOR_IP"
+    else
+        echo "[WARN] Could not confirm Tor routing. Response: $RESULT"
+    fi
+else
+    echo "[INFO] curl not found. Cannot verify Tor routing. Install curl for full diagnostics."
+fi
+TORSCRIPT
+    chmod +x "$SCRIPT_DIR/check-tor.sh"
+
+    success "Quick-start scripts created:"
+    echo -e "  ${GREEN}→${NC} ${BOLD}./start-server.sh${NC}    — Launch ISOTOPE as a Hub/Server"
+    echo -e "  ${GREEN}→${NC} ${BOLD}./start-client.sh${NC}    — Connect to an existing Hub"
+    echo -e "  ${GREEN}→${NC} ${BOLD}./start-ephemeral.sh${NC} — Connect with zero-trace ephemeral mode"
+    echo -e "  ${GREEN}→${NC} ${BOLD}./check-tor.sh${NC}       — Verify Tor is running and routing correctly"
+}
+
+# ── Final summary ──────────────────────────────────────────────────────────────
+print_summary() {
+    divider
+    echo ""
+    echo -e "${GREEN}${BOLD}  ISOTOPE installation complete!${NC}"
+    echo ""
+    echo -e "  ${BOLD}Quick Start:${NC}"
+    echo -e "  ${DIM}# Start a server (share onion address + fingerprint with team):${NC}"
+    echo -e "  ${CYAN}  ./start-server.sh 7878 my-server.id${NC}"
+    echo ""
+    echo -e "  ${DIM}# Connect as a client (persistent identity):${NC}"
+    echo -e "  ${CYAN}  ./start-client.sh <onion>.onion:7878 Ghost <FINGERPRINT>${NC}"
+    echo ""
+    echo -e "  ${DIM}# Connect with zero trace (ephemeral, no identity file):${NC}"
+    echo -e "  ${CYAN}  ./start-ephemeral.sh <onion>.onion:7878 Ghost <FINGERPRINT>${NC}"
+    echo ""
+    echo -e "  ${DIM}# Verify Tor is working:${NC}"
+    echo -e "  ${CYAN}  ./check-tor.sh${NC}"
+    echo ""
+    echo -e "  ${YELLOW}⚠  Emergency:${NC}  Press ${BOLD}Ctrl+X${NC} inside ISOTOPE to trigger instant panic wipe."
+    echo ""
+    divider
+}
+
+# ── Main ───────────────────────────────────────────────────────────────────────
+main() {
+    banner
+    detect_os
+    check_root
+    install_dependencies
+    install_rust
+
+    # Ensure cargo is in PATH for this session
+    export PATH="$HOME/.cargo/bin:$PATH"
+
+    build_isotope
+    install_binary
+    configure_tor
+    setup_identity
+    generate_quickstart
+    print_summary
+}
+
+main "$@"
