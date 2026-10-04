@@ -30,3 +30,9 @@ pub struct CryptoConfig {
     pub argon2_parallelism: u32,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UiConfig {
+    pub max_messages: usize,
+    pub max_system_logs: usize,
+}
+
