@@ -10,3 +10,12 @@ pub struct Config {
     pub ui: UiConfig,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NetworkConfig {
+    pub socks_proxy: String,
+    pub handshake_timeout_sec: u64,
+    pub read_timeout_sec: u64,
+    pub jitter_min_ms: u64,
+    pub jitter_max_ms: u64,
+}
+
