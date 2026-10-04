@@ -36,3 +36,29 @@ pub struct UiConfig {
     pub max_system_logs: usize,
 }
 
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            network: NetworkConfig {
+                socks_proxy: DEFAULT_SOCKS_PROXY.to_string(),
+                handshake_timeout_sec: HANDSHAKE_TIMEOUT_SEC,
+                read_timeout_sec: READ_TIMEOUT_SEC,
+                jitter_min_ms: 0,
+                jitter_max_ms: 30,
+            },
+            crypto: CryptoConfig {
+                wire_packet_size: WIRE_PACKET_SIZE,
+                pq_tag_size: PQ_TAG_SIZE,
+                plaintext_size: PLAINTEXT_SIZE,
+                default_id_file: DEFAULT_ID_FILE.to_string(),
+                argon2_memory_kib: 65536,
+                argon2_iterations: 3,
+                argon2_parallelism: 4,
+            },
+            ui: UiConfig {
+                max_messages: 10_000,
+                max_system_logs: 1_000,
+            },
+        }
+    }
+}
