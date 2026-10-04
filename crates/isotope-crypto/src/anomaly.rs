@@ -20,3 +20,11 @@ pub struct BehaviorProfile {
     recent_commands: VecDeque<Instant>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub enum AnomalyType {
+    HighMessageVolume { current: u32, expected: f64 },
+    UnusualActiveHour { hour: u8 },
+    ExtendedSession { duration_secs: u64, expected: u64 },
+    RapidCommands { commands_per_min: u32 },
+}
+
