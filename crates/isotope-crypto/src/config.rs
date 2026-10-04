@@ -19,3 +19,14 @@ pub struct NetworkConfig {
     pub jitter_max_ms: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CryptoConfig {
+    pub wire_packet_size: usize,
+    pub pq_tag_size: usize,
+    pub plaintext_size: usize,
+    pub default_id_file: String,
+    pub argon2_memory_kib: u32,
+    pub argon2_iterations: u32,
+    pub argon2_parallelism: u32,
+}
+
