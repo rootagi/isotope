@@ -28,3 +28,22 @@ pub enum AnomalyType {
     RapidCommands { commands_per_min: u32 },
 }
 
+impl std::fmt::Display for AnomalyType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AnomalyType::HighMessageVolume { current, expected } => {
+                write!(f, "High volume ({} msgs vs avg {:.1})", current, expected)
+            }
+            AnomalyType::UnusualActiveHour { hour } => {
+                write!(f, "Unusual active hour ({:02}:00)", hour)
+            }
+            AnomalyType::ExtendedSession { duration_secs, expected } => {
+                write!(f, "Extended session ({}s vs avg {}s)", duration_secs, expected)
+            }
+            AnomalyType::RapidCommands { commands_per_min } => {
+                write!(f, "Rapid command burst ({}/min)", commands_per_min)
+            }
+        }
+    }
+}
+
