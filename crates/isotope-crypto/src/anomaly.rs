@@ -6,3 +6,17 @@ use std::time::{Duration, Instant};
 const RAPID_COMMAND_WINDOW: Duration = Duration::from_secs(60);
 const RAPID_COMMAND_THRESHOLD: usize = 30;
 
+#[derive(Default, Serialize, Deserialize)]
+pub struct BehaviorProfile {
+    avg_messages_per_session: f64,
+    avg_session_duration_secs: u64,
+    active_hours: [u32; 24],
+    sessions_counted: u32,
+    #[serde(skip)]
+    current_session_messages: u32,
+    #[serde(skip)]
+    current_session_start: Option<Instant>,
+    #[serde(skip)]
+    recent_commands: VecDeque<Instant>,
+}
+
