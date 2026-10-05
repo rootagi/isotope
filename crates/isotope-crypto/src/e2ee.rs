@@ -97,3 +97,20 @@ impl E2eeIdentity {
     }
 }
 
+impl PreKeyBundle {
+    /// Verify Ed25519 signatures over both the X25519 Signed PreKey and Kyber-1024 PK.
+    pub fn verify_signatures(&self) -> Result<()> {
+        let vk = VerifyingKey::from_bytes(&self.identity_verify_key)
+            .map_err(|_| anyhow!("Invalid Ed25519 identity key"))?;
+        let spk_sig = Signature::from_slice(&self.signed_prekey_sig)
+            .map_err(|_| anyhow!("Invalid SPK signature bytes"))?;
+        vk.verify(&self.signed_prekey_x25519, &spk_sig)
+            .map_err(|_| anyhow!("SPK signature verification failed"))?;
+        let kpk_sig = Signature::from_slice(&self.kyber_pk_sig)
+            .map_err(|_| anyhow!("Invalid Kyber PK signature bytes"))?;
+        vk.verify(&self.kyber_pk, &kpk_sig)
+            .map_err(|_| anyhow!("Kyber PK signature verification failed"))?;
+        Ok(())
+    }
+}
+
