@@ -30,3 +30,16 @@ use zeroize::Zeroize;
 
 const MAX_SKIPPED_KEYS: usize = 256;
 
+/// Public prekey bundle published to the Zero-Knowledge Hub directory so peers can initiate
+/// asynchronous hybrid PQXDH + Double Ratchet Direct Messages even while we are offline.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PreKeyBundle {
+    pub handle: String,
+    pub identity_verify_key: [u8; 32],
+    pub signed_prekey_x25519: [u8; 32],
+    pub signed_prekey_sig: Vec<u8>,
+    pub kyber_pk: Vec<u8>,
+    pub kyber_pk_sig: Vec<u8>,
+    pub one_time_prekey: Option<[u8; 32]>,
+}
+
