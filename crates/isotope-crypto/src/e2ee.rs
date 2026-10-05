@@ -114,3 +114,11 @@ impl PreKeyBundle {
     }
 }
 
+/// Initial PQXDH handshake header attached to the first Double Ratchet message.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PqxdhInit {
+    pub sender_ephemeral_x25519: [u8; 32],
+    pub kyber_ciphertext: Vec<u8>,
+    pub used_opk: Option<[u8; 32]>,
+}
+
