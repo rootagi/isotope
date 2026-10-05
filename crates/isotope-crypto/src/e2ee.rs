@@ -28,3 +28,5 @@ use serde::{Deserialize, Serialize};
 use x25519_dalek::{PublicKey as X25519Public, StaticSecret as X25519Secret};
 use zeroize::Zeroize;
 
+const MAX_SKIPPED_KEYS: usize = 256;
+
