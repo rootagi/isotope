@@ -52,3 +52,48 @@ pub struct E2eeIdentity {
     pub one_time_prekeys: HashMap<[u8; 32], X25519Secret>,
 }
 
+impl E2eeIdentity {
+    /// Generate a fresh Ed25519 + X25519 SPK + Kyber-1024 + 8 One-Time PreKeys bundle.
+    pub fn generate() -> Self {
+        let signing_key = SigningKey::generate(&mut OsRng);
+        let signed_prekey_secret = X25519Secret::random_from_rng(OsRng);
+        let (kyber_pk, kyber_sk) = kyber1024::keypair();
+        let mut one_time_prekeys = HashMap::new();
+        for _ in 0..8 {
+            let sk = X25519Secret::random_from_rng(OsRng);
+            let pk = X25519Public::from(&sk).to_bytes();
+            one_time_prekeys.insert(pk, sk);
+        }
+        Self {
+            signing_key,
+            signed_prekey_secret,
+            kyber_pk,
+            kyber_sk,
+            one_time_prekeys,
+        }
+    }
+
+    pub fn verifying_key_bytes(&self) -> [u8; 32] {
+        self.signing_key.verifying_key().to_bytes()
+    }
+
+    /// Export a signed public `PreKeyBundle` safe to publish on an untrusted Hub.
+    pub fn export_bundle(&self, handle: &str) -> PreKeyBundle {
+        let spk_pub = X25519Public::from(&self.signed_prekey_secret).to_bytes();
+        let spk_sig = self.signing_key.sign(&spk_pub).to_bytes().to_vec();
+        let kpk_bytes = self.kyber_pk.as_bytes().to_vec();
+        let kpk_sig = self.signing_key.sign(&kpk_bytes).to_bytes().to_vec();
+        let opk = self.one_time_prekeys.keys().next().copied();
+
+        PreKeyBundle {
+            handle: handle.to_string(),
+            identity_verify_key: self.verifying_key_bytes(),
+            signed_prekey_x25519: spk_pub,
+            signed_prekey_sig: spk_sig,
+            kyber_pk: kpk_bytes,
+            kyber_pk_sig: kpk_sig,
+            one_time_prekey: opk,
+        }
+    }
+}
+
