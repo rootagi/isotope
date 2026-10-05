@@ -43,3 +43,12 @@ pub struct PreKeyBundle {
     pub one_time_prekey: Option<[u8; 32]>,
 }
 
+/// Local long-term + medium-term E2EE key material held in memory / encrypted Vault.
+pub struct E2eeIdentity {
+    pub signing_key: SigningKey,
+    pub signed_prekey_secret: X25519Secret,
+    pub kyber_pk: kyber1024::PublicKey,
+    pub kyber_sk: kyber1024::SecretKey,
+    pub one_time_prekeys: HashMap<[u8; 32], X25519Secret>,
+}
+
