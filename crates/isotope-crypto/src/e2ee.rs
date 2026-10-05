@@ -122,3 +122,11 @@ pub struct PqxdhInit {
     pub used_opk: Option<[u8; 32]>,
 }
 
+/// Per-message Double Ratchet header (authenticated via AEAD AAD).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RatchetHeader {
+    pub dh_pub: [u8; 32],
+    pub prev_chain_len: u32,
+    pub msg_num: u32,
+}
+
