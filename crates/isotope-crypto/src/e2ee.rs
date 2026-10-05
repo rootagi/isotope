@@ -130,3 +130,11 @@ pub struct RatchetHeader {
     pub msg_num: u32,
 }
 
+/// Opaque end-to-end encrypted Direct Message envelope transmitted through the Hub.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RatchetEnvelope {
+    pub pqxdh: Option<PqxdhInit>,
+    pub header: RatchetHeader,
+    pub ciphertext: Vec<u8>,
+}
+
