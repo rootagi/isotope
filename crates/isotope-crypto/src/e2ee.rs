@@ -400,3 +400,11 @@ fn derive_msg_nonce(msg_key: &[u8; 32], msg_num: u32) -> [u8; 12] {
     n
 }
 
+fn header_aad(header: &RatchetHeader) -> [u8; 40] {
+    let mut aad = [0u8; 40];
+    aad[..32].copy_from_slice(&header.dh_pub);
+    aad[32..36].copy_from_slice(&header.prev_chain_len.to_be_bytes());
+    aad[36..40].copy_from_slice(&header.msg_num.to_be_bytes());
+    aad
+}
+
