@@ -378,3 +378,16 @@ fn kdf_rk(rk: &[u8; 32], dh_out: &[u8]) -> ([u8; 32], [u8; 32]) {
     (new_rk, ck)
 }
 
+fn kdf_ck(ck: &[u8; 32]) -> ([u8; 32], [u8; 32]) {
+    let mut next_ck = [0u8; 32];
+    let mut msg_key = [0u8; 32];
+    let mut h1 = blake3::Hasher::new_keyed(ck);
+    h1.update(b"ISOTOPE-V6-CK-NEXT");
+    next_ck.copy_from_slice(h1.finalize().as_bytes());
+
+    let mut h2 = blake3::Hasher::new_keyed(ck);
+    h2.update(b"ISOTOPE-V6-CK-MSG");
+    msg_key.copy_from_slice(h2.finalize().as_bytes());
+    (next_ck, msg_key)
+}
+
