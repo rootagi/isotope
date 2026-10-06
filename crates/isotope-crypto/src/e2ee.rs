@@ -366,3 +366,15 @@ impl DoubleRatchetSession {
     }
 }
 
+fn kdf_rk(rk: &[u8; 32], dh_out: &[u8]) -> ([u8; 32], [u8; 32]) {
+    let mut h = blake3::Hasher::new_keyed(rk);
+    h.update(b"ISOTOPE-V6-DR-RK");
+    h.update(dh_out);
+    let mut xof = h.finalize_xof();
+    let mut new_rk = [0u8; 32];
+    let mut ck = [0u8; 32];
+    xof.fill(&mut new_rk);
+    xof.fill(&mut ck);
+    (new_rk, ck)
+}
+
