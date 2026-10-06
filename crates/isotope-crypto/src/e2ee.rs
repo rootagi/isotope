@@ -152,3 +152,18 @@ pub struct DoubleRatchetSession {
     pending_pqxdh: Option<PqxdhInit>,
 }
 
+impl Drop for DoubleRatchetSession {
+    fn drop(&mut self) {
+        self.root_key.zeroize();
+        if let Some(ref mut k) = self.send_chain_key {
+            k.zeroize();
+        }
+        if let Some(ref mut k) = self.recv_chain_key {
+            k.zeroize();
+        }
+        for (_, mut k) in self.skipped.drain() {
+            k.zeroize();
+        }
+    }
+}
+
