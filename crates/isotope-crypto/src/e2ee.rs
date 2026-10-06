@@ -391,3 +391,12 @@ fn kdf_ck(ck: &[u8; 32]) -> ([u8; 32], [u8; 32]) {
     (next_ck, msg_key)
 }
 
+fn derive_msg_nonce(msg_key: &[u8; 32], msg_num: u32) -> [u8; 12] {
+    let mut h = blake3::Hasher::new_keyed(msg_key);
+    h.update(b"ISOTOPE-V6-NONCE");
+    h.update(&msg_num.to_be_bytes());
+    let mut n = [0u8; 12];
+    n.copy_from_slice(&h.finalize().as_bytes()[..12]);
+    n
+}
+
