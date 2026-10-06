@@ -167,3 +167,202 @@ impl Drop for DoubleRatchetSession {
     }
 }
 
+impl DoubleRatchetSession {
+    /// Initiator (Alice) establishes a PQXDH + Double Ratchet session from Bob's `PreKeyBundle`.
+    pub fn init_alice(peer_bundle: &PreKeyBundle) -> Result<Self> {
+        peer_bundle.verify_signatures()?;
+        let eph_sk = X25519Secret::random_from_rng(OsRng);
+        let eph_pub = X25519Public::from(&eph_sk).to_bytes();
+
+        let spk_pub = X25519Public::from(peer_bundle.signed_prekey_x25519);
+        let dh1 = eph_sk.diffie_hellman(&spk_pub);
+
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(b"ISOTOPE-V6-PQXDH-ROOT");
+        hasher.update(dh1.as_bytes());
+
+        if let Some(opk_bytes) = peer_bundle.one_time_prekey {
+            let opk_pub = X25519Public::from(opk_bytes);
+            let dh2 = eph_sk.diffie_hellman(&opk_pub);
+            hasher.update(dh2.as_bytes());
+        }
+
+        let kpk = kyber1024::PublicKey::from_bytes(&peer_bundle.kyber_pk)
+            .map_err(|_| anyhow!("Invalid peer Kyber-1024 public key"))?;
+        let (k_ss, k_ct) = kyber1024::encapsulate(&kpk);
+        hasher.update(k_ss.as_bytes());
+
+        let initial_root: [u8; 32] = *hasher.finalize().as_bytes();
+
+        // Perform initial Alice DH ratchet step against Bob's SPK so Alice can send immediately
+        let dh_self = X25519Secret::random_from_rng(OsRng);
+        let dh_out = dh_self.diffie_hellman(&spk_pub);
+        let (root_key, send_chain) = kdf_rk(&initial_root, dh_out.as_bytes());
+
+        Ok(Self {
+            root_key,
+            dh_self,
+            dh_remote: Some(peer_bundle.signed_prekey_x25519),
+            send_chain_key: Some(send_chain),
+            recv_chain_key: None,
+            send_num: 0,
+            recv_num: 0,
+            prev_send_len: 0,
+            skipped: HashMap::new(),
+            pending_pqxdh: Some(PqxdhInit {
+                sender_ephemeral_x25519: eph_pub,
+                kyber_ciphertext: k_ct.as_bytes().to_vec(),
+                used_opk: peer_bundle.one_time_prekey,
+            }),
+        })
+    }
+
+    /// Responder (Bob) initializes from an incoming `PqxdhInit` attached to Alice's first message.
+    pub fn init_bob(local: &mut E2eeIdentity, init: &PqxdhInit) -> Result<Self> {
+        let alice_eph = X25519Public::from(init.sender_ephemeral_x25519);
+        let dh1 = local.signed_prekey_secret.diffie_hellman(&alice_eph);
+
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(b"ISOTOPE-V6-PQXDH-ROOT");
+        hasher.update(dh1.as_bytes());
+
+        if let Some(opk_pub) = init.used_opk {
+            if let Some(opk_sk) = local.one_time_prekeys.remove(&opk_pub) {
+                let dh2 = opk_sk.diffie_hellman(&alice_eph);
+                hasher.update(dh2.as_bytes());
+            } else {
+                bail!("Referenced One-Time PreKey already consumed or unknown");
+            }
+        }
+
+        let ct = kyber1024::Ciphertext::from_bytes(&init.kyber_ciphertext)
+            .map_err(|_| anyhow!("Invalid Kyber-1024 ciphertext in PQXDH init"))?;
+        let k_ss = kyber1024::decapsulate(&ct, &local.kyber_sk);
+        hasher.update(k_ss.as_bytes());
+
+        let initial_root: [u8; 32] = *hasher.finalize().as_bytes();
+
+        // Bob starts with his SPK as his initial ratchet DH keypair
+        let dh_self = X25519Secret::from(local.signed_prekey_secret.to_bytes());
+        Ok(Self {
+            root_key: initial_root,
+            dh_self,
+            dh_remote: None,
+            send_chain_key: None,
+            recv_chain_key: None,
+            send_num: 0,
+            recv_num: 0,
+            prev_send_len: 0,
+            skipped: HashMap::new(),
+            pending_pqxdh: None,
+        })
+    }
+
+    /// Encrypt a plaintext payload under the next sending chain message key.
+    pub fn encrypt(&mut self, plaintext: &[u8]) -> Result<RatchetEnvelope> {
+        let ck = self
+            .send_chain_key
+            .ok_or_else(|| anyhow!("Double Ratchet send chain not initialized"))?;
+        let (next_ck, mut msg_key) = kdf_ck(&ck);
+        self.send_chain_key = Some(next_ck);
+
+        let header = RatchetHeader {
+            dh_pub: X25519Public::from(&self.dh_self).to_bytes(),
+            prev_chain_len: self.prev_send_len,
+            msg_num: self.send_num,
+        };
+        self.send_num = self.send_num.saturating_add(1);
+
+        let aad = header_aad(&header);
+        let nonce_bytes = derive_msg_nonce(&msg_key, header.msg_num);
+        let cipher = ChaCha20Poly1305::new(Key::from_slice(&msg_key));
+        let ciphertext = cipher
+            .encrypt(
+                Nonce::from_slice(&nonce_bytes),
+                Payload {
+                    msg: plaintext,
+                    aad: &aad,
+                },
+            )
+            .map_err(|_| anyhow!("Double Ratchet AEAD encrypt failed"))?;
+        msg_key.zeroize();
+
+        Ok(RatchetEnvelope {
+            pqxdh: self.pending_pqxdh.take(),
+            header,
+            ciphertext,
+        })
+    }
+
+    /// Decrypt an incoming `RatchetEnvelope`, handling DH ratchet steps and out-of-order messages.
+    pub fn decrypt(&mut self, env: &RatchetEnvelope) -> Result<Vec<u8>> {
+        // 1. Check skipped-message keys first (out-of-order delivery)
+        if let Some(mut mk) = self.skipped.remove(&(env.header.dh_pub, env.header.msg_num)) {
+            let pt = decrypt_with_key(&mk, &env.header, &env.ciphertext);
+            mk.zeroize();
+            return pt;
+        }
+
+        // 2. If peer rotated their DH public key, skip remaining messages in old chain & DH ratchet
+        if self.dh_remote != Some(env.header.dh_pub) {
+            self.skip_message_keys(env.header.prev_chain_len)?;
+            self.dh_ratchet(env.header.dh_pub)?;
+        }
+
+        // 3. Advance receive chain to `env.header.msg_num` (stashing any skipped keys)
+        self.skip_message_keys(env.header.msg_num)?;
+        let ck = self
+            .recv_chain_key
+            .ok_or_else(|| anyhow!("Receive chain uninitialized"))?;
+        let (next_ck, mut mk) = kdf_ck(&ck);
+        self.recv_chain_key = Some(next_ck);
+        self.recv_num = self.recv_num.saturating_add(1);
+
+        let pt = decrypt_with_key(&mk, &env.header, &env.ciphertext);
+        mk.zeroize();
+        pt
+    }
+
+    fn skip_message_keys(&mut self, until: u32) -> Result<()> {
+        if self.recv_num.saturating_add(MAX_SKIPPED_KEYS as u32) < until {
+            bail!("Too many skipped Double Ratchet messages (> {MAX_SKIPPED_KEYS})");
+        }
+        if let (Some(mut ck), Some(remote_dh)) = (self.recv_chain_key, self.dh_remote) {
+            while self.recv_num < until {
+                let (next_ck, mk) = kdf_ck(&ck);
+                ck = next_ck;
+                if self.skipped.len() >= MAX_SKIPPED_KEYS {
+                    // Evict an arbitrary old skipped key to bound memory
+                    if let Some(first_key) = self.skipped.keys().next().copied() {
+                        self.skipped.remove(&first_key);
+                    }
+                }
+                self.skipped.insert((remote_dh, self.recv_num), mk);
+                self.recv_num = self.recv_num.saturating_add(1);
+            }
+            self.recv_chain_key = Some(ck);
+        }
+        Ok(())
+    }
+
+    fn dh_ratchet(&mut self, new_remote_dh: [u8; 32]) -> Result<()> {
+        self.prev_send_len = self.send_num;
+        self.send_num = 0;
+        self.recv_num = 0;
+        self.dh_remote = Some(new_remote_dh);
+
+        let remote_pk = X25519Public::from(new_remote_dh);
+        let dh_recv = self.dh_self.diffie_hellman(&remote_pk);
+        let (rk1, recv_ck) = kdf_rk(&self.root_key, dh_recv.as_bytes());
+        self.root_key = rk1;
+        self.recv_chain_key = Some(recv_ck);
+
+        self.dh_self = X25519Secret::random_from_rng(OsRng);
+        let dh_send = self.dh_self.diffie_hellman(&remote_pk);
+        let (rk2, send_ck) = kdf_rk(&self.root_key, dh_send.as_bytes());
+        self.root_key = rk2;
+        self.send_chain_key = Some(send_ck);
+        Ok(())
+    }
+}
+
