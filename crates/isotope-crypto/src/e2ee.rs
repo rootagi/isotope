@@ -138,3 +138,17 @@ pub struct RatchetEnvelope {
     pub ciphertext: Vec<u8>,
 }
 
+/// Active Double Ratchet session state with a specific peer.
+pub struct DoubleRatchetSession {
+    root_key: [u8; 32],
+    dh_self: X25519Secret,
+    dh_remote: Option<[u8; 32]>,
+    send_chain_key: Option<[u8; 32]>,
+    recv_chain_key: Option<[u8; 32]>,
+    send_num: u32,
+    recv_num: u32,
+    prev_send_len: u32,
+    skipped: HashMap<([u8; 32], u32), [u8; 32]>,
+    pending_pqxdh: Option<PqxdhInit>,
+}
+
