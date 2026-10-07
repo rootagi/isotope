@@ -15,3 +15,13 @@ pub struct SoftwareHsm {
     keypair: Option<ZeroizableKeypair>,
 }
 
+impl SoftwareHsm {
+    pub fn new() -> Self {
+        Self { keypair: None }
+    }
+
+    pub fn load_keypair(&mut self, keypair: ZeroizableKeypair) {
+        self.keypair = Some(keypair);
+    }
+}
+
