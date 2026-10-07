@@ -536,3 +536,12 @@ impl ChannelSenderKey {
     }
 }
 
+/// Receiver ratchet state for a single remote member in a `#channel`.
+pub struct PeerSenderKeyState {
+    pub epoch: u32,
+    pub iteration: u32,
+    chain_key: [u8; 32],
+    verify_key: VerifyingKey,
+    skipped: HashMap<u32, [u8; 32]>,
+}
+
