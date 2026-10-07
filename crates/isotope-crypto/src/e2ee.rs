@@ -459,3 +459,9 @@ pub struct ChannelSenderKey {
     signing_key: SigningKey,
 }
 
+impl Drop for ChannelSenderKey {
+    fn drop(&mut self) {
+        self.chain_key.zeroize();
+    }
+}
+
