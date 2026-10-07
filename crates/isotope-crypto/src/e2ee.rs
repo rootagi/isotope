@@ -449,3 +449,13 @@ pub struct SenderKeyMessage {
     pub signature: Vec<u8>,
 }
 
+/// Local sender state for a `#channel` (owns the signing key and ratcheting chain key).
+pub struct ChannelSenderKey {
+    pub channel: String,
+    pub sender: String,
+    pub epoch: u32,
+    pub iteration: u32,
+    chain_key: [u8; 32],
+    signing_key: SigningKey,
+}
+
