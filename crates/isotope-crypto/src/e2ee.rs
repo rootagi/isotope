@@ -620,3 +620,14 @@ impl PeerSenderKeyState {
     }
 }
 
+fn sender_key_aad(channel: &str, sender: &str, epoch: u32, iter: u32) -> Vec<u8> {
+    let mut aad = Vec::with_capacity(channel.len() + sender.len() + 16);
+    aad.extend_from_slice(b"ISO-SK6:");
+    aad.extend_from_slice(channel.as_bytes());
+    aad.push(0);
+    aad.extend_from_slice(sender.as_bytes());
+    aad.extend_from_slice(&epoch.to_be_bytes());
+    aad.extend_from_slice(&iter.to_be_bytes());
+    aad
+}
+
