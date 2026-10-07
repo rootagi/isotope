@@ -638,3 +638,57 @@ fn sender_key_sig_input(aad: &[u8], ciphertext: &[u8]) -> [u8; 32] {
     *h.finalize().as_bytes()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pqxdh_double_ratchet_bidirectional_and_out_of_order() {
+        let mut bob_id = E2eeIdentity::generate();
+        let bob_bundle = bob_id.export_bundle("bob");
+
+        let mut alice = DoubleRatchetSession::init_alice(&bob_bundle).unwrap();
+        let m1 = alice.encrypt(b"hello bob, quantum safe!").unwrap();
+        let m2 = alice.encrypt(b"message two (arrives late)").unwrap();
+        let m3 = alice.encrypt(b"message three (arrives early)").unwrap();
+
+        let init = m1.pqxdh.as_ref().expect("first message carries PQXDH init");
+        let mut bob = DoubleRatchetSession::init_bob(&mut bob_id, init).unwrap();
+
+        // Decrypt m1, then m3 BEFORE m2 (out-of-order!)
+        assert_eq!(bob.decrypt(&m1).unwrap(), b"hello bob, quantum safe!");
+        assert_eq!(bob.decrypt(&m3).unwrap(), b"message three (arrives early)");
+        assert_eq!(bob.decrypt(&m2).unwrap(), b"message two (arrives late)");
+
+        // Replay of m2 must fail (skipped key already consumed!)
+        assert!(bob.decrypt(&m2).is_err());
+
+        // Bob replies (triggers DH ratchet step!), then Alice replies (another DH ratchet step!)
+        let b1 = bob.encrypt(b"copy that alice, ratcheting back").unwrap();
+        assert_eq!(alice.decrypt(&b1).unwrap(), b"copy that alice, ratcheting back");
+
+        let a4 = alice.encrypt(b"post-compromise secure reply").unwrap();
+        assert_eq!(bob.decrypt(&a4).unwrap(), b"post-compromise secure reply");
+
+        // Ensure Hub ciphertext reveals zero plaintext
+        assert!(!a4.ciphertext.windows(4).any(|w| w == b"post"));
+    }
+
+    #[test]
+    fn sender_keys_encrypt_out_of_order_and_epoch_revocation() {
+        let mut alice_sk = ChannelSenderKey::generate("ops", "alice", 1);
+        let dist = alice_sk.distribution();
+        let mut bob_rx = PeerSenderKeyState::from_distribution(&dist).unwrap();
+
+        let c0 = alice_sk.encrypt(b"zero-knowledge channel msg 0").unwrap();
+        let c1 = alice_sk.encrypt(b"zero-knowledge channel msg 1").unwrap();
+
+        assert_eq!(bob_rx.decrypt(&c1).unwrap(), b"zero-knowledge channel msg 1");
+        assert_eq!(bob_rx.decrypt(&c0).unwrap(), b"zero-knowledge channel msg 0");
+
+        // After rotation (e.g., Bob was kicked), Bob cannot decrypt epoch 2
+        let _new_dist = alice_sk.rotate();
+        let c2 = alice_sk.encrypt(b"secret after bob removed").unwrap();
+        assert!(bob_rx.decrypt(&c2).is_err());
+    }
+}
