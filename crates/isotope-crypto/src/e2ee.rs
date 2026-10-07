@@ -427,3 +427,14 @@ fn decrypt_with_key(msg_key: &[u8; 32], header: &RatchetHeader, ciphertext: &[u8
 // Sender Keys for Zero-Knowledge Multi-User #channels
 // ---------------------------------------------------------------------------
 
+/// Distribution payload sent (pairwise-encrypted) to channel peers when joining or rotating keys.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SenderKeyDistribution {
+    pub channel: String,
+    pub sender: String,
+    pub epoch: u32,
+    pub iteration: u32,
+    pub chain_key: [u8; 32],
+    pub verify_key: [u8; 32],
+}
+
