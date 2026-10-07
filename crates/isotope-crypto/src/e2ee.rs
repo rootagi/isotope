@@ -545,3 +545,12 @@ pub struct PeerSenderKeyState {
     skipped: HashMap<u32, [u8; 32]>,
 }
 
+impl Drop for PeerSenderKeyState {
+    fn drop(&mut self) {
+        self.chain_key.zeroize();
+        for (_, mut k) in self.skipped.drain() {
+            k.zeroize();
+        }
+    }
+}
+
