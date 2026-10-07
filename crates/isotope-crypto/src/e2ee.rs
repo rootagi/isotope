@@ -408,3 +408,22 @@ fn header_aad(header: &RatchetHeader) -> [u8; 40] {
     aad
 }
 
+fn decrypt_with_key(msg_key: &[u8; 32], header: &RatchetHeader, ciphertext: &[u8]) -> Result<Vec<u8>> {
+    let aad = header_aad(header);
+    let nonce_bytes = derive_msg_nonce(msg_key, header.msg_num);
+    let cipher = ChaCha20Poly1305::new(Key::from_slice(msg_key));
+    cipher
+        .decrypt(
+            Nonce::from_slice(&nonce_bytes),
+            Payload {
+                msg: ciphertext,
+                aad: &aad,
+            },
+        )
+        .map_err(|_| anyhow!("Double Ratchet AEAD decrypt/auth failed"))
+}
+
+// ---------------------------------------------------------------------------
+// Sender Keys for Zero-Knowledge Multi-User #channels
+// ---------------------------------------------------------------------------
+
