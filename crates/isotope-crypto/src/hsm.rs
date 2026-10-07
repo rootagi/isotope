@@ -25,3 +25,9 @@ impl SoftwareHsm {
     }
 }
 
+impl Default for SoftwareHsm {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
