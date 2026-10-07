@@ -631,3 +631,10 @@ fn sender_key_aad(channel: &str, sender: &str, epoch: u32, iter: u32) -> Vec<u8>
     aad
 }
 
+fn sender_key_sig_input(aad: &[u8], ciphertext: &[u8]) -> [u8; 32] {
+    let mut h = blake3::Hasher::new();
+    h.update(aad);
+    h.update(ciphertext);
+    *h.finalize().as_bytes()
+}
+
