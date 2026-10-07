@@ -554,3 +554,69 @@ impl Drop for PeerSenderKeyState {
     }
 }
 
+impl PeerSenderKeyState {
+    pub fn from_distribution(dist: &SenderKeyDistribution) -> Result<Self> {
+        let verify_key = VerifyingKey::from_bytes(&dist.verify_key)
+            .map_err(|_| anyhow!("Invalid SenderKey Ed25519 verify key"))?;
+        Ok(Self {
+            epoch: dist.epoch,
+            iteration: dist.iteration,
+            chain_key: dist.chain_key,
+            verify_key,
+            skipped: HashMap::new(),
+        })
+    }
+
+    pub fn decrypt(&mut self, msg: &SenderKeyMessage) -> Result<Vec<u8>> {
+        if msg.epoch != self.epoch {
+            bail!(
+                "SenderKey epoch mismatch (expected {}, got {})",
+                self.epoch,
+                msg.epoch
+            );
+        }
+        let aad = sender_key_aad(&msg.channel, &msg.sender, msg.epoch, msg.iteration);
+        let sig_input = sender_key_sig_input(&aad, &msg.ciphertext);
+        let sig = Signature::from_slice(&msg.signature)
+            .map_err(|_| anyhow!("Malformed SenderKey signature"))?;
+        self.verify_key
+            .verify(&sig_input, &sig)
+            .map_err(|_| anyhow!("SenderKey Ed25519 signature verification failed"))?;
+
+        let mut mk = if let Some(k) = self.skipped.remove(&msg.iteration) {
+            k
+        } else {
+            if msg.iteration < self.iteration {
+                bail!("Replayed or expired SenderKey iteration {}", msg.iteration);
+            }
+            if msg.iteration - self.iteration > MAX_SKIPPED_KEYS as u32 {
+                bail!("SenderKey skipped iteration gap too large");
+            }
+            while self.iteration < msg.iteration {
+                let (next_ck, skip_mk) = kdf_ck(&self.chain_key);
+                self.chain_key = next_ck;
+                self.skipped.insert(self.iteration, skip_mk);
+                self.iteration = self.iteration.saturating_add(1);
+            }
+            let (next_ck, current_mk) = kdf_ck(&self.chain_key);
+            self.chain_key = next_ck;
+            self.iteration = self.iteration.saturating_add(1);
+            current_mk
+        };
+
+        let nonce_bytes = derive_msg_nonce(&mk, msg.iteration);
+        let cipher = ChaCha20Poly1305::new(Key::from_slice(&mk));
+        let pt = cipher
+            .decrypt(
+                Nonce::from_slice(&nonce_bytes),
+                Payload {
+                    msg: &msg.ciphertext,
+                    aad: &aad,
+                },
+            )
+            .map_err(|_| anyhow!("SenderKey AEAD decrypt failed"));
+        mk.zeroize();
+        pt
+    }
+}
+
