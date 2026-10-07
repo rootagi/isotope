@@ -465,3 +465,74 @@ impl Drop for ChannelSenderKey {
     }
 }
 
+impl ChannelSenderKey {
+    pub fn generate(channel: &str, sender: &str, epoch: u32) -> Self {
+        let mut chain_key = [0u8; 32];
+        OsRng.fill_bytes(&mut chain_key);
+        let signing_key = SigningKey::generate(&mut OsRng);
+        Self {
+            channel: channel.to_string(),
+            sender: sender.to_string(),
+            epoch,
+            iteration: 0,
+            chain_key,
+            signing_key,
+        }
+    }
+
+    pub fn distribution(&self) -> SenderKeyDistribution {
+        SenderKeyDistribution {
+            channel: self.channel.clone(),
+            sender: self.sender.clone(),
+            epoch: self.epoch,
+            iteration: self.iteration,
+            chain_key: self.chain_key,
+            verify_key: self.signing_key.verifying_key().to_bytes(),
+        }
+    }
+
+    /// Rotate to `epoch + 1` with fresh CSPRNG chain & signing keys (e.g., after kick/leave).
+    pub fn rotate(&mut self) -> SenderKeyDistribution {
+        self.chain_key.zeroize();
+        OsRng.fill_bytes(&mut self.chain_key);
+        self.signing_key = SigningKey::generate(&mut OsRng);
+        self.epoch = self.epoch.saturating_add(1);
+        self.iteration = 0;
+        self.distribution()
+    }
+
+    /// Encrypt and sign a channel message, ratcheting the chain key forward immediately.
+    pub fn encrypt(&mut self, plaintext: &[u8]) -> Result<SenderKeyMessage> {
+        let iter = self.iteration;
+        let (next_ck, mut mk) = kdf_ck(&self.chain_key);
+        self.chain_key = next_ck;
+        self.iteration = self.iteration.saturating_add(1);
+
+        let nonce_bytes = derive_msg_nonce(&mk, iter);
+        let aad = sender_key_aad(&self.channel, &self.sender, self.epoch, iter);
+        let cipher = ChaCha20Poly1305::new(Key::from_slice(&mk));
+        let ciphertext = cipher
+            .encrypt(
+                Nonce::from_slice(&nonce_bytes),
+                Payload {
+                    msg: plaintext,
+                    aad: &aad,
+                },
+            )
+            .map_err(|_| anyhow!("SenderKey AEAD encrypt failed"))?;
+        mk.zeroize();
+
+        let sig_input = sender_key_sig_input(&aad, &ciphertext);
+        let signature = self.signing_key.sign(&sig_input).to_bytes().to_vec();
+
+        Ok(SenderKeyMessage {
+            channel: self.channel.clone(),
+            sender: self.sender.clone(),
+            epoch: self.epoch,
+            iteration: iter,
+            ciphertext,
+            signature,
+        })
+    }
+}
+
