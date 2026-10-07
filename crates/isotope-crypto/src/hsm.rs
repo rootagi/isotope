@@ -4,3 +4,10 @@ use chacha20poly1305::{ChaCha20Poly1305, aead::{Aead, KeyInit}};
 
 use super::keys::ZeroizableKeypair;
 
+pub trait HsmProvider: Send + Sync {
+    fn get_public_key(&self) -> Result<Vec<u8>>;
+    fn sign(&self, data: &[u8]) -> Result<Vec<u8>>;
+    fn decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>>;
+    fn is_available(&self) -> bool;
+}
+
