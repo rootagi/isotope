@@ -438,3 +438,14 @@ pub struct SenderKeyDistribution {
     pub verify_key: [u8; 32],
 }
 
+/// Opaque E2EE channel message forwarded blindly by the Zero-Knowledge Hub.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SenderKeyMessage {
+    pub channel: String,
+    pub sender: String,
+    pub epoch: u32,
+    pub iteration: u32,
+    pub ciphertext: Vec<u8>,
+    pub signature: Vec<u8>,
+}
+
