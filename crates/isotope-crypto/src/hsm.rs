@@ -11,3 +11,7 @@ pub trait HsmProvider: Send + Sync {
     fn is_available(&self) -> bool;
 }
 
+pub struct SoftwareHsm {
+    keypair: Option<ZeroizableKeypair>,
+}
+
