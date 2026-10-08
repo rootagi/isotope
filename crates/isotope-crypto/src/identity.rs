@@ -12,3 +12,12 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use super::keys::{ZeroizableKeypair, derive_key, derive_nonce};
 
+#[derive(Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+struct StoredIdentity {
+    #[zeroize(skip)]
+    public_hex: String,
+    private_hex: String,
+    #[zeroize(skip)]
+    metadata: String,
+}
+
