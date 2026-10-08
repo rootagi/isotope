@@ -21,3 +21,4 @@ struct StoredIdentity {
     metadata: String,
 }
 
+const SALT_LEN: usize = 32;
