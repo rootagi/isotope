@@ -22,3 +22,4 @@ struct StoredIdentity {
 }
 
 const SALT_LEN: usize = 32;
+const SLOT_SIZE: usize = 1024;
