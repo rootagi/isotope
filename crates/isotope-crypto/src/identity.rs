@@ -25,3 +25,8 @@ const SALT_LEN: usize = 32;
 const SLOT_SIZE: usize = 1024;
 const ID_FILE_SIZE: usize = SALT_LEN + 2 * SLOT_SIZE;
 
+pub struct Identity {
+    pub keypair: ZeroizableKeypair,
+    pub profile_type: String,
+}
+
