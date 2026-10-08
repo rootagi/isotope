@@ -42,3 +42,15 @@ pub fn derive_key(password: &str, salt: &[u8]) -> Result<Key> {
     Ok(key)
 }
 
+pub fn derive_nonce(password: &str, salt: &[u8], slot_index: u8) -> Nonce {
+    let mut nonce_material = [0u8; 12];
+    let mut h = Hasher::new();
+    h.update(password.as_bytes());
+    h.update(b"NONCE_DOMAIN");
+    h.update(salt);
+    h.update(&[slot_index]);
+    nonce_material.copy_from_slice(&h.finalize().as_bytes()[..12]);
+    let nonce = *Nonce::from_slice(&nonce_material);
+    nonce_material.zeroize();
+    nonce
+}
