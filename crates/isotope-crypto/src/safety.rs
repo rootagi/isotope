@@ -93,3 +93,12 @@ pub enum TrustState {
     KeyChanged,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PeerTrustRecord {
+    pub handle: String,
+    pub pinned_fingerprint: String,
+    pub state: TrustState,
+    pub first_seen_unix: i64,
+    pub last_verified_unix: Option<i64>,
+}
+
