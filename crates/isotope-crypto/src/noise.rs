@@ -22,3 +22,4 @@ pub struct NoiseSession {
     pq_rx_epoch: u64,
 }
 
+pub const REKEY_MESSAGE_THRESHOLD: u64 = 100;
