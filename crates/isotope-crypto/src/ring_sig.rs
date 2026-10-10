@@ -67,3 +67,15 @@ fn hash_to_scalar(domain_hash: &[u8; 32], point: &RistrettoPoint) -> Scalar {
     Scalar::from_bytes_mod_order_wide(&wide)
 }
 
+fn compute_ring_domain(message: &[u8], ring_public_keys: &[Vec<u8>]) -> [u8; 32] {
+    let mut h = Hasher::new();
+    h.update(b"ISOTOPE_SAG_RING_DOMAIN_V5");
+    h.update(&(ring_public_keys.len() as u64).to_be_bytes());
+    for pk in ring_public_keys {
+        h.update(&(pk.len() as u32).to_be_bytes());
+        h.update(pk);
+    }
+    h.update(message);
+    *h.finalize().as_bytes()
+}
+
