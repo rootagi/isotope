@@ -82,3 +82,14 @@ impl SafetyNumber {
     }
 }
 
+/// Trust-On-First-Use (TOFU) verification state for a peer or Hub.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TrustState {
+    /// First seen and auto-pinned (not yet manually verified out-of-band).
+    TofuPinned,
+    /// Explicitly verified out-of-band by operator via `/verify`.
+    Verified,
+    /// CRITICAL: Observed public key differs from pinned key (potential MITM!).
+    KeyChanged,
+}
+
