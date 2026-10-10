@@ -23,3 +23,5 @@ pub struct NoiseSession {
 }
 
 pub const REKEY_MESSAGE_THRESHOLD: u64 = 100;
+pub const REKEY_TIME_THRESHOLD_SECS: u64 = 300;
+
