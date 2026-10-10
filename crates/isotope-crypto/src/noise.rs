@@ -190,3 +190,15 @@ impl NoiseSession {
     }
 }
 
+impl Drop for NoiseSession {
+    fn drop(&mut self) {
+        self.buf.zeroize();
+        self.handshake_hash.zeroize();
+        self.pq_tx_chain.zeroize();
+        self.pq_rx_chain.zeroize();
+        self.pq_send_nonce = 0;
+        self.pq_recv_nonce = 0;
+        self.pq_tx_cipher = None;
+        self.pq_rx_cipher = None;
+    }
+}
