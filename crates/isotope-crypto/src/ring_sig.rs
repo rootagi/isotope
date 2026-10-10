@@ -92,3 +92,63 @@ fn parse_ring_points(ring_public_keys: &[Vec<u8>]) -> Option<Vec<RistrettoPoint>
     Some(points)
 }
 
+/// Sign `message` anonymously on behalf of `ring_public_keys` using `my_private` seed.
+///
+/// The signer's Ristretto public key (`derive_ring_public_key(my_private)`) MUST appear
+/// in `ring_public_keys`; otherwise returns an empty `Vec` (refusing to emit a bogus sig).
+pub fn ring_sign(
+    message: &[u8],
+    my_private: &[u8],
+    ring_public_keys: &[Vec<u8>],
+) -> Vec<u8> {
+    if ring_public_keys.is_empty() || my_private.is_empty() {
+        return vec![];
+    }
+
+    let kp = RingKeypair::from_seed(my_private);
+    let Some(ring_points) = parse_ring_points(ring_public_keys) else {
+        return vec![];
+    };
+
+    let Some(my_idx) = ring_public_keys
+        .iter()
+        .position(|pk| pk.as_slice() == kp.public.as_slice())
+    else {
+        return vec![];
+    };
+
+    let n = ring_points.len();
+    let domain = compute_ring_domain(message, ring_public_keys);
+
+    let mut responses = vec![Scalar::ZERO; n];
+    let mut challenges = vec![Scalar::ZERO; n];
+
+    // Step 1: Random commitment u * G
+    let mut u = Scalar::random(&mut OsRng);
+    let u_point = u * RISTRETTO_BASEPOINT_POINT;
+    let next_idx = (my_idx + 1) % n;
+    challenges[next_idx] = hash_to_scalar(&domain, &u_point);
+
+    // Step 2: Simulate all other ring members with random responses
+    let mut i = next_idx;
+    while i != my_idx {
+        responses[i] = Scalar::random(&mut OsRng);
+        let l_i = responses[i] * RISTRETTO_BASEPOINT_POINT + challenges[i] * ring_points[i];
+        let step_next = (i + 1) % n;
+        challenges[step_next] = hash_to_scalar(&domain, &l_i);
+        i = step_next;
+    }
+
+    // Step 3: Close the ring using the signer's secret scalar
+    responses[my_idx] = u - challenges[my_idx] * kp.secret;
+    u.zeroize();
+
+    // Wire format: c_0 (32 bytes) || s_0 (32 bytes) || ... || s_{n-1} (32 bytes)
+    let mut sig = Vec::with_capacity(32 + n * 32);
+    sig.extend_from_slice(&challenges[0].to_bytes());
+    for s in &responses {
+        sig.extend_from_slice(&s.to_bytes());
+    }
+    sig
+}
+
