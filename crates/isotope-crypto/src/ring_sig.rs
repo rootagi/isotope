@@ -52,3 +52,8 @@ impl RingKeypair {
     }
 }
 
+/// Derive the canonical 32-byte Ristretto public key corresponding to a private key seed.
+pub fn derive_ring_public_key(private_seed: &[u8]) -> Vec<u8> {
+    RingKeypair::from_seed(private_seed).public.to_vec()
+}
+
