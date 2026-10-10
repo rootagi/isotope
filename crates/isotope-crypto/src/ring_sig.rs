@@ -25,3 +25,30 @@ pub struct RingKeypair {
     pub public: [u8; 32],
 }
 
+impl RingKeypair {
+    /// Generate a fresh random Ristretto255 ring keypair.
+    pub fn generate() -> Self {
+        let secret = Scalar::random(&mut OsRng);
+        let public = (secret * RISTRETTO_BASEPOINT_POINT).compress().to_bytes();
+        Self { secret, public }
+    }
+
+    /// Deterministically derive a Ristretto255 ring keypair from raw private key bytes
+    /// (e.g., an Identity's X25519 private key via domain-separated BLAKE3).
+    pub fn from_seed(seed: &[u8]) -> Self {
+        let mut h = Hasher::new();
+        h.update(b"ISOTOPE_RISTRETTO_RING_KEY_V5");
+        h.update(seed);
+        let mut wide = [0u8; 64];
+        h.finalize_xof().fill(&mut wide);
+        let secret = Scalar::from_bytes_mod_order_wide(&wide);
+        wide.zeroize();
+        let public = (secret * RISTRETTO_BASEPOINT_POINT).compress().to_bytes();
+        Self { secret, public }
+    }
+
+    pub fn secret_bytes(&self) -> [u8; 32] {
+        self.secret.to_bytes()
+    }
+}
+
