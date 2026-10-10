@@ -152,3 +152,42 @@ pub fn ring_sign(
     sig
 }
 
+/// Verify a Ristretto255 SAG ring signature against `message` and `ring_public_keys`.
+pub fn ring_verify(
+    message: &[u8],
+    signature: &[u8],
+    ring_public_keys: &[Vec<u8>],
+) -> bool {
+    let n = ring_public_keys.len();
+    if n == 0 || signature.len() != 32 + n * 32 {
+        return false;
+    }
+
+    let Some(ring_points) = parse_ring_points(ring_public_keys) else {
+        return false;
+    };
+
+    let Ok(c0_bytes): Result<[u8; 32], _> = signature[..32].try_into() else {
+        return false;
+    };
+    let Some(c_initial) = Scalar::from_canonical_bytes(c0_bytes).into_option() else {
+        return false;
+    };
+
+    let domain = compute_ring_domain(message, ring_public_keys);
+    let mut curr_c = c_initial;
+
+    for i in 0..n {
+        let offset = 32 + i * 32;
+        let Ok(s_bytes): Result<[u8; 32], _> = signature[offset..offset + 32].try_into() else {
+            return false;
+        };
+        let Some(s_i) = Scalar::from_canonical_bytes(s_bytes).into_option() else {
+            return false;
+        };
+        let l_i = s_i * RISTRETTO_BASEPOINT_POINT + curr_c * ring_points[i];
+        curr_c = hash_to_scalar(&domain, &l_i);
+    }
+
+    curr_c == c_initial
+}
