@@ -17,3 +17,11 @@ use curve25519_dalek::{
 use rand::rngs::OsRng;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
+/// A Ristretto255 keypair suitable for SAG ring signatures.
+#[derive(Zeroize, ZeroizeOnDrop)]
+pub struct RingKeypair {
+    secret: Scalar,
+    #[zeroize(skip)]
+    pub public: [u8; 32],
+}
+
