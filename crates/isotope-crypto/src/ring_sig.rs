@@ -79,3 +79,16 @@ fn compute_ring_domain(message: &[u8], ring_public_keys: &[Vec<u8>]) -> [u8; 32]
     *h.finalize().as_bytes()
 }
 
+fn parse_ring_points(ring_public_keys: &[Vec<u8>]) -> Option<Vec<RistrettoPoint>> {
+    let mut points = Vec::with_capacity(ring_public_keys.len());
+    for pk in ring_public_keys {
+        if pk.len() != 32 {
+            return None;
+        }
+        let compressed = CompressedRistretto::from_slice(pk).ok()?;
+        let point = compressed.decompress()?;
+        points.push(point);
+    }
+    Some(points)
+}
+
