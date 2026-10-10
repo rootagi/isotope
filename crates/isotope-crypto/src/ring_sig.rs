@@ -57,3 +57,13 @@ pub fn derive_ring_public_key(private_seed: &[u8]) -> Vec<u8> {
     RingKeypair::from_seed(private_seed).public.to_vec()
 }
 
+fn hash_to_scalar(domain_hash: &[u8; 32], point: &RistrettoPoint) -> Scalar {
+    let mut h = Hasher::new();
+    h.update(b"ISOTOPE_SAG_CHALLENGE_V5");
+    h.update(domain_hash);
+    h.update(point.compress().as_bytes());
+    let mut wide = [0u8; 64];
+    h.finalize_xof().fill(&mut wide);
+    Scalar::from_bytes_mod_order_wide(&wide)
+}
+
