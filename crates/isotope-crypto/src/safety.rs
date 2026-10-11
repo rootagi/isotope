@@ -102,3 +102,9 @@ pub struct PeerTrustRecord {
     pub last_verified_unix: Option<i64>,
 }
 
+/// Persistent TOFU peer & Hub verification registry (stored inside encrypted Vault).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TrustStore {
+    pub records: HashMap<String, PeerTrustRecord>,
+}
+
