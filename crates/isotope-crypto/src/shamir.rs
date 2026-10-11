@@ -161,3 +161,75 @@ pub fn split_secret(secret: &[u8], threshold: u8, total: u8) -> Result<Vec<Recov
         .collect())
 }
 
+/// Reconstruct the original secret from at least `threshold` distinct valid shards using
+/// Lagrange interpolation at `x = 0` over GF(256).
+pub fn combine_shards(shards: &[RecoveryShard]) -> Result<Vec<u8>> {
+    if shards.is_empty() {
+        bail!("No shards provided");
+    }
+    let threshold = shards[0].threshold as usize;
+    let len = shards[0].data.len();
+    if shards.len() < threshold {
+        bail!(
+            "Insufficient shards: got {}, need at least {}",
+            shards.len(),
+            threshold
+        );
+    }
+
+    // Deduplicate and verify consistent lengths & indices
+    let mut seen = [false; 256];
+    let mut used = Vec::with_capacity(threshold);
+    for s in shards {
+        if s.data.len() != len {
+            bail!("Inconsistent shard lengths");
+        }
+        if s.index == 0 {
+            bail!("Invalid shard index 0");
+        }
+        if !seen[s.index as usize] {
+            seen[s.index as usize] = true;
+            used.push(s);
+            if used.len() == threshold {
+                break;
+            }
+        }
+    }
+    if used.len() < threshold {
+        bail!(
+            "Insufficient distinct shards: got {}, need {}",
+            used.len(),
+            threshold
+        );
+    }
+
+    // Precompute Lagrange basis coefficients L_i(0) for each chosen shard i
+    let mut lagrange = vec![0u8; threshold];
+    for i in 0..threshold {
+        let xi = used[i].index;
+        let mut num = 1u8;
+        let mut den = 1u8;
+        for j in 0..threshold {
+            if i == j {
+                continue;
+            }
+            let xj = used[j].index;
+            // In GF(2^8), 0 - xj == xj and xi - xj == xi ^ xj
+            num = gf_mul(num, xj);
+            den = gf_mul(den, xi ^ xj);
+        }
+        lagrange[i] = gf_mul(num, gf_inv(den));
+    }
+
+    let mut secret = vec![0u8; len];
+    for byte_idx in 0..len {
+        let mut val = 0u8;
+        for i in 0..threshold {
+            val ^= gf_mul(used[i].data[byte_idx], lagrange[i]);
+        }
+        secret[byte_idx] = val;
+    }
+
+    Ok(secret)
+}
+
