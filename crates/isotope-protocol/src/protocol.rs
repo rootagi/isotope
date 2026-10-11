@@ -6,3 +6,5 @@ use rand_chacha::ChaCha12Rng;
 use chrono::{DateTime, Utc};
 
 pub const PROTOCOL_MAJOR: u8 = 6;
+pub const PROTOCOL_MINOR: u8 = 1;
+
