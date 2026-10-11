@@ -8,3 +8,12 @@ use anyhow::{bail, Result};
 use rand::{rngs::OsRng, RngCore};
 use zeroize::Zeroize;
 
+/// Human-readable recovery shard with header metadata and 4-byte BLAKE3 integrity tag.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecoveryShard {
+    pub index: u8,
+    pub threshold: u8,
+    pub total: u8,
+    pub data: Vec<u8>,
+}
+
