@@ -5,3 +5,4 @@ use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha12Rng;
 use chrono::{DateTime, Utc};
 
+pub const PROTOCOL_MAJOR: u8 = 6;
