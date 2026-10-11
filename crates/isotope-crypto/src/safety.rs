@@ -108,3 +108,47 @@ pub struct TrustStore {
     pub records: HashMap<String, PeerTrustRecord>,
 }
 
+impl TrustStore {
+    /// Observe a peer or Hub's identity fingerprint. Returns the resulting `TrustState`.
+    pub fn observe(&mut self, handle: &str, fingerprint: &str, now_unix: i64) -> TrustState {
+        if let Some(rec) = self.records.get_mut(handle) {
+            if rec.pinned_fingerprint == fingerprint {
+                rec.state
+            } else {
+                rec.state = TrustState::KeyChanged;
+                TrustState::KeyChanged
+            }
+        } else {
+            self.records.insert(
+                handle.to_string(),
+                PeerTrustRecord {
+                    handle: handle.to_string(),
+                    pinned_fingerprint: fingerprint.to_string(),
+                    state: TrustState::TofuPinned,
+                    first_seen_unix: now_unix,
+                    last_verified_unix: None,
+                },
+            );
+            TrustState::TofuPinned
+        }
+    }
+
+    /// Explicitly mark a peer/Hub fingerprint as out-of-band verified (or re-pin after key rotation).
+    pub fn mark_verified(&mut self, handle: &str, fingerprint: &str, now_unix: i64) {
+        self.records.insert(
+            handle.to_string(),
+            PeerTrustRecord {
+                handle: handle.to_string(),
+                pinned_fingerprint: fingerprint.to_string(),
+                state: TrustState::Verified,
+                first_seen_unix: now_unix,
+                last_verified_unix: Some(now_unix),
+            },
+        );
+    }
+
+    pub fn state_of(&self, handle: &str) -> Option<TrustState> {
+        self.records.get(handle).map(|r| r.state)
+    }
+}
+
