@@ -17,3 +17,71 @@ pub struct RecoveryShard {
     pub data: Vec<u8>,
 }
 
+impl RecoveryShard {
+    /// Encode as a compact checksummed string: `ISO-<idx>OF<total>-T<thresh>-<hex>-<chk8>`.
+    pub fn encode(&self) -> String {
+        let mut payload = Vec::with_capacity(3 + self.data.len());
+        payload.push(self.index);
+        payload.push(self.threshold);
+        payload.push(self.total);
+        payload.extend_from_slice(&self.data);
+        let tag = blake3::hash(&payload);
+        let chk = hex::encode(&tag.as_bytes()[..4]);
+        format!(
+            "ISO-{:02}OF{:02}-T{:02}-{}-{}",
+            self.index,
+            self.total,
+            self.threshold,
+            hex::encode(&self.data).to_uppercase(),
+            chk.to_uppercase()
+        )
+    }
+
+    /// Parse and verify integrity checksum of an encoded shard string.
+    pub fn decode(raw: &str) -> Result<Self> {
+        let trimmed = raw.trim();
+        let parts: Vec<&str> = trimmed.split('-').collect();
+        if parts.len() != 5 || !parts[0].eq_ignore_ascii_case("ISO") {
+            bail!("Invalid shard format (expected ISO-XXOFYY-TMM-HEX-CHK)");
+        }
+        let (idx_s, tot_s) = parts[1]
+            .split_once("OF")
+            .or_else(|| parts[1].split_once("of"))
+            .ok_or_else(|| anyhow::anyhow!("Missing OF delimiter in shard header"))?;
+        let index: u8 = idx_s.parse()?;
+        let total: u8 = tot_s.parse()?;
+        let thresh_s = parts[2]
+            .strip_prefix('T')
+            .or_else(|| parts[2].strip_prefix('t'))
+            .ok_or_else(|| anyhow::anyhow!("Missing threshold prefix T"))?;
+        let threshold: u8 = thresh_s.parse()?;
+        let data = hex::decode(parts[3])?;
+        let chk_bytes = hex::decode(parts[4])?;
+        if chk_bytes.len() != 4 {
+            bail!("Invalid checksum length");
+        }
+        if index == 0 || threshold < 2 || total < threshold {
+            bail!("Invalid shard parameters (idx={index}, threshold={threshold}, total={total})");
+        }
+
+        let mut payload = Vec::with_capacity(3 + data.len());
+        payload.push(index);
+        payload.push(threshold);
+        payload.push(total);
+        payload.extend_from_slice(&data);
+        let expected = blake3::hash(&payload);
+        if subtle::ConstantTimeEq::ct_eq(&expected.as_bytes()[..4], chk_bytes.as_slice()).unwrap_u8()
+            != 1
+        {
+            bail!("Shard checksum mismatch — possible transcription error");
+        }
+
+        Ok(Self {
+            index,
+            threshold,
+            total,
+            data,
+        })
+    }
+}
+
