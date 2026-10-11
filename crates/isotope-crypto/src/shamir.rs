@@ -105,3 +105,17 @@ fn gf_mul(mut a: u8, mut b: u8) -> u8 {
     p
 }
 
+/// Constant-time GF(256) multiplicative inverse via Fermat's Little Theorem (`a^254`).
+#[inline]
+fn gf_inv(a: u8) -> u8 {
+    debug_assert_ne!(a, 0);
+    // a^254 = a^(2+4+8+16+32+64+128)
+    let mut sq = gf_mul(a, a); // a^2
+    let mut res = sq;
+    for _ in 0..6 {
+        sq = gf_mul(sq, sq);
+        res = gf_mul(res, sq);
+    }
+    res
+}
+
