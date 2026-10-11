@@ -85,3 +85,9 @@ impl RecoveryShard {
     }
 }
 
+impl Drop for RecoveryShard {
+    fn drop(&mut self) {
+        self.data.zeroize();
+    }
+}
+
