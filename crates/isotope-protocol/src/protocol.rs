@@ -8,3 +8,10 @@ use chrono::{DateTime, Utc};
 pub const PROTOCOL_MAJOR: u8 = 6;
 pub const PROTOCOL_MINOR: u8 = 1;
 
+#[derive(Serialize, Deserialize)]
+pub struct IsotopePacket {
+    pub payload: Vec<u8>,
+    pub nonce: [u8; 32],
+    pub padding: Vec<u8>,
+}
+
