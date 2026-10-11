@@ -152,3 +152,29 @@ impl TrustStore {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safety_number_is_symmetric_and_60_digits() {
+        let a = [0x11u8; 32];
+        let b = [0x22u8; 32];
+        let sn_ab = SafetyNumber::compute(&a, &b);
+        let sn_ba = SafetyNumber::compute(&b, &a);
+        assert_eq!(sn_ab, sn_ba);
+        let digits: String = sn_ab.numeric.chars().filter(|c| c.is_ascii_digit()).collect();
+        assert_eq!(digits.len(), 60);
+        assert_eq!(sn_ab.visual_glyphs.split_whitespace().count(), 6);
+    }
+
+    #[test]
+    fn tofu_detects_key_change_mitm() {
+        let mut store = TrustStore::default();
+        assert_eq!(store.observe("alice", "FP_A", 100), TrustState::TofuPinned);
+        store.mark_verified("alice", "FP_A", 105);
+        assert_eq!(store.observe("alice", "FP_A", 110), TrustState::Verified);
+        // MITM substitutes different key
+        assert_eq!(store.observe("alice", "FP_EVIL", 120), TrustState::KeyChanged);
+    }
+}
