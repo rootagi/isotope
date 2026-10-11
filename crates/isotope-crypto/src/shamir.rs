@@ -119,3 +119,45 @@ fn gf_inv(a: u8) -> u8 {
     res
 }
 
+/// Split `secret` into `total` shares with reconstruction threshold `threshold` (`2 <= M <= N <= 255`).
+pub fn split_secret(secret: &[u8], threshold: u8, total: u8) -> Result<Vec<RecoveryShard>> {
+    if secret.is_empty() {
+        bail!("Cannot split empty secret");
+    }
+    if threshold < 2 {
+        bail!("Shamir threshold must be at least 2");
+    }
+    if total < threshold {
+        bail!("Total shards ({total}) must be >= threshold ({threshold})");
+    }
+
+    let mut coeffs = vec![0u8; threshold as usize];
+    let mut shares: Vec<Vec<u8>> = (0..total).map(|_| Vec::with_capacity(secret.len())).collect();
+
+    for &byte in secret {
+        coeffs[0] = byte;
+        OsRng.fill_bytes(&mut coeffs[1..]);
+
+        for x in 1..=total {
+            // Horner's method evaluation at x in GF(256)
+            let mut acc = 0u8;
+            for &c in coeffs.iter().rev() {
+                acc = gf_mul(acc, x) ^ c;
+            }
+            shares[(x - 1) as usize].push(acc);
+        }
+    }
+    coeffs.zeroize();
+
+    Ok(shares
+        .into_iter()
+        .enumerate()
+        .map(|(i, data)| RecoveryShard {
+            index: (i + 1) as u8,
+            threshold,
+            total,
+            data,
+        })
+        .collect())
+}
+
