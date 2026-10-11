@@ -233,3 +233,47 @@ pub fn combine_shards(shards: &[RecoveryShard]) -> Result<Vec<u8>> {
     Ok(secret)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_and_combine_3_of_5_any_subset() {
+        let secret = *b"ISOTOPE-V6-MASTER-SEED-32-BYTES!";
+        let shards = split_secret(&secret, 3, 5).unwrap();
+        assert_eq!(shards.len(), 5);
+
+        // Verify string roundtrip & checksum verification
+        let encoded: Vec<String> = shards.iter().map(RecoveryShard::encode).collect();
+        let decoded: Vec<RecoveryShard> = encoded
+            .iter()
+            .map(|s| RecoveryShard::decode(s).unwrap())
+            .collect();
+
+        // Any 3 of 5 reconstruct identically
+        for combo in [
+            [0, 1, 2],
+            [0, 2, 4],
+            [1, 3, 4],
+            [2, 3, 4],
+            [0, 1, 4],
+        ] {
+            let subset = vec![
+                decoded[combo[0]].clone(),
+                decoded[combo[1]].clone(),
+                decoded[combo[2]].clone(),
+            ];
+            let recovered = combine_shards(&subset).unwrap();
+            assert_eq!(recovered, secret);
+        }
+
+        // Fewer than M must fail
+        assert!(combine_shards(&decoded[..2]).is_err());
+
+        // Single-bit corruption in encoded string must be rejected by BLAKE3 checksum
+        let mut tampered = encoded[0].clone();
+        let last = tampered.pop().unwrap();
+        tampered.push(if last == '0' { '1' } else { '0' });
+        assert!(RecoveryShard::decode(&tampered).is_err());
+    }
+}
