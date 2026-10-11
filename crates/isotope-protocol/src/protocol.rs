@@ -15,3 +15,8 @@ pub struct IsotopePacket {
     pub padding: Vec<u8>,
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub enum SignalType {
+    Duress,
+}
+
