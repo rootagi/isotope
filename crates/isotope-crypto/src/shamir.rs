@@ -91,3 +91,17 @@ impl Drop for RecoveryShard {
     }
 }
 
+/// Constant-time GF(256) multiplication with AES polynomial `x^8 + x^4 + x^3 + x + 1` (`0x1b`).
+#[inline]
+fn gf_mul(mut a: u8, mut b: u8) -> u8 {
+    let mut p: u8 = 0;
+    for _ in 0..8 {
+        let mask = 0u8.wrapping_sub(b & 1);
+        p ^= a & mask;
+        let hi_bit = 0u8.wrapping_sub((a >> 7) & 1);
+        a = (a << 1) ^ (0x1b & hi_bit);
+        b >>= 1;
+    }
+    p
+}
+
