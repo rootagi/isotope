@@ -5,3 +5,4 @@ use chacha20poly1305::{
 };
 use rand::rngs::OsRng;
 
+pub const BLOCK_SIZE: usize = 4096;
