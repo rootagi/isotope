@@ -254,3 +254,5 @@ impl IsotopePacket {
     }
 }
 
+pub struct HttpWrapper;
+
