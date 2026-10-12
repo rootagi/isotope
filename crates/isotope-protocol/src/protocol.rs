@@ -256,3 +256,39 @@ impl IsotopePacket {
 
 pub struct HttpWrapper;
 
+impl HttpWrapper {
+    /// Wraps data in a fake HTTP POST request (Client -> Server)
+    pub fn wrap_request(data: &[u8]) -> Vec<u8> {
+        let headers = format!(
+            "POST /api/v1/analytics/report HTTP/1.1\r\n\
+             Host: analytics.google.com\r\n\
+             User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\r\n\
+             Content-Type: application/octet-stream\r\n\
+             Content-Length: {}\r\n\
+             Connection: keep-alive\r\n\
+             \r\n",
+            data.len()
+        );
+        let mut packet = headers.into_bytes();
+        packet.extend_from_slice(data);
+        packet
+    }
+
+    /// Wraps data in a fake HTTP 200 OK response (Server -> Client)
+    pub fn wrap_response(data: &[u8]) -> Vec<u8> {
+        let headers = format!(
+            "HTTP/1.1 200 OK\r\n\
+             Server: gws\r\n\
+             Date: {}\r\n\
+             Content-Type: application/octet-stream\r\n\
+             Content-Length: {}\r\n\
+             Connection: keep-alive\r\n\
+             \r\n",
+            Utc::now().to_rfc2822(),
+            data.len()
+        );
+        let mut packet = headers.into_bytes();
+        packet.extend_from_slice(data);
+        packet
+    }
+}
