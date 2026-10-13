@@ -119,3 +119,9 @@ pub fn load_profile(vault: &mut Vault) -> VaultProfile {
     }
 }
 
+/// Save encrypted profile settings into the Vault.
+pub fn save_profile(vault: &mut Vault, profile: &VaultProfile) -> Result<()> {
+    let bytes = serde_json::to_vec(profile)?;
+    vault.write_file(PROFILE_VAULT_ENTRY, &bytes)
+}
+
