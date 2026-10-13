@@ -31,3 +31,9 @@ pub enum TransportKind {
     Direct,
 }
 
+impl Default for TransportKind {
+    fn default() -> Self {
+        Self::TorSocks5("127.0.0.1:9050".into())
+    }
+}
+
