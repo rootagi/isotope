@@ -9,3 +9,4 @@ use serde::{Deserialize, Serialize};
 use crate::Vault;
 use isotope_crypto::TrustStore;
 
+pub const BOOKMARKS_VAULT_ENTRY: &str = ".isotope_bookmarks.json";
