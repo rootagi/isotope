@@ -75,3 +75,13 @@ pub struct VaultProfile {
     pub preferred_theme: String,
 }
 
+impl Default for VaultProfile {
+    fn default() -> Self {
+        Self {
+            callsign: "operative".into(),
+            transcript_logging_enabled: false, // OPSEC default: RAM-only unless opted in!
+            preferred_theme: "auto".into(),
+        }
+    }
+}
+
