@@ -37,3 +37,21 @@ impl Default for TransportKind {
     }
 }
 
+impl TransportKind {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::TorSocks5(_) => "Tor SOCKS5",
+            Self::MultiHopChain(_) => "Multi-Hop Chain",
+            Self::Direct => "Direct LAN/Local",
+        }
+    }
+
+    pub fn short_badge(&self) -> &'static str {
+        match self {
+            Self::TorSocks5(_) => "TOR",
+            Self::MultiHopChain(_) => "CHAIN",
+            Self::Direct => "DIRECT",
+        }
+    }
+}
+
