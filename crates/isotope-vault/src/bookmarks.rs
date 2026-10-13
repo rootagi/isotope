@@ -67,3 +67,11 @@ pub struct HubBookmark {
     pub last_connected_unix: Option<i64>,
 }
 
+/// User profile preferences stored inside the unlocked Vault compartment.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VaultProfile {
+    pub callsign: String,
+    pub transcript_logging_enabled: bool,
+    pub preferred_theme: String,
+}
+
