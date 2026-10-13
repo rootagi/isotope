@@ -85,3 +85,11 @@ impl Default for VaultProfile {
     }
 }
 
+/// Load encrypted Hub bookmarks from the active Vault compartment (empty list if none yet).
+pub fn load_bookmarks(vault: &mut Vault) -> Vec<HubBookmark> {
+    match vault.read_file(BOOKMARKS_VAULT_ENTRY) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
+        Err(_) => Vec::new(),
+    }
+}
+
