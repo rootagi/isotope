@@ -20,3 +20,14 @@ pub fn is_protected_vault_entry(name: &str) -> bool {
     name.starts_with(".isotope_") && name.ends_with(".json")
 }
 
+/// Transport route selected for connecting to a Hub.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TransportKind {
+    /// Default Tor SOCKS5 proxy (`127.0.0.1:9050`).
+    TorSocks5(String),
+    /// Comma-separated multi-hop SOCKS5 proxy chain.
+    MultiHopChain(String),
+    /// Direct TCP connection (loopback or LAN — shows explicit OPSEC warning for non-loopback).
+    Direct,
+}
+
