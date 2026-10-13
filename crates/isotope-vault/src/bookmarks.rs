@@ -99,3 +99,15 @@ pub fn save_bookmarks(vault: &mut Vault, bookmarks: &[HubBookmark]) -> Result<()
     vault.write_file(BOOKMARKS_VAULT_ENTRY, &bytes)
 }
 
+/// Upsert a Hub bookmark by `(address)` and save to the Vault.
+pub fn upsert_bookmark(vault: &mut Vault, entry: HubBookmark) -> Result<Vec<HubBookmark>> {
+    let mut list = load_bookmarks(vault);
+    if let Some(existing) = list.iter_mut().find(|b| b.address == entry.address) {
+        *existing = entry;
+    } else {
+        list.push(entry);
+    }
+    save_bookmarks(vault, &list)?;
+    Ok(list)
+}
+
