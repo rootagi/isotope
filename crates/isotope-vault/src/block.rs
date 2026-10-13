@@ -31,3 +31,17 @@ pub fn prepare_block(key: &Key, data: &[u8]) -> Result<Vec<u8>> {
     Ok(block)
 }
 
+pub fn open_block(key: &Key, block: &[u8]) -> Result<Vec<u8>> {
+    if block.len() != BLOCK_SIZE {
+        bail!("Block size mismatch");
+    }
+    let nonce = XNonce::from_slice(&block[..NONCE_SIZE]);
+    let ciphertext = &block[NONCE_SIZE..];
+
+    let cipher = XChaCha20Poly1305::new(key);
+    let plaintext = cipher
+        .decrypt(nonce, ciphertext)
+        .map_err(|_| anyhow!("Decryption failed (Integrity Check)"))?;
+
+    Ok(plaintext)
+}
