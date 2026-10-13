@@ -10,3 +10,4 @@ use crate::Vault;
 use isotope_crypto::TrustStore;
 
 pub const BOOKMARKS_VAULT_ENTRY: &str = ".isotope_bookmarks.json";
+pub const PROFILE_VAULT_ENTRY: &str = ".isotope_profile.json";
