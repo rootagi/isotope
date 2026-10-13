@@ -55,3 +55,15 @@ impl TransportKind {
     }
 }
 
+/// Saved Hub connection entry encrypted inside the Vault.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HubBookmark {
+    pub label: String,
+    pub address: String,
+    pub pinned_fingerprint: String,
+    pub default_channel: String,
+    pub transport: TransportKind,
+    pub cover_traffic: bool,
+    pub last_connected_unix: Option<i64>,
+}
+
