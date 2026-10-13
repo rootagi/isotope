@@ -111,3 +111,11 @@ pub fn upsert_bookmark(vault: &mut Vault, entry: HubBookmark) -> Result<Vec<HubB
     Ok(list)
 }
 
+/// Load encrypted profile settings from the Vault.
+pub fn load_profile(vault: &mut Vault) -> VaultProfile {
+    match vault.read_file(PROFILE_VAULT_ENTRY) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
+        Err(_) => VaultProfile::default(),
+    }
+}
+
