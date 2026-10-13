@@ -93,3 +93,9 @@ pub fn load_bookmarks(vault: &mut Vault) -> Vec<HubBookmark> {
     }
 }
 
+/// Persist encrypted Hub bookmarks into the active Vault compartment.
+pub fn save_bookmarks(vault: &mut Vault, bookmarks: &[HubBookmark]) -> Result<()> {
+    let bytes = serde_json::to_vec(bookmarks)?;
+    vault.write_file(BOOKMARKS_VAULT_ENTRY, &bytes)
+}
+
