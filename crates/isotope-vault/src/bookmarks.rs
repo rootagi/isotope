@@ -153,3 +153,36 @@ pub fn format_invite_uri(address: &str, fingerprint: &str, channel: &str) -> Str
     format!("isotope://{address}?fp={fingerprint}&ch={clean_ch}")
 }
 
+/// Parse an `isotope://addr:port?fp=...&ch=...` invite URI pasted into the TUI connection form.
+pub fn parse_invite_uri(input: &str) -> Result<ParsedInviteUri> {
+    let trimmed = input.trim();
+    let rest = trimmed
+        .strip_prefix("isotope://")
+        .ok_or_else(|| anyhow::anyhow!("Not an isotope:// URI"))?;
+    let (addr, query) = match rest.split_once('?') {
+        Some((a, q)) => (a.trim(), Some(q)),
+        None => (rest.trim(), None),
+    };
+    if addr.is_empty() || !addr.contains(':') {
+        bail!("Invite URI missing host:port");
+    }
+    let mut fp = None;
+    let mut ch = None;
+    if let Some(q) = query {
+        for pair in q.split('&') {
+            if let Some((k, v)) = pair.split_once('=') {
+                match k {
+                    "fp" if !v.is_empty() => fp = Some(v.to_string()),
+                    "ch" if !v.is_empty() => ch = Some(v.trim_start_matches('#').to_string()),
+                    _ => {}
+                }
+            }
+        }
+    }
+    Ok(ParsedInviteUri {
+        address: addr.to_string(),
+        fingerprint: fp,
+        channel: ch,
+    })
+}
+
