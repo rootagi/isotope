@@ -18,3 +18,9 @@ pub struct Directory {
     pub free_blocks: Vec<u64>,
 }
 
+#[derive(Serialize, Deserialize, Clone)]
+pub struct FileEntry {
+    pub size: u64,
+    pub blocks: Vec<u64>,
+}
+
