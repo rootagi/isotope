@@ -25,3 +25,6 @@ const HIDDEN_VOLUME_MAGIC: [u8; 32] = [
     0x0d, 0x61, 0xb8, 0x23, 0x9e, 0x47, 0xca, 0x76,
 ];
 
+/// Default container size when auto-creating a dual-volume vault (256 blocks = ~1 MiB).
+pub const DEFAULT_HIDDEN_VAULT_BLOCKS: u64 = 256;
+
