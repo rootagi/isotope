@@ -133,3 +133,9 @@ pub fn load_trust_store(vault: &mut Vault) -> TrustStore {
     }
 }
 
+/// Persist TOFU peer & Hub trust records into the Vault.
+pub fn save_trust_store(vault: &mut Vault, store: &TrustStore) -> Result<()> {
+    let bytes = serde_json::to_vec(store)?;
+    vault.write_file(TRUST_VAULT_ENTRY, &bytes)
+}
+
