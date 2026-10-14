@@ -139,3 +139,11 @@ pub fn save_trust_store(vault: &mut Vault, store: &TrustStore) -> Result<()> {
     vault.write_file(TRUST_VAULT_ENTRY, &bytes)
 }
 
+/// Parsed `isotope://<address>?fp=<fingerprint>&ch=<channel>` invite token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedInviteUri {
+    pub address: String,
+    pub fingerprint: Option<String>,
+    pub channel: Option<String>,
+}
+
