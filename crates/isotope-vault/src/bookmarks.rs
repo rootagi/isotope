@@ -125,3 +125,11 @@ pub fn save_profile(vault: &mut Vault, profile: &VaultProfile) -> Result<()> {
     vault.write_file(PROFILE_VAULT_ENTRY, &bytes)
 }
 
+/// Load TOFU peer & Hub trust records from the Vault.
+pub fn load_trust_store(vault: &mut Vault) -> TrustStore {
+    match vault.read_file(TRUST_VAULT_ENTRY) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
+        Err(_) => TrustStore::default(),
+    }
+}
+
