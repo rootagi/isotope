@@ -36,3 +36,9 @@ pub struct Vault {
     pub(crate) region_max_blocks: Option<u64>,
 }
 
+impl Drop for Vault {
+    fn drop(&mut self) {
+        self.key.as_mut_slice().zeroize();
+    }
+}
+
