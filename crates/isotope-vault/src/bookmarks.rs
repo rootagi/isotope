@@ -147,3 +147,9 @@ pub struct ParsedInviteUri {
     pub channel: Option<String>,
 }
 
+/// Format a shareable one-line `isotope://` Hub invite URI.
+pub fn format_invite_uri(address: &str, fingerprint: &str, channel: &str) -> String {
+    let clean_ch = channel.trim_start_matches('#');
+    format!("isotope://{address}?fp={fingerprint}&ch={clean_ch}")
+}
+
