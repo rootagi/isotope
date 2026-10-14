@@ -11,3 +11,10 @@ use zeroize::Zeroize;
 use isotope_crypto::keys::{derive_key as kdf_derive_key, validate_password};
 use super::block::{BLOCK_SIZE, PAYLOAD_SIZE, HEADER_SALT_SIZE, prepare_block, open_block};
 
+#[derive(Serialize, Deserialize, Default, Clone)]
+pub struct Directory {
+    pub files: HashMap<String, FileEntry>,
+    #[serde(default)]
+    pub free_blocks: Vec<u64>,
+}
+
