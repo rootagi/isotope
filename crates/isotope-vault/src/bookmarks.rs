@@ -186,3 +186,16 @@ pub fn parse_invite_uri(input: &str) -> Result<ParsedInviteUri> {
     })
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invite_uri_roundtrips() {
+        let uri = format_invite_uri("abc12345.onion:7878", "ISO_FP_999", "#ops");
+        let parsed = parse_invite_uri(&uri).unwrap();
+        assert_eq!(parsed.address, "abc12345.onion:7878");
+        assert_eq!(parsed.fingerprint.as_deref(), Some("ISO_FP_999"));
+        assert_eq!(parsed.channel.as_deref(), Some("ops"));
+    }
+}
