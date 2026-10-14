@@ -24,3 +24,15 @@ pub struct FileEntry {
     pub blocks: Vec<u64>,
 }
 
+pub struct Vault {
+    pub file: File,
+    pub key: Key,
+    pub directory: Directory,
+    /// Next relative block index (relative to `region_start_block`) available to allocate.
+    pub total_blocks: u64,
+    /// Absolute starting block index of this volume inside the container file (`0` for standard/outer, `mid` for hidden inner).
+    pub(crate) region_start_block: u64,
+    /// Optional fixed capacity (in blocks) for fixed-size hidden-volume partitions.
+    pub(crate) region_max_blocks: Option<u64>,
+}
+
