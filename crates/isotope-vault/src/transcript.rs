@@ -13,3 +13,14 @@ use crate::Vault;
 pub const TRANSCRIPT_VAULT_ENTRY: &str = ".isotope_transcripts.json";
 const MAX_STORED_ENTRIES: usize = 2_000;
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TranscriptEntry {
+    pub id: String,
+    pub channel: String,
+    pub sender: String,
+    pub body: String,
+    pub timestamp: DateTime<Utc>,
+    pub e2ee_verified: bool,
+    pub is_anon_ring: bool,
+}
+
