@@ -11,3 +11,5 @@ use zeroize::Zeroize;
 use crate::Vault;
 
 pub const TRANSCRIPT_VAULT_ENTRY: &str = ".isotope_transcripts.json";
+const MAX_STORED_ENTRIES: usize = 2_000;
+
