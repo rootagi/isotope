@@ -10,3 +10,4 @@ use zeroize::Zeroize;
 
 use crate::Vault;
 
+pub const TRANSCRIPT_VAULT_ENTRY: &str = ".isotope_transcripts.json";
