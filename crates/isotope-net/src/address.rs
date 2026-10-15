@@ -31,3 +31,21 @@ pub fn parse_target_address(addr: &str, allow_direct: bool) -> Result<(String, u
     Ok((host.to_string(), port))
 }
 
+/// Parse a comma-separated list of SOCKS5 proxy addresses for single- or multi-hop routing.
+pub fn parse_proxy_chain(spec: &str) -> Result<Vec<SocketAddr>> {
+    let mut proxies = Vec::new();
+    for part in spec.split(',') {
+        let trimmed = part.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let addr: SocketAddr = trimmed
+            .parse()
+            .with_context(|| format!("Invalid SOCKS5 proxy address: '{}'", trimmed))?;
+        proxies.push(addr);
+    }
+    if proxies.is_empty() {
+        bail!("Proxy list cannot be empty");
+    }
+    Ok(proxies)
+}
