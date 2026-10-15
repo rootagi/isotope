@@ -24,3 +24,9 @@ pub struct TranscriptEntry {
     pub is_anon_ring: bool,
 }
 
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub struct TranscriptStore {
+    pub enabled: bool,
+    pub entries: Vec<TranscriptEntry>,
+}
+
