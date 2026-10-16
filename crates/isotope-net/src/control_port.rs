@@ -37,3 +37,10 @@ pub enum ControlAuth {
     CookieHex(String),
 }
 
+/// Active Tor ControlPort connection. Keeping this stream alive keeps an ephemeral
+/// `ADD_ONION` alive (Tor automatically tears down ephemeral services on close unless `Detach`).
+pub struct TorControlClient {
+    reader: BufReader<tokio::net::tcp::OwnedReadHalf>,
+    writer: tokio::net::tcp::OwnedWriteHalf,
+}
+
