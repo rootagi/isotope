@@ -10,3 +10,8 @@ pub struct Hop {
     pub addr: String,
 }
 
+/// A circuit consists of an ordered list of hops (Entry, Middle, Exit).
+pub struct Circuit {
+    pub hops: Vec<Hop>,
+}
+
