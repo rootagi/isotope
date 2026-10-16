@@ -161,3 +161,18 @@ pub fn parse_add_onion_reply(
     })
 }
 
+fn read_default_tor_cookie() -> Option<String> {
+    for path in [
+        "/run/tor/control.authcookie",
+        "/var/run/tor/control.authcookie",
+        "/var/lib/tor/control_auth_cookie",
+    ] {
+        if let Ok(bytes) = std::fs::read(path) {
+            if !bytes.is_empty() && bytes.len() <= 64 {
+                return Some(hex::encode(bytes));
+            }
+        }
+    }
+    None
+}
+
