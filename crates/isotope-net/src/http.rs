@@ -5,3 +5,5 @@ use isotope_protocol::HttpWrapper;
 /// Maximum permitted HTTP body size (Noise protocol max message size is 65,535 bytes).
 /// Prevents OOM DoS attacks via maliciously huge `Content-Length` headers.
 pub const MAX_HTTP_BODY_SIZE: usize = 65_536;
+pub const MAX_HTTP_HEADER_SIZE: usize = 2_048;
+
