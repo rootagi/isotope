@@ -176,3 +176,55 @@ fn read_default_tor_cookie() -> Option<String> {
     None
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn control_port_mock_add_and_del_onion() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let mock = tokio::spawn(async move {
+            let (sock, _) = listener.accept().await.unwrap();
+            let (r, mut w) = sock.into_split();
+            let mut reader = BufReader::new(r);
+            let mut line = String::new();
+
+            // AUTHENTICATE
+            reader.read_line(&mut line).await.unwrap();
+            assert!(line.starts_with("AUTHENTICATE"));
+            w.write_all(b"250 OK\r\n").await.unwrap();
+
+            // ADD_ONION
+            line.clear();
+            reader.read_line(&mut line).await.unwrap();
+            assert!(line.contains("ADD_ONION NEW:ED25519-V3 Port=7878,127.0.0.1:7878"));
+            w.write_all(
+                b"250-ServiceID=isotopetestv3serviceid56charsaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n\
+                  250-PrivateKey=ED25519-V3:FAKEKEYDATA\r\n\
+                  250 OK\r\n",
+            )
+            .await
+            .unwrap();
+
+            // DEL_ONION
+            line.clear();
+            reader.read_line(&mut line).await.unwrap();
+            assert!(line.starts_with("DEL_ONION isotopetestv3serviceid"));
+            w.write_all(b"250 OK\r\n").await.unwrap();
+        });
+
+        let mut client = TorControlClient::connect(&addr.to_string()).await.unwrap();
+        client
+            .authenticate(&ControlAuth::Password("secret".into()))
+            .await
+            .unwrap();
+        let onion = client.add_onion(7878, 7878, None).await.unwrap();
+        assert!(onion.onion_hostname.ends_with(".onion"));
+        assert_eq!(onion.private_key.as_deref(), Some("ED25519-V3:FAKEKEYDATA"));
+        client.del_onion(&onion.service_id).await.unwrap();
+        mock.await.unwrap();
+    }
+}
