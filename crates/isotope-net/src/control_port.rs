@@ -44,3 +44,92 @@ pub struct TorControlClient {
     writer: tokio::net::tcp::OwnedWriteHalf,
 }
 
+impl TorControlClient {
+    /// Connect to a Tor ControlPort (typically `127.0.0.1:9051`).
+    pub async fn connect(control_addr: &str) -> Result<Self> {
+        let stream = TcpStream::connect(control_addr)
+            .await
+            .with_context(|| format!("Failed to connect to Tor ControlPort at {control_addr}"))?;
+        let (r, w) = stream.into_split();
+        Ok(Self {
+            reader: BufReader::new(r),
+            writer: w,
+        })
+    }
+
+    /// Authenticate with Tor ControlPort (auto-detects `PROTOCOLINFO` / cookie when `ControlAuth::None`).
+    pub async fn authenticate(&mut self, auth: &ControlAuth) -> Result<()> {
+        let cmd = match auth {
+            ControlAuth::None => {
+                // Attempt standard Tor cookie paths on Linux first, otherwise empty AUTHENTICATE.
+                if let Some(hex_cookie) = read_default_tor_cookie() {
+                    format!("AUTHENTICATE {hex_cookie}\r\n")
+                } else {
+                    "AUTHENTICATE \"\"\r\n".to_string()
+                }
+            }
+            ControlAuth::Password(pw) => {
+                let escaped = pw.replace('\\', "\\\\").replace('"', "\\\"");
+                format!("AUTHENTICATE \"{escaped}\"\r\n")
+            }
+            ControlAuth::CookieHex(hex_c) => format!("AUTHENTICATE {}\r\n", hex_c.trim()),
+        };
+
+        let lines = self.send_command(&cmd).await?;
+        if lines.last().is_some_and(|l| l.starts_with("250")) {
+            Ok(())
+        } else {
+            bail!(
+                "Tor ControlPort authentication failed: {}",
+                lines.join(" | ")
+            )
+        }
+    }
+
+    /// Provision a new Tor v3 Onion Service forwarding `virtual_port` -> `127.0.0.1:local_port`.
+    pub async fn add_onion(
+        &mut self,
+        virtual_port: u16,
+        local_port: u16,
+        existing_key: Option<&str>,
+    ) -> Result<ProvisionedOnion> {
+        let key_spec = existing_key.unwrap_or("NEW:ED25519-V3");
+        let cmd = format!(
+            "ADD_ONION {key_spec} Port={virtual_port},127.0.0.1:{local_port}\r\n"
+        );
+        let lines = self.send_command(&cmd).await?;
+        parse_add_onion_reply(&lines, virtual_port, local_port)
+    }
+
+    /// Explicitly tear down a previously created onion service.
+    pub async fn del_onion(&mut self, service_id: &str) -> Result<()> {
+        let cmd = format!("DEL_ONION {service_id}\r\n");
+        let lines = self.send_command(&cmd).await?;
+        if lines.last().is_some_and(|l| l.starts_with("250")) {
+            Ok(())
+        } else {
+            bail!("DEL_ONION failed: {}", lines.join(" | "))
+        }
+    }
+
+    async fn send_command(&mut self, cmd: &str) -> Result<Vec<String>> {
+        self.writer.write_all(cmd.as_bytes()).await?;
+        self.writer.flush().await?;
+        let mut lines = Vec::new();
+        loop {
+            let mut line = String::new();
+            let n = self.reader.read_line(&mut line).await?;
+            if n == 0 {
+                bail!("Tor ControlPort closed connection unexpectedly");
+            }
+            let trimmed = line.trim_end_matches(['\r', '\n']).to_string();
+            let is_final = trimmed.len() >= 4 && trimmed.as_bytes()[3] == b' ';
+            lines.push(trimmed);
+            if is_final || lines.len() > 64 {
+                break;
+            }
+        }
+        Ok(lines)
+    }
+}
+
