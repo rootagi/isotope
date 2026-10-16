@@ -43,3 +43,20 @@ pub fn sample_cover_delay(mean_ms: u64) -> Duration {
     Duration::from_millis(delay_ms as u64)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn padding_roundtrips_and_hides_size() {
+        let a = pad_to_bucket(b"hi");
+        let b = pad_to_bucket(b"this is a slightly longer secret message");
+        assert_eq!(a.len(), 512);
+        assert_eq!(b.len(), 512);
+        assert_eq!(unpad_bucket(&a).unwrap(), b"hi");
+        assert_eq!(
+            unpad_bucket(&b).unwrap(),
+            b"this is a slightly longer secret message"
+        );
+    }
+}
