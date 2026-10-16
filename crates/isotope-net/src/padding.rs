@@ -36,3 +36,10 @@ pub fn unpad_bucket(padded: &[u8]) -> Option<&[u8]> {
     Some(&padded[4..4 + len])
 }
 
+/// Sample next inter-arrival delay from an exponential (Poisson) distribution with mean `mean_ms`.
+pub fn sample_cover_delay(mean_ms: u64) -> Duration {
+    let u: f64 = OsRng.gen_range(0.0001..1.0);
+    let delay_ms = (-(mean_ms.max(250) as f64) * u.ln()).clamp(200.0, (mean_ms * 6) as f64);
+    Duration::from_millis(delay_ms as u64)
+}
+
