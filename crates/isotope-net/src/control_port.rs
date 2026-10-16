@@ -23,3 +23,9 @@ pub struct ProvisionedOnion {
     pub private_key: Option<String>,
 }
 
+impl ProvisionedOnion {
+    pub fn address(&self) -> String {
+        format!("{}:{}", self.onion_hostname, self.virtual_port)
+    }
+}
+
