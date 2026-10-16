@@ -15,3 +15,9 @@ pub struct Circuit {
     pub hops: Vec<Hop>,
 }
 
+impl Circuit {
+    pub fn new(hops: Vec<Hop>) -> Self {
+        Self { hops }
+    }
+}
+
