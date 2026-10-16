@@ -29,3 +29,11 @@ impl ProvisionedOnion {
     }
 }
 
+/// Authentication method for the local Tor ControlPort.
+#[derive(Debug, Clone)]
+pub enum ControlAuth {
+    None,
+    Password(String),
+    CookieHex(String),
+}
+
