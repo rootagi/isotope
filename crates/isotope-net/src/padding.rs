@@ -24,3 +24,15 @@ pub fn pad_to_bucket(payload: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Remove fixed-bucket padding and recover the original payload.
+pub fn unpad_bucket(padded: &[u8]) -> Option<&[u8]> {
+    if padded.len() < 4 {
+        return None;
+    }
+    let len = u32::from_be_bytes([padded[0], padded[1], padded[2], padded[3]]) as usize;
+    if 4 + len > padded.len() {
+        return None;
+    }
+    Some(&padded[4..4 + len])
+}
+
