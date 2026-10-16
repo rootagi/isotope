@@ -7,3 +7,13 @@ use isotope_protocol::HttpWrapper;
 pub const MAX_HTTP_BODY_SIZE: usize = 65_536;
 pub const MAX_HTTP_HEADER_SIZE: usize = 2_048;
 
+pub async fn write_http_request<W>(stream: &mut W, data: &[u8]) -> Result<()>
+where
+    W: AsyncWriteExt + Unpin,
+{
+    let packet = HttpWrapper::wrap_request(data);
+    stream.write_all(&packet).await?;
+    stream.flush().await?;
+    Ok(())
+}
+
