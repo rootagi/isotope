@@ -17,3 +17,13 @@ where
     Ok(())
 }
 
+pub async fn write_http_response<W>(stream: &mut W, data: &[u8]) -> Result<()>
+where
+    W: AsyncWriteExt + Unpin,
+{
+    let packet = HttpWrapper::wrap_response(data);
+    stream.write_all(&packet).await?;
+    stream.flush().await?;
+    Ok(())
+}
+
