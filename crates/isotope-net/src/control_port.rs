@@ -133,3 +133,31 @@ impl TorControlClient {
     }
 }
 
+pub fn parse_add_onion_reply(
+    lines: &[String],
+    virtual_port: u16,
+    local_port: u16,
+) -> Result<ProvisionedOnion> {
+    if !lines.last().is_some_and(|l| l.starts_with("250")) {
+        bail!("Tor ADD_ONION rejected: {}", lines.join(" | "));
+    }
+    let mut service_id = None;
+    let mut private_key = None;
+    for line in lines {
+        let body = line.get(4..).unwrap_or("");
+        if let Some(id) = body.strip_prefix("ServiceID=") {
+            service_id = Some(id.trim().to_string());
+        } else if let Some(pk) = body.strip_prefix("PrivateKey=") {
+            private_key = Some(pk.trim().to_string());
+        }
+    }
+    let sid = service_id.ok_or_else(|| anyhow!("Tor ADD_ONION reply missing ServiceID"))?;
+    Ok(ProvisionedOnion {
+        onion_hostname: format!("{sid}.onion"),
+        service_id: sid,
+        virtual_port,
+        local_port,
+        private_key,
+    })
+}
+
