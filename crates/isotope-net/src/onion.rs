@@ -21,3 +21,69 @@ impl Circuit {
     }
 }
 
+/// Builds an onion packet for the given payload and circuit.
+///
+/// Format: `Ephemeral_PK (32 bytes) || Nonce (12 bytes) || Ciphertext`
+/// Each intermediate plaintext is framed as: `1u8 || Next_Hop_Addr_Len (u16 BE) || Next_Hop_Addr || Inner_Layer`
+/// Exit plaintext is framed as: `0u8 || Raw_Payload`
+pub fn build_onion_packet(payload: Vec<u8>, hops: &[Hop]) -> Result<Vec<u8>> {
+    if hops.is_empty() {
+        bail!("Circuit must have at least one hop");
+    }
+
+    let client_secret = StaticSecret::random_from_rng(OsRng);
+    let client_public = DhPublicKey::from(&client_secret);
+
+    let mut shared_secrets = Vec::with_capacity(hops.len());
+    for hop in hops {
+        let node_pk = DhPublicKey::from(hop.pk);
+        shared_secrets.push(client_secret.diffie_hellman(&node_pk));
+    }
+
+    let mut current_payload = payload;
+
+    for (i, _hop) in hops.iter().enumerate().rev() {
+        let shared_secret = &shared_secrets[i];
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(b"ONION_LAYER_KEY_V5");
+        hasher.update(shared_secret.as_bytes());
+        let key_bytes = hasher.finalize();
+        let cipher = ChaCha20Poly1305::new(Key::from_slice(key_bytes.as_bytes()));
+
+        let plaintext = if i == hops.len() - 1 {
+            let mut buf = Vec::with_capacity(1 + current_payload.len());
+            buf.push(0u8); // Exit marker
+            buf.extend_from_slice(&current_payload);
+            buf
+        } else {
+            let next_hop = &hops[i + 1];
+            let addr_bytes = next_hop.addr.as_bytes();
+            let addr_len = u16::try_from(addr_bytes.len())
+                .map_err(|_| anyhow::anyhow!("Next hop address too long"))?;
+
+            let mut buf = Vec::with_capacity(1 + 2 + addr_bytes.len() + current_payload.len());
+            buf.push(1u8); // Relay marker
+            buf.extend_from_slice(&addr_len.to_be_bytes());
+            buf.extend_from_slice(addr_bytes);
+            buf.extend_from_slice(&current_payload);
+            buf
+        };
+
+        let nonce = ChaCha20Poly1305::generate_nonce(&mut OsRng);
+        let ciphertext = cipher
+            .encrypt(&nonce, plaintext.as_ref())
+            .map_err(|e| anyhow::anyhow!("Encryption failed at hop {}: {}", i, e))?;
+
+        let mut layer = Vec::with_capacity(12 + ciphertext.len());
+        layer.extend_from_slice(nonce.as_slice());
+        layer.extend_from_slice(&ciphertext);
+
+        current_payload = layer;
+    }
+
+    let mut final_packet = Vec::with_capacity(32 + current_payload.len());
+    final_packet.extend_from_slice(client_public.as_bytes());
+    final_packet.extend_from_slice(&current_payload);
+    Ok(final_packet)
+}
+
