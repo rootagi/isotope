@@ -87,3 +87,51 @@ pub fn build_onion_packet(payload: Vec<u8>, hops: &[Hop]) -> Result<Vec<u8>> {
     Ok(final_packet)
 }
 
+/// Peels one layer of an onion packet at a relay or exit node.
+///
+/// Returns `(Some(next_hop_addr), next_packet_with_ephemeral_pk)` for intermediate relays,
+/// or `(None, final_payload)` at the exit node.
+pub fn peel_onion_layer(packet: &[u8], node_secret: &StaticSecret) -> Result<(Option<String>, Vec<u8>)> {
+    if packet.len() < 32 + 12 + 16 {
+        bail!("Onion packet too short");
+    }
+
+    let mut eph_pk_bytes = [0u8; 32];
+    eph_pk_bytes.copy_from_slice(&packet[..32]);
+    let eph_pk = DhPublicKey::from(eph_pk_bytes);
+
+    let shared = node_secret.diffie_hellman(&eph_pk);
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"ONION_LAYER_KEY_V5");
+    hasher.update(shared.as_bytes());
+    let key_bytes = hasher.finalize();
+    let cipher = ChaCha20Poly1305::new(Key::from_slice(key_bytes.as_bytes()));
+
+    let nonce = Nonce::from_slice(&packet[32..44]);
+    let plaintext = cipher
+        .decrypt(nonce, &packet[44..])
+        .map_err(|_| anyhow::anyhow!("Onion layer decryption failed"))?;
+
+    if plaintext.is_empty() {
+        bail!("Empty onion layer plaintext");
+    }
+
+    match plaintext[0] {
+        0 => Ok((None, plaintext[1..].to_vec())),
+        1 => {
+            if plaintext.len() < 3 {
+                bail!("Truncated relay header");
+            }
+            let addr_len = u16::from_be_bytes([plaintext[1], plaintext[2]]) as usize;
+            if plaintext.len() < 3 + addr_len {
+                bail!("Truncated next-hop address");
+            }
+            let next_addr = std::str::from_utf8(&plaintext[3..3 + addr_len])?.to_string();
+            let mut next_packet = Vec::with_capacity(32 + plaintext.len() - (3 + addr_len));
+            next_packet.extend_from_slice(&eph_pk_bytes);
+            next_packet.extend_from_slice(&plaintext[3 + addr_len..]);
+            Ok((Some(next_addr), next_packet))
+        }
+        tag => bail!("Unknown onion layer tag: {}", tag),
+    }
+}
