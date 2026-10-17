@@ -1,0 +1,26 @@
+[package]
+name = "isotope-server"
+version.workspace = true
+edition = "2021"
+license.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+base64 = { workspace = true }
+bincode = { workspace = true }
+blake3 = { workspace = true }
+chrono = { workspace = true }
+crossterm = { workspace = true }
+dashmap = { workspace = true }
+isotope-crypto = { workspace = true }
+isotope-net = { workspace = true }
+isotope-protocol = { workspace = true }
+pqcrypto-kyber = { workspace = true }
+pqcrypto-traits = { workspace = true }
+rand = { workspace = true }
+rpassword = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+snow = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
