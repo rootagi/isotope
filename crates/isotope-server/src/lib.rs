@@ -84,3 +84,18 @@ pub struct HubConfig {
     pub default_channel: String,
 }
 
+impl Default for HubConfig {
+    fn default() -> Self {
+        Self {
+            bind_addr: "127.0.0.1".into(),
+            port: 7878,
+            admin_fps: Vec::new(),
+            persist_state: true,
+            auto_onion: false,
+            tor_control_addr: "127.0.0.1:9051".into(),
+            tor_control_password: None,
+            default_channel: "general".into(),
+        }
+    }
+}
+
