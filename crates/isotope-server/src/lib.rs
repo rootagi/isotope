@@ -19,3 +19,4 @@ use isotope_crypto::{Identity, validate_password};
 use state::{ServerState, load_disk_state};
 use router::handle_client;
 
+const MAX_CONCURRENT_CONNECTIONS: usize = 256;
