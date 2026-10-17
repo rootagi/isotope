@@ -99,3 +99,15 @@ impl Default for HubConfig {
     }
 }
 
+/// Live handle to a running ISOTOPE Hub used by the Server Operations TUI Dashboard.
+pub struct HubHandle {
+    pub state: Arc<ServerState>,
+    pub local_addr: std::net::SocketAddr,
+    pub fingerprint: String,
+    pub onion: Option<isotope_net::ProvisionedOnion>,
+    pub tor_warning: Option<String>,
+    pub default_channel: String,
+    shutdown_tx: Option<tokio::sync::oneshot::Sender<()>>,
+    _tor_guard: Option<isotope_net::TorControlClient>,
+}
+
