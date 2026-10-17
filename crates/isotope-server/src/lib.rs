@@ -20,3 +20,5 @@ use state::{ServerState, load_disk_state};
 use router::handle_client;
 
 const MAX_CONCURRENT_CONNECTIONS: usize = 256;
+const LOGO_COMPACT: &str = include_str!("../assets/logo_compact.txt");
+
