@@ -111,3 +111,28 @@ pub struct HubHandle {
     _tor_guard: Option<isotope_net::TorControlClient>,
 }
 
+impl HubHandle {
+    /// Shareable `isotope://<addr>?fp=<fp>&ch=<ch>` invite URI.
+    pub fn invite_uri(&self) -> String {
+        let addr = self
+            .onion
+            .as_ref()
+            .map(|o| o.address())
+            .unwrap_or_else(|| self.local_addr.to_string());
+        format!(
+            "isotope://{}?fp={}&ch={}",
+            addr,
+            self.fingerprint,
+            self.default_channel.trim_start_matches('#')
+        )
+    }
+
+    /// Trigger graceful Hub shutdown (and close Tor ControlPort ephemeral onion if active).
+    pub fn shutdown(&mut self) {
+        if let Some(tx) = self.shutdown_tx.take() {
+            let _ = tx.send(());
+        }
+        self._tor_guard.take();
+    }
+}
+
