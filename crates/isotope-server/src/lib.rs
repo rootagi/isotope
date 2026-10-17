@@ -71,3 +71,16 @@ pub async fn run(port: u16, identity_path: String, admin_fps: Vec<String>) -> Re
     run_with_listener(listener, id, admin_fps, true).await
 }
 
+/// Configuration for launching an ISOTOPE v6.0 Zero-Knowledge Hub (interactive TUI or headless).
+#[derive(Debug, Clone)]
+pub struct HubConfig {
+    pub bind_addr: String,
+    pub port: u16,
+    pub admin_fps: Vec<String>,
+    pub persist_state: bool,
+    pub auto_onion: bool,
+    pub tor_control_addr: String,
+    pub tor_control_password: Option<String>,
+    pub default_channel: String,
+}
+
