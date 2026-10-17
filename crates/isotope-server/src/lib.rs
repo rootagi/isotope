@@ -41,3 +41,33 @@ fn print_banner(port: u16, fingerprint: &str) {
     println!();
 }
 
+pub async fn run(port: u16, identity_path: String, admin_fps: Vec<String>) -> Result<()> {
+    let id = if std::path::Path::new(&identity_path).exists() {
+        println!("Enter password for server identity:");
+        let pass = rpassword::read_password()?;
+        Identity::load(&identity_path, &pass)?
+    } else {
+        println!("Creating new server identity...");
+        println!("Set password (min 8 chars, 1 uppercase, 1 digit):");
+        let pass = rpassword::read_password()?;
+        validate_password(&pass)?;
+        println!("Confirm password:");
+        let confirm = rpassword::read_password()?;
+        if pass != confirm {
+            anyhow::bail!("Passwords do not match");
+        }
+        println!("Set duress password (distinct from real password):");
+        let duress = rpassword::read_password()?;
+        validate_password(&duress)?;
+
+        Identity::setup_dual(&identity_path, &pass, &duress)?;
+        Identity::load(&identity_path, &pass)?
+    };
+
+    let fp = id.fingerprint();
+    print_banner(port, &fp);
+
+    let listener = TcpListener::bind(("127.0.0.1", port)).await?;
+    run_with_listener(listener, id, admin_fps, true).await
+}
+
