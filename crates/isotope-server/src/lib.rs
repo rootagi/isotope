@@ -136,3 +136,156 @@ impl HubHandle {
     }
 }
 
+/// Spawn a live ISOTOPE Zero-Knowledge Hub on a background Tokio task, optionally
+/// provisioning a Tor v3 `.onion` service via ControlPort.
+pub async fn spawn_hub(cfg: HubConfig, id: Identity) -> Result<HubHandle> {
+    let listener = TcpListener::bind((cfg.bind_addr.as_str(), cfg.port)).await?;
+    let local_addr = listener.local_addr()?;
+    let fp = id.fingerprint();
+
+    let blacklist_map = DashMap::new();
+    let admin_map = DashMap::new();
+    if cfg.persist_state {
+        let disk = load_disk_state().await;
+        for (k, v) in disk.blacklist {
+            blacklist_map.insert(k, v);
+        }
+        for (k, v) in disk.admins {
+            admin_map.insert(k, v);
+        }
+    }
+    admin_map.insert(fp.clone(), true);
+    for admin_fp in &cfg.admin_fps {
+        if !admin_fp.trim().is_empty() {
+            admin_map.insert(admin_fp.trim().to_string(), true);
+        }
+    }
+
+    let state = Arc::new(ServerState::new(blacklist_map, admin_map));
+    state.push_log(
+        "●",
+        "BOOT",
+        format!(
+            "Zero-Knowledge Hub listening on `{}` · Cipher `Noise_XX + Kyber-1024`",
+            local_addr
+        ),
+    );
+
+    let mut onion = None;
+    let mut tor_guard = None;
+    let mut tor_warning = None;
+
+    if cfg.auto_onion {
+        match isotope_net::TorControlClient::connect(&cfg.tor_control_addr).await {
+            Ok(mut ctl) => {
+                let auth = match &cfg.tor_control_password {
+                    Some(pw) if !pw.is_empty() => isotope_net::ControlAuth::Password(pw.clone()),
+                    _ => isotope_net::ControlAuth::None,
+                };
+                match ctl.authenticate(&auth).await {
+                    Ok(()) => match ctl.add_onion(local_addr.port(), local_addr.port(), None).await {
+                        Ok(prov) => {
+                            state.push_log(
+                                "◆",
+                                "TOR",
+                                format!("Provisioned Tor v3 onion service `{}`", prov.address()),
+                            );
+                            onion = Some(prov);
+                            tor_guard = Some(ctl);
+                        }
+                        Err(e) => {
+                            let msg = format!("ADD_ONION rejected: `{e}`");
+                            state.push_log("!", "TOR", msg.clone());
+                            tor_warning = Some(msg);
+                        }
+                    },
+                    Err(e) => {
+                        let msg = format!("Tor ControlPort auth failed: `{e}`");
+                        state.push_log("!", "TOR", msg.clone());
+                        tor_warning = Some(msg);
+                    }
+                }
+            }
+            Err(e) => {
+                let msg = format!(
+                    "Tor ControlPort unreachable at `{}` — Hub remains reachable locally (`{e}`)",
+                    cfg.tor_control_addr
+                );
+                state.push_log("!", "TOR", msg.clone());
+                tor_warning = Some(msg);
+            }
+        }
+    }
+
+    let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+    let state_task = state.clone();
+    let id = Arc::new(id);
+    let conn_semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_CONNECTIONS));
+
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = &mut shutdown_rx => {
+                    state_task.push_log("○", "STOP", "Graceful Hub shutdown requested".into());
+                    break;
+                }
+                accept_res = listener.accept() => {
+                    match accept_res {
+                        Ok((stream, addr)) => {
+                            if !addr.ip().is_loopback() {
+                                let ip = addr.ip();
+                                let mut allowed = true;
+                                let mut attempts = state_task
+                                    .connection_attempts
+                                    .entry(ip)
+                                    .or_insert((0, Instant::now()));
+                                if attempts.1.elapsed() > Duration::from_secs(60) {
+                                    *attempts = (1, Instant::now());
+                                } else {
+                                    attempts.0 += 1;
+                                    if attempts.0 > 30 {
+                                        allowed = false;
+                                    }
+                                }
+                                drop(attempts);
+                                if !allowed {
+                                    state_task.push_log("!", "DOS", format!("Rate-limited connection burst from `{addr}`"));
+                                    continue;
+                                }
+                            }
+                            let Ok(permit) = conn_semaphore.clone().try_acquire_owned() else {
+                                state_task.push_log("!", "CAP", format!("Max concurrent limit hit for `{addr}`"));
+                                continue;
+                            };
+                            let id_clone = id.clone();
+                            let st = state_task.clone();
+                            tokio::spawn(async move {
+                                let _permit = permit;
+                                if let Err(e) = handle_client(stream, id_clone, st.clone(), addr).await {
+                                    if !e.to_string().contains("closed normally") {
+                                        st.push_log("✗", "ERR", format!("Peer `{addr}` handshake/session error: `{e}`"));
+                                    }
+                                }
+                            });
+                        }
+                        Err(e) => {
+                            state_task.push_log("✗", "NET", format!("Listener accept error: `{e}`"));
+                        }
+                    }
+                }
+            }
+        }
+    });
+
+    Ok(HubHandle {
+        state,
+        local_addr,
+        fingerprint: fp,
+        onion,
+        tor_warning,
+        default_channel: cfg.default_channel,
+        shutdown_tx: Some(shutdown_tx),
+        _tor_guard: tor_guard,
+    })
+}
+
