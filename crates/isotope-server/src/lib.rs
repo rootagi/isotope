@@ -289,3 +289,86 @@ pub async fn spawn_hub(cfg: HubConfig, id: Identity) -> Result<HubHandle> {
     })
 }
 
+/// Core accept loop separated from interactive password prompting so tests and
+/// embedded deployments can launch a real server on an ephemeral port.
+pub async fn run_with_listener(
+    listener: TcpListener,
+    id: Identity,
+    admin_fps: Vec<String>,
+    persist_state: bool,
+) -> Result<()> {
+    let fp = id.fingerprint();
+    let blacklist_map = DashMap::new();
+    let admin_map = DashMap::new();
+
+    if persist_state {
+        let disk = load_disk_state().await;
+        for (k, v) in disk.blacklist {
+            blacklist_map.insert(k, v);
+        }
+        for (k, v) in disk.admins {
+            admin_map.insert(k, v);
+        }
+    }
+
+    admin_map.insert(fp, true);
+    for admin_fp in admin_fps {
+        if !admin_fp.trim().is_empty() {
+            admin_map.insert(admin_fp.trim().to_string(), true);
+        }
+    }
+
+    let state = Arc::new(ServerState::new(blacklist_map, admin_map));
+    let conn_semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_CONNECTIONS));
+    let id = Arc::new(id);
+
+    loop {
+        match listener.accept().await {
+            Ok((stream, addr)) => {
+                // Only apply per-IP rate limiting to non-loopback peers; Tor Onion Service
+                // traffic always arrives from 127.0.0.1 and is bounded by the concurrent semaphore
+                // + post-handshake fingerprint checks so one user cannot DoS the entire hub.
+                if !addr.ip().is_loopback() {
+                    let ip = addr.ip();
+                    let mut allowed = true;
+                    let mut attempts = state
+                        .connection_attempts
+                        .entry(ip)
+                        .or_insert((0, Instant::now()));
+                    if attempts.1.elapsed() > Duration::from_secs(60) {
+                        *attempts = (1, Instant::now());
+                    } else {
+                        attempts.0 += 1;
+                        if attempts.0 > 30 {
+                            allowed = false;
+                        }
+                    }
+                    drop(attempts);
+
+                    if !allowed {
+                        warn!("{} | ⚠️ Throttled (DoS Protection)", addr);
+                        continue;
+                    }
+                }
+
+                let Ok(permit) = conn_semaphore.clone().try_acquire_owned() else {
+                    warn!("{} | ⚠️ Max concurrent connections reached", addr);
+                    continue;
+                };
+
+                let id_clone = id.clone();
+                let state_clone = state.clone();
+
+                tokio::spawn(async move {
+                    let _permit = permit;
+                    if let Err(e) = handle_client(stream, id_clone, state_clone, addr).await {
+                        if !e.to_string().contains("closed normally") {
+                            warn!("{} | ❌ Error: {}", addr, e);
+                        }
+                    }
+                });
+            }
+            Err(e) => error!("Listener Accept Error: {}", e),
+        }
+    }
+}
