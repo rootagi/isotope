@@ -31,3 +31,18 @@ pub fn set_tui_stdout_suppressed(suppressed: bool) {
     TUI_STDOUT_SUPPRESSED.store(suppressed, AtomicOrdering::Relaxed);
 }
 
+pub fn log_event(addr: SocketAddr, icon: &str, title: &str, details: String) {
+    if TUI_STDOUT_SUPPRESSED.load(AtomicOrdering::Relaxed) {
+        return;
+    }
+    let time = Local::now().format("%H:%M:%S").to_string().dim();
+    println!(
+        "{} {} | {} {:<5} | {}",
+        time,
+        addr.to_string().dim(),
+        icon,
+        title,
+        details
+    );
+}
+
