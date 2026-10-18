@@ -24,3 +24,5 @@ use super::admin::handle_admin_command;
 
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 
+static TUI_STDOUT_SUPPRESSED: AtomicBool = AtomicBool::new(false);
+
