@@ -97,3 +97,42 @@ pub async fn handle_admin_command(
                     .insert(target_fp.clone(), format!("Banned by Admin ({})", target_name));
                 save_disk_state(state).await;
 
+                state.send_to_group(
+                    &target_group,
+                    WireMessage::System {
+                        content: format!("{} was BANNED by admin (fingerprint locked).", target_name),
+                    },
+                    None,
+                );
+                state.send_to_fp(
+                    &target_fp,
+                    ClientOut::Kick(WireMessage::AdminCommand {
+                        command: "kick".to_string(),
+                        target: target_name,
+                    }),
+                );
+            } else {
+                // Allow banning a known fingerprint directly even when offline
+                state
+                    .blacklist
+                    .insert(target.clone(), "Banned by Admin".to_string());
+                save_disk_state(state).await;
+                state.send_to_group(
+                    my_group,
+                    WireMessage::System {
+                        content: format!("Fingerprint/target '{}' added to ban list.", target),
+                    },
+                    None,
+                );
+            }
+        }
+        _ => {
+            state.send_to_fp(
+                my_fp,
+                ClientOut::Message(WireMessage::System {
+                    content: format!("Unknown admin command: {}", command),
+                }),
+            );
+        }
+    }
+}
