@@ -45,3 +45,55 @@ pub async fn handle_admin_command(
         state.admin_rate_limit.insert(my_fp.to_string(), now);
     }
 
+    if !allowed {
+        return;
+    }
+
+    log_event(
+        addr,
+        "⚡",
+        "ADMIN",
+        format!("{} executed {} on {}", my_username, command, target),
+    );
+
+    // Resolve target session by username OR cryptographic fingerprint
+    let resolved = state
+        .users
+        .iter()
+        .find(|u| u.value().username == target || u.key().as_str() == target)
+        .map(|u| (u.key().clone(), u.value().username.clone(), u.value().group.clone()));
+
+    match command.as_str() {
+        "kick" => {
+            if let Some((target_fp, target_name, target_group)) = resolved {
+                state.send_to_group(
+                    &target_group,
+                    WireMessage::System {
+                        content: format!("{} was kicked by admin.", target_name),
+                    },
+                    None,
+                );
+                state.send_to_fp(
+                    &target_fp,
+                    ClientOut::Kick(WireMessage::AdminCommand {
+                        command: "kick".to_string(),
+                        target: target_name,
+                    }),
+                );
+            } else {
+                state.send_to_fp(
+                    my_fp,
+                    ClientOut::Message(WireMessage::System {
+                        content: format!("User '{}' not found online.", target),
+                    }),
+                );
+            }
+        }
+        "ban" => {
+            if let Some((target_fp, target_name, target_group)) = resolved {
+                // Ban by cryptographic fingerprint so renaming --username cannot bypass it
+                state
+                    .blacklist
+                    .insert(target_fp.clone(), format!("Banned by Admin ({})", target_name));
+                save_disk_state(state).await;
+
