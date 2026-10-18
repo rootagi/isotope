@@ -26,3 +26,8 @@ use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 
 static TUI_STDOUT_SUPPRESSED: AtomicBool = AtomicBool::new(false);
 
+/// Suppress raw stdout logging while the interactive Server Operations TUI owns the terminal.
+pub fn set_tui_stdout_suppressed(suppressed: bool) {
+    TUI_STDOUT_SUPPRESSED.store(suppressed, AtomicOrdering::Relaxed);
+}
+
