@@ -14,3 +14,5 @@ use isotope_protocol::WireMessage;
 pub const MAX_MAILBOX_PER_USER: usize = 100;
 pub const MAX_MAILBOX_TOTAL: usize = 5_000;
 pub const CLIENT_CHANNEL_CAPACITY: usize = 512;
+pub const MAX_SERVER_LOG_ENTRIES: usize = 500;
+
