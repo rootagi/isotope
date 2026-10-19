@@ -52,3 +52,5 @@ pub struct StoredMessage {
 }
 
 pub type Mailbox = DashMap<String, Vec<StoredMessage>>;
+/// Keyed by cryptographic fingerprint `fp` (or legacy username string) -> ban reason.
+pub type Blacklist = DashMap<String, String>;
