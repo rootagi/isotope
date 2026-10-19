@@ -331,3 +331,16 @@ pub struct DiskState {
     pub admins: Vec<(String, bool)>,
 }
 
+pub async fn load_disk_state() -> DiskState {
+    tokio::task::spawn_blocking(|| {
+        if let Ok(file) = File::open("server_state.json") {
+            let reader = std::io::BufReader::new(file);
+            serde_json::from_reader(reader).unwrap_or_default()
+        } else {
+            DiskState::default()
+        }
+    })
+    .await
+    .unwrap_or_default()
+}
+
