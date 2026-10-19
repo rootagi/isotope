@@ -39,3 +39,10 @@ pub enum ClientOut {
     Kick(WireMessage),
 }
 
+pub struct UserSession {
+    pub username: String,
+    pub group: String,
+    pub fp: String,
+    pub tx: mpsc::Sender<ClientOut>,
+}
+
