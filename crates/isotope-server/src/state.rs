@@ -46,3 +46,8 @@ pub struct UserSession {
     pub tx: mpsc::Sender<ClientOut>,
 }
 
+pub struct StoredMessage {
+    pub msg: WireMessage,
+    pub expires_at: Option<Instant>,
+}
+
