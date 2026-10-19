@@ -87,3 +87,241 @@ pub struct ServerState {
     pub event_log: Arc<Mutex<VecDeque<ServerLogEntry>>>,
 }
 
+impl ServerState {
+    pub fn new(blacklist: Blacklist, admins: Admins) -> Self {
+        Self {
+            users: Arc::new(DashMap::new()),
+            mailbox: Arc::new(DashMap::new()),
+            blacklist: Arc::new(blacklist),
+            admins: Arc::new(admins),
+            admin_rate_limit: Arc::new(DashMap::new()),
+            connection_attempts: Arc::new(DashMap::new()),
+            file_offers: Arc::new(DashMap::new()),
+            file_downloaders: Arc::new(DashMap::new()),
+            next_message_id: Arc::new(AtomicU64::new(1)),
+            prekey_bundles: Arc::new(DashMap::new()),
+            ring_keys: Arc::new(DashMap::new()),
+            channel_members: Arc::new(DashMap::new()),
+            dm_senders: Arc::new(DashMap::new()),
+            e2ee_frames_routed: Arc::new(AtomicU64::new(0)),
+            anon_frames_routed: Arc::new(AtomicU64::new(0)),
+            total_frames_routed: Arc::new(AtomicU64::new(0)),
+            started_at: Instant::now(),
+            event_log: Arc::new(Mutex::new(VecDeque::with_capacity(MAX_SERVER_LOG_ENTRIES))),
+        }
+    }
+
+    pub fn push_log(&self, icon: &str, level: &str, detail: String) {
+        if let Ok(mut log) = self.event_log.lock() {
+            if log.len() >= MAX_SERVER_LOG_ENTRIES {
+                log.pop_front();
+            }
+            log.push_back(ServerLogEntry {
+                timestamp: chrono::Utc::now(),
+                icon: icon.to_string(),
+                level: level.to_string(),
+                detail,
+            });
+        }
+    }
+
+    /// Subscribe a fingerprint to a `#channel` (in addition to its primary group).
+    pub fn subscribe_channel(&self, channel: &str, fp: &str) {
+        self.channel_members
+            .entry(channel.to_string())
+            .or_default()
+            .insert(fp.to_string());
+    }
+
+    /// Unsubscribe a fingerprint from a `#channel`.
+    pub fn unsubscribe_channel(&self, channel: &str, fp: &str) {
+        if let Some(mut set) = self.channel_members.get_mut(channel) {
+            set.remove(fp);
+        }
+    }
+
+    /// Remove a disconnecting user from all secondary channel subscriptions.
+    /// Returns the list of secondary channels the user was removed from.
+    pub fn unsubscribe_all(&self, fp: &str) -> Vec<String> {
+        let mut left = Vec::new();
+        for mut entry in self.channel_members.iter_mut() {
+            if entry.value_mut().remove(fp) {
+                left.push(entry.key().clone());
+            }
+        }
+        self.ring_keys.remove(fp);
+        left
+    }
+
+    /// Returns true if `fp` belongs to `channel` (either as primary group or subscribed channel).
+    pub fn is_in_channel(&self, channel: &str, fp: &str) -> bool {
+        if self
+            .users
+            .get(fp)
+            .is_some_and(|u| u.group == channel)
+        {
+            return true;
+        }
+        self.channel_members
+            .get(channel)
+            .is_some_and(|s| s.contains(fp))
+    }
+
+    /// Record the sender fingerprint for a canonical DM `message_id` (bounded to avoid unbounded growth).
+    pub fn record_dm_sender(&self, message_id: u64, sender_fp: String) {
+        if self.dm_senders.len() >= 10_000 {
+            self.dm_senders.clear();
+        }
+        self.dm_senders.insert(message_id, sender_fp);
+    }
+
+    /// Broadcast the sorted list of active member usernames in `channel` to all members of `channel`.
+    pub fn broadcast_channel_members(&self, channel: &str) {
+        let mut members: Vec<String> = self
+            .users
+            .iter()
+            .filter(|r| {
+                r.value().group == channel
+                    || self
+                        .channel_members
+                        .get(channel)
+                        .is_some_and(|s| s.contains(r.key()))
+            })
+            .map(|r| r.value().username.clone())
+            .collect();
+        members.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b)));
+        members.dedup();
+        self.send_to_channel(
+            channel,
+            WireMessage::ChannelMembers {
+                channel: channel.to_string(),
+                members,
+            },
+            None,
+        );
+    }
+
+    /// Broadcast an opaque frame to all members of `channel` (either primary `group` or subscribed).
+    pub fn send_to_channel(&self, channel: &str, msg: WireMessage, exclude_fp: Option<&str>) {
+        let mut target_fps: HashSet<String> = self
+            .users
+            .iter()
+            .filter(|r| r.value().group == channel)
+            .map(|r| r.key().clone())
+            .collect();
+        if let Some(subs) = self.channel_members.get(channel) {
+            for fp in subs.value().iter() {
+                target_fps.insert(fp.clone());
+            }
+        }
+        for fp in target_fps {
+            if exclude_fp.is_some_and(|ex| ex == fp) {
+                continue;
+            }
+            if let Some(sess) = self.users.get(&fp) {
+                let _ = sess.tx.try_send(ClientOut::Message(msg.clone()));
+            }
+        }
+    }
+
+    /// Broadcast current Ristretto255 ring public keys of all members in `channel`.
+    pub fn broadcast_ring_roster(&self, channel: &str) {
+        let mut keys = Vec::new();
+        for entry in self.users.iter() {
+            let in_chan = entry.value().group == channel
+                || self
+                    .channel_members
+                    .get(channel)
+                    .is_some_and(|s| s.contains(entry.key()));
+            if in_chan {
+                if let Some(rk) = self.ring_keys.get(entry.key()) {
+                    keys.push(*rk.value());
+                }
+            }
+        }
+        self.send_to_channel(
+            channel,
+            WireMessage::RingRoster {
+                channel: channel.to_string(),
+                keys,
+            },
+            None,
+        );
+    }
+
+    pub fn alloc_msg_id(&self) -> u64 {
+        self.next_message_id.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// Broadcast a message to all users in `group`, optionally excluding `exclude_fp`.
+    pub fn send_to_group(&self, group: &str, msg: WireMessage, exclude_fp: Option<&str>) {
+        let targets: Vec<mpsc::Sender<ClientOut>> = self
+            .users
+            .iter()
+            .filter(|r| {
+                r.value().group == group
+                    && exclude_fp.map_or(true, |ex| r.key().as_str() != ex)
+            })
+            .map(|r| r.value().tx.clone())
+            .collect();
+
+        for tx in targets {
+            let _ = tx.try_send(ClientOut::Message(msg.clone()));
+        }
+    }
+
+    /// Send fresh per-user peer lists to everyone in `group`.
+    pub fn broadcast_peer_list(&self, group: &str) {
+        let members: Vec<(String, String, mpsc::Sender<ClientOut>)> = self
+            .users
+            .iter()
+            .filter(|r| r.value().group == group)
+            .map(|r| {
+                (
+                    r.key().clone(),
+                    r.value().username.clone(),
+                    r.value().tx.clone(),
+                )
+            })
+            .collect();
+
+        for (fp, _, tx) in &members {
+            let mut peers: Vec<String> = members
+                .iter()
+                .filter(|(other_fp, _, _)| other_fp != fp)
+                .map(|(_, name, _)| name.clone())
+                .collect();
+            peers.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b)));
+            let _ = tx.try_send(ClientOut::Message(WireMessage::PeerList { peers }));
+        }
+    }
+
+    /// Unicast a message to a connected user by username. Returns true if delivered.
+    pub fn send_to_username(&self, username: &str, msg: WireMessage) -> bool {
+        let target = self
+            .users
+            .iter()
+            .find(|r| r.value().username == username)
+            .map(|r| r.value().tx.clone());
+        if let Some(tx) = target {
+            tx.try_send(ClientOut::Message(msg)).is_ok()
+        } else {
+            false
+        }
+    }
+
+    /// Unicast a message to a connected user by fingerprint. Returns true if queued.
+    pub fn send_to_fp(&self, fp: &str, out: ClientOut) -> bool {
+        if let Some(session) = self.users.get(fp) {
+            session.tx.try_send(out).is_ok()
+        } else {
+            false
+        }
+    }
+
+    /// Total queued messages across all offline mailboxes.
+    pub fn total_mailbox_count(&self) -> usize {
+        self.mailbox.iter().map(|e| e.value().len()).sum()
+    }
+}
+
