@@ -16,3 +16,12 @@ pub const MAX_MAILBOX_TOTAL: usize = 5_000;
 pub const CLIENT_CHANNEL_CAPACITY: usize = 512;
 pub const MAX_SERVER_LOG_ENTRIES: usize = 500;
 
+/// Structured event entry displayed in the Live Server Operations TUI Dashboard.
+#[derive(Debug, Clone)]
+pub struct ServerLogEntry {
+    pub timestamp: chrono::DateTime<chrono::Utc>,
+    pub icon: String,
+    pub level: String,
+    pub detail: String,
+}
+
