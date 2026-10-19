@@ -344,3 +344,31 @@ pub async fn load_disk_state() -> DiskState {
     .unwrap_or_default()
 }
 
+/// Atomically persists server state via temp file + rename.
+pub async fn save_disk_state(state: &ServerState) {
+    let disk_state = DiskState {
+        blacklist: state
+            .blacklist
+            .iter()
+            .map(|r| (r.key().clone(), r.value().clone()))
+            .collect(),
+        admins: state
+            .admins
+            .iter()
+            .map(|r| (r.key().clone(), *r.value()))
+            .collect(),
+    };
+    let _ = tokio::task::spawn_blocking(move || {
+        let tmp_path = "server_state.json.tmp";
+        if let Ok(file) = File::create(tmp_path) {
+            let mut writer = std::io::BufWriter::new(file);
+            if serde_json::to_writer_pretty(&mut writer, &disk_state).is_ok() {
+                if let Ok(file) = writer.into_inner() {
+                    let _ = file.sync_all();
+                    let _ = std::fs::rename(tmp_path, "server_state.json");
+                }
+            }
+        }
+    })
+    .await;
+}
