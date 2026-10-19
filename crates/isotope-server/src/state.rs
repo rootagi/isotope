@@ -325,3 +325,9 @@ impl ServerState {
     }
 }
 
+#[derive(Serialize, Deserialize, Default)]
+pub struct DiskState {
+    pub blacklist: Vec<(String, String)>,
+    pub admins: Vec<(String, bool)>,
+}
+
