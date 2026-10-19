@@ -51,3 +51,4 @@ pub struct StoredMessage {
     pub expires_at: Option<Instant>,
 }
 
+pub type Mailbox = DashMap<String, Vec<StoredMessage>>;
