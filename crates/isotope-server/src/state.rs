@@ -56,3 +56,34 @@ pub type Mailbox = DashMap<String, Vec<StoredMessage>>;
 pub type Blacklist = DashMap<String, String>;
 pub type Admins = DashMap<String, bool>;
 
+pub struct ServerState {
+    /// Active sessions keyed by cryptographic fingerprint `fp`.
+    pub users: Arc<DashMap<String, UserSession>>,
+    pub mailbox: Arc<Mailbox>,
+    pub blacklist: Arc<Blacklist>,
+    pub admins: Arc<Admins>,
+    pub admin_rate_limit: Arc<DashMap<String, Instant>>,
+    pub connection_attempts: Arc<DashMap<IpAddr, (u32, Instant)>>,
+    /// Maps `file_id -> (offerer_fp, group)` so requests & chunks stay scoped.
+    pub file_offers: Arc<DashMap<u32, (String, String)>>,
+    /// Maps `file_id -> set of requester fps` so `FileChunk` is unicast only to active downloaders.
+    pub file_downloaders: Arc<DashMap<u32, HashSet<String>>>,
+    /// Monotonic canonical message ID generator for accurate ReadReceipts and Reactions.
+    pub next_message_id: Arc<AtomicU64>,
+    /// Public PQXDH PreKey Bundle directory keyed by username.
+    pub prekey_bundles: Arc<DashMap<String, PreKeyBundle>>,
+    /// Ristretto255 ring public keys keyed by user fingerprint `fp`.
+    pub ring_keys: Arc<DashMap<String, [u8; 32]>>,
+    /// Multi-channel subscriptions: `channel_name -> set of subscribed fps`.
+    pub channel_members: Arc<DashMap<String, HashSet<String>>>,
+    /// Maps canonical DM `message_id -> sender_fp` so DM read receipts reach the sender reliably.
+    pub dm_senders: Arc<DashMap<u64, String>>,
+    /// Zero-knowledge telemetry counters (opaque ciphertext counts — never plaintext!).
+    pub e2ee_frames_routed: Arc<AtomicU64>,
+    pub anon_frames_routed: Arc<AtomicU64>,
+    pub total_frames_routed: Arc<AtomicU64>,
+    pub started_at: Instant,
+    /// Live ring buffer of server operations events for the Server TUI Dashboard.
+    pub event_log: Arc<Mutex<VecDeque<ServerLogEntry>>>,
+}
+
