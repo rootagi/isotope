@@ -25,3 +25,17 @@ pub struct ServerLogEntry {
     pub detail: String,
 }
 
+/// Outbound command for an individual connected client's writer task.
+#[derive(Debug, Clone)]
+pub enum ClientOut {
+    Message(WireMessage),
+    /// Send `PQRekeyFinish { ciphertext }` under the current TX key, then immediately
+    /// ratchet ONLY the server's TX key to `shared_secret`.
+    RekeyFinish {
+        ciphertext: Vec<u8>,
+        shared_secret: Vec<u8>,
+    },
+    /// Send a final message (e.g., kick notice) and close the connection.
+    Kick(WireMessage),
+}
+
