@@ -64,3 +64,24 @@ impl<B: Backend + Write> TerminalLike for Terminal<B> {
     }
 }
 
+/// Execute a function with synchronized terminal output to prevent flicker. Gracefully ignored by terminals that don't
+/// support it. IMPORTANT: if the closure panics, it is responsibility of the caller to clean this up, otherwise the
+/// terminal may hang forever (depends on the terminal / mux).
+pub fn with_synchronized_output<T, F, R>(terminal: &mut T, f: F) -> io::Result<R>
+where
+    T: TerminalLike,
+    F: FnOnce(&mut T) -> io::Result<R>,
+{
+    // Begin synchronized output
+    terminal.writer_mut().queue(BeginSynchronizedUpdate)?;
+
+    // Execute the provided function
+    let result = f(terminal);
+
+    // End synchronized output and flush
+    terminal.writer_mut().queue(EndSynchronizedUpdate)?;
+    terminal.writer_mut().flush()?;
+
+    result
+}
+
