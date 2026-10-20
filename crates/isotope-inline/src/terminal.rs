@@ -16,3 +16,16 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr as _;
 
+/// A hyperlink region on a single screen row, in absolute viewport coordinates. Handed to [`Terminal::set_frame_links`]
+/// each frame. The terminal folds these into a per-cell link layer that participates in the frame diff, so OSC 8
+/// sequences are emitted (and cleared) by the same machinery that draws cells.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkSpan {
+    pub row: u16,
+    pub col_start: u16,
+    pub col_end: u16,
+    pub url: Arc<str>,
+    /// Source grouping key (markdown / overlay id), not the emitted OSC 8 `id=`.
+    pub id: Option<u32>,
+}
+
