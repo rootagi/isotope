@@ -12,3 +12,14 @@ pub struct LineSegment<'a> {
     pub ends_with_crlf: bool,
 }
 
+impl fmt::Display for LineSegment<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        // To write without crlf, can simply write segment.content
+        write!(f, "{}", self.content)?;
+        if self.ends_with_crlf {
+            write!(f, "\r\n")?;
+        }
+        Ok(())
+    }
+}
+
