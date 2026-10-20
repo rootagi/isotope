@@ -70,3 +70,79 @@ pub fn emit_to_scrollback<T: TerminalLike>(terminal: &mut T, content: &str) -> i
     Ok(())
 }
 
+#[cfg(test)]
+mod tests {
+
+    use crate::tests::MockTerminal;
+
+    use super::*;
+
+    #[test]
+    fn test_tall_content() {
+        let mut terminal = MockTerminal::new(80, 25, 3);
+        // Create content that will span more lines than viewport height
+        let content = "Line 1\nLine 2\nLine 3\nLine 4\nLine 5";
+
+        emit_to_scrollback(&mut terminal, content).unwrap();
+
+        // Should have cleared once
+        assert_eq!(terminal.clear_count, 1);
+
+        // Check that content was written
+        let buffer = &terminal.writer.buffer;
+        assert!(!buffer.is_empty());
+
+        // Should contain the content
+        let text = String::from_utf8_lossy(buffer);
+        assert!(text.contains("Line 1"));
+        assert!(text.contains("Line 5"));
+
+        // Should have flushed
+        assert_eq!(terminal.writer.flush_count, 1);
+    }
+
+    #[test]
+    fn test_content_with_viewport_at_bottom() {
+        let mut terminal = MockTerminal::new(80, 25, 3);
+        let content = "Hello, Multiplexer!";
+
+        emit_to_scrollback(&mut terminal, content).unwrap();
+
+        // Should have cleared once
+        assert_eq!(terminal.clear_count, 1);
+
+        // Check that content was written
+        let buffer = &terminal.writer.buffer;
+        assert!(!buffer.is_empty());
+
+        // Should have flushed
+        assert_eq!(terminal.writer.flush_count, 1);
+
+        // Viewport should remain at bottom
+        assert_eq!(terminal.viewport_area.y, 22); // 25 - 3
+    }
+
+    #[test]
+    fn test_viewport_not_at_bottom() {
+        let mut terminal = MockTerminal::new(80, 25, 3);
+        // Move viewport away from bottom
+        terminal.viewport_area.y = 10;
+
+        let content = "Test content";
+
+        emit_to_scrollback(&mut terminal, content).unwrap();
+
+        // Should have cleared
+        assert_eq!(terminal.clear_count, 1);
+
+        // Viewport should have moved down
+        assert_eq!(terminal.viewport_updates.len(), 1);
+        let Some(update) = terminal.viewport_updates.first() else {
+            panic!(
+                "expected a viewport update: {:?}",
+                terminal.viewport_updates
+            );
+        };
+        assert!(update.y > 10);
+    }
+}
