@@ -35,3 +35,32 @@ pub trait TerminalLike {
     fn writer_mut(&mut self) -> &mut Self::Writer;
 }
 
+// Implementation for our Terminal with any Backend that implements Write
+impl<B: Backend + Write> TerminalLike for Terminal<B> {
+    type Writer = B;
+
+    fn size(&self) -> io::Result<Size> {
+        self.backend().size()
+    }
+
+    fn viewport_area(&self) -> Rect {
+        self.viewport_area()
+    }
+
+    fn clear(&mut self) -> io::Result<()> {
+        self.clear()
+    }
+
+    fn reset_back_buffer(&mut self) {
+        self.reset_back_buffer()
+    }
+
+    fn set_viewport_area(&mut self, area: Rect) {
+        self.set_viewport_area(area)
+    }
+
+    fn writer_mut(&mut self) -> &mut Self::Writer {
+        self.backend_mut()
+    }
+}
+
