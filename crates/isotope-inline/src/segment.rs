@@ -34,3 +34,11 @@ enum SegmentEvent {
     Other,
 }
 
+/// `anstyle_parse::Perform` implementor that records the single event (if any) produced by the byte just fed to the
+/// parser. The VTE state machine dispatches at most one action per input byte, so a one-slot buffer is sufficient. Print
+/// events are dispatched on the *final* byte of a UTF-8 sequence; the char itself tells us how many bytes it spans.
+#[derive(Default)]
+struct EventCollector {
+    event: Option<SegmentEvent>,
+}
+
