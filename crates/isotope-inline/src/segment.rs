@@ -205,3 +205,178 @@ pub fn split_into_line_segments<'a>(input: &'a str, term_width: usize) -> Vec<Li
     segments
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn only_seg<'a, 'b>(segments: &'a [LineSegment<'b>]) -> &'a LineSegment<'b> {
+        let Some(s) = segments.first() else {
+            panic!("expected a segment: {segments:?}");
+        };
+        s
+    }
+
+    fn seg_at<'a, 'b>(segments: &'a [LineSegment<'b>], i: usize) -> &'a LineSegment<'b> {
+        let Some(s) = segments.get(i) else {
+            panic!("expected segment {i}: {segments:?}");
+        };
+        s
+    }
+
+    #[test]
+    fn test_empty_string() {
+        let segments = split_into_line_segments("", 10);
+        assert_eq!(segments.len(), 0);
+    }
+
+    #[test]
+    fn test_simple_text() {
+        let input = "hello";
+        let segments = split_into_line_segments(input, 10);
+        assert_eq!(segments.len(), 1);
+        assert_eq!(only_seg(&segments).content, "hello");
+        assert!(!only_seg(&segments).ends_with_crlf);
+    }
+
+    #[test]
+    fn test_text_wrapping() {
+        let input = "hello world";
+        let segments = split_into_line_segments(input, 8);
+        assert_eq!(segments.len(), 2);
+        assert_eq!(only_seg(&segments).content, "hello wo");
+        assert!(!only_seg(&segments).ends_with_crlf);
+        assert_eq!(seg_at(&segments, 1).content, "rld");
+        assert!(!seg_at(&segments, 1).ends_with_crlf);
+    }
+
+    #[test]
+    fn test_newline_handling() {
+        let input = "line1\nline2";
+        let segments = split_into_line_segments(input, 20);
+        assert_eq!(segments.len(), 2);
+        assert_eq!(only_seg(&segments).content, "line1");
+        assert!(only_seg(&segments).ends_with_crlf);
+        assert_eq!(seg_at(&segments, 1).content, "line2");
+        assert!(!seg_at(&segments, 1).ends_with_crlf);
+    }
+
+    #[test]
+    fn test_crlf_handling() {
+        let input = "line1\r\nline2\nline3";
+        let segments = split_into_line_segments(input, 20);
+        assert_eq!(segments.len(), 3);
+        // First segment: "line1" (the \r\n is stripped)
+        assert_eq!(only_seg(&segments).content, "line1");
+        assert!(only_seg(&segments).ends_with_crlf);
+        // Second segment: "line2"
+        assert_eq!(seg_at(&segments, 1).content, "line2");
+        assert!(seg_at(&segments, 1).ends_with_crlf);
+        // Third segment: "line3"
+        assert_eq!(seg_at(&segments, 2).content, "line3");
+        assert!(!seg_at(&segments, 2).ends_with_crlf);
+    }
+
+    #[test]
+    fn test_bare_cr_resets_width() {
+        // CR resets visual position, so "12345\r67" fits in width 10
+        let input = "12345\r67";
+        let segments = split_into_line_segments(input, 10);
+        assert_eq!(segments.len(), 1);
+        assert_eq!(only_seg(&segments).content, "12345\r67");
+        assert!(!only_seg(&segments).ends_with_crlf);
+    }
+
+    #[test]
+    fn test_edge_case_char_wider_than_terminal() {
+        // Emoji is 2 wide, terminal is 1 wide
+        let input = "😊";
+        let segments = split_into_line_segments(input, 1);
+        // Should still create one segment even though it exceeds width
+        assert_eq!(segments.len(), 1);
+        assert_eq!(only_seg(&segments).content, "😊");
+    }
+
+    #[test]
+    fn test_zero_width_segment_merging() {
+        // Test merging of trailing zero-width content (no newline at end)
+        let input = "line1\x1b[31m";
+        let segments = split_into_line_segments(input, 20);
+        // The color code should be in the same segment
+        assert_eq!(segments.len(), 1);
+        assert_eq!(only_seg(&segments).content, "line1\x1b[31m");
+        assert!(!only_seg(&segments).ends_with_crlf);
+
+        // Test that ANSI after newline creates a separate segment
+        let input2 = "line1\n\x1b[31m";
+        let segments2 = split_into_line_segments(input2, 20);
+        assert_eq!(segments2.len(), 2);
+        assert_eq!(only_seg(&segments2).content, "line1");
+        assert!(only_seg(&segments2).ends_with_crlf);
+        assert_eq!(seg_at(&segments2, 1).content, "\x1b[31m");
+        assert!(!seg_at(&segments2, 1).ends_with_crlf);
+    }
+
+    #[test]
+    fn test_multiple_ansi_codes() {
+        let input = "\x1b[1m\x1b[31mBold Red\x1b[0m";
+        let segments = split_into_line_segments(input, 20);
+        assert_eq!(segments.len(), 1);
+        assert_eq!(only_seg(&segments).content, input);
+    }
+
+    #[test]
+    fn test_wrap_at_exact_width() {
+        let input = "12345678"; // exactly 8 chars
+        let segments = split_into_line_segments(input, 8);
+        assert_eq!(segments.len(), 1);
+        assert_eq!(only_seg(&segments).content, "12345678");
+    }
+
+    #[test]
+    fn test_wrap_with_trailing_ansi() {
+        // Text fills line, then ANSI codes
+        let input = "12345678\x1b[0m90";
+        let segments = split_into_line_segments(input, 8);
+        assert_eq!(segments.len(), 2);
+        // First segment gets the reset code since no visual content follows it on same line
+        assert_eq!(only_seg(&segments).content, "12345678\x1b[0m");
+        assert_eq!(seg_at(&segments, 1).content, "90");
+    }
+
+    #[test]
+    fn test_cr_before_lf() {
+        // Make sure \r right before \n is stripped
+        let input = "test\r\n";
+        let segments = split_into_line_segments(input, 10);
+        assert_eq!(segments.len(), 1);
+        assert_eq!(only_seg(&segments).content, "test");
+        assert!(only_seg(&segments).ends_with_crlf);
+    }
+
+    #[test]
+    fn test_multiple_segments_with_ansi() {
+        let input = "\x1b[32mline1\nline2\nline3\x1b[0m";
+        let segments = split_into_line_segments(input, 20);
+        assert_eq!(segments.len(), 3);
+
+        assert!(only_seg(&segments).content.starts_with("\x1b[32m"));
+        assert!(only_seg(&segments).ends_with_crlf);
+
+        assert_eq!(seg_at(&segments, 1).content, "line2");
+        assert!(seg_at(&segments, 1).ends_with_crlf);
+
+        assert!(seg_at(&segments, 2).content.ends_with("\x1b[0m"));
+        assert!(!seg_at(&segments, 2).ends_with_crlf);
+    }
+
+    #[test]
+    fn test_visual_width_calculation_with_unicode() {
+        // "你好" is 4 visual width (2 per character)
+        let input = "hello 你好";
+        let segments = split_into_line_segments(input, 10);
+        assert_eq!(segments.len(), 1); // "hello 你好" = 6 + 4 = 10, exactly fits
+
+        let segments2 = split_into_line_segments(input, 9);
+        assert_eq!(segments2.len(), 2); // Doesn't fit, must wrap
+    }
+}
