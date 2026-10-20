@@ -42,3 +42,41 @@ struct EventCollector {
     event: Option<SegmentEvent>,
 }
 
+impl Perform for EventCollector {
+    fn print(&mut self, c: char) {
+        self.event = Some(SegmentEvent::Print(c));
+    }
+
+    fn execute(&mut self, byte: u8) {
+        self.event = Some(match byte {
+            b'\r' => SegmentEvent::CarriageReturn,
+            b'\n' => SegmentEvent::LineFeed,
+            _ => SegmentEvent::Other,
+        });
+    }
+
+    fn csi_dispatch(&mut self, _: &Params, _: &[u8], _: bool, _: u8) {
+        self.event = Some(SegmentEvent::Other);
+    }
+
+    fn esc_dispatch(&mut self, _: &[u8], _: bool, _: u8) {
+        self.event = Some(SegmentEvent::Other);
+    }
+
+    fn osc_dispatch(&mut self, _: &[&[u8]], _: bool) {
+        self.event = Some(SegmentEvent::Other);
+    }
+
+    fn hook(&mut self, _: &Params, _: &[u8], _: bool, _: u8) {
+        self.event = Some(SegmentEvent::Other);
+    }
+
+    fn put(&mut self, _: u8) {
+        self.event = Some(SegmentEvent::Other);
+    }
+
+    fn unhook(&mut self) {
+        self.event = Some(SegmentEvent::Other);
+    }
+}
+
