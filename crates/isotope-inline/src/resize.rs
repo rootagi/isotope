@@ -63,3 +63,88 @@ pub fn resize_purge_rerender<T: TerminalLike>(terminal: &mut T, history: &str) -
     Ok(())
 }
 
+/// Resize the viewport to a new height with terminal dimensions being the same. When shrinking: Always anchors to top
+/// (gap appears at bottom). When growing: Tries to expand down first, then pushes content up if needed
+pub fn resize_viewport_height<T: TerminalLike>(
+    terminal: &mut T,
+    new_height: u16,
+) -> io::Result<()> {
+    macro_rules! queue {
+        ($($command:expr),* $(,)?) => {{
+            $(crossterm::queue!(terminal.writer_mut(), $command)?;)*
+            Ok::<(), io::Error>(())
+        }};
+    }
+
+    let size = terminal.size()?;
+    let current_viewport = terminal.viewport_area();
+    let old_height = current_viewport.height;
+
+    if new_height == old_height {
+        return Ok(());
+    }
+
+    // Ensure new height is valid
+    if new_height == 0 || new_height >= size.height {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "Invalid viewport height: {} (terminal height: {})",
+                new_height, size.height
+            ),
+        ));
+    }
+
+    if new_height > old_height {
+        // Growing: Smart expansion - try to expand down first, then push content up if needed
+        let growth = new_height - old_height;
+        let bottom_edge = current_viewport.y + current_viewport.height;
+        let space_below = size.height.saturating_sub(bottom_edge);
+
+        // Calculate the new y position
+        let new_y = if space_below >= growth {
+            // We have enough space below - expand down, keep same y
+            current_viewport.y
+        } else {
+            // Need to push content up
+            // Either use all space below and push up the rest, or anchor to bottom
+            if space_below > 0 {
+                // Use available space below and push up for the remainder
+                current_viewport.y.saturating_sub(growth - space_below)
+            } else {
+                // Already at bottom, push everything up
+                size.height.saturating_sub(new_height)
+            }
+        };
+
+        // If we need to scroll content up
+        if new_y < current_viewport.y {
+            let scroll_amount = current_viewport.y - new_y;
+
+            // Move to bottom and emit newlines to push content into scrollback
+            queue!(MoveTo(0, size.height - 1))?;
+            for _ in 0..scroll_amount {
+                queue!(Print("\r\n"))?;
+            }
+            terminal.writer_mut().flush()?;
+        }
+
+        // Clear the old viewport
+        terminal.clear()?;
+
+        // Set the new viewport area
+        terminal.set_viewport_area(Rect::new(0, new_y, current_viewport.width, new_height));
+    } else {
+        // Shrinking: Always anchor to top (gap appears at bottom)
+        terminal.clear()?;
+        terminal.set_viewport_area(Rect::new(
+            0,
+            current_viewport.y,
+            current_viewport.width,
+            new_height,
+        ));
+    }
+
+    Ok(())
+}
+
