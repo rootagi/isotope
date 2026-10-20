@@ -23,3 +23,14 @@ impl fmt::Display for LineSegment<'_> {
     }
 }
 
+/// The parse events `split_into_line_segments` distinguishes. Everything the splitter cares about: printable characters
+/// (visual width), CR, LF; every other action (SGR colors, cursor moves, OSC, …) merely extends the current segment byte
+/// range.
+enum SegmentEvent {
+    Print(char),
+    CarriageReturn,
+    LineFeed,
+    /// Any other complete escape/control action.
+    Other,
+}
+
