@@ -29,3 +29,13 @@ pub struct LinkSpan {
     pub id: Option<u32>,
 }
 
+/// How the host terminal treats rows already on screen when its width shrinks.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
+pub enum WidthShrink {
+    /// Rows are cut at the new width and the cursor keeps its row.
+    #[default]
+    Truncates,
+    /// Rows wider than the new width re-wrap onto extra rows. The cursor moves down with its cell.
+    Rewraps,
+}
+
