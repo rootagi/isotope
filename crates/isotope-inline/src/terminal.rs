@@ -39,3 +39,12 @@ pub enum WidthShrink {
     Rewraps,
 }
 
+/// Resolved hyperlink target stored in a frame's link table; `link_ids` entries
+/// are 1-based indices into the matching `link_tables` vector.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct LinkRef {
+    url: Arc<str>,
+    /// Reminted OSC 8 `id=`, not [`LinkSpan::id`].
+    id: Option<u32>,
+}
+
