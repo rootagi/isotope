@@ -1175,3 +1175,21 @@ fn emit_frame_with_links<B: Backend + Write>(
     Ok(())
 }
 
+/// Columns of row `y` a reflowing terminal keeps when re-wrapping. They run through the last glyph or visibly styled blank.
+fn row_extent(buf: &Buffer, y: u16) -> u16 {
+    let area = buf.area;
+    (area.left()..area.right())
+        .rev()
+        .find_map(|x| {
+            let cell = buf.cell((x, y))?;
+            let is_blank = cell.symbol().trim().is_empty()
+                && cell.bg == Color::Reset
+                && !cell
+                    .modifier
+                    .intersects(Modifier::REVERSED | Modifier::UNDERLINED);
+            let width = u16::try_from(cell.symbol().width()).unwrap_or(1).max(1);
+            (!is_blank).then(|| (x - area.left()).saturating_add(width))
+        })
+        .unwrap_or(0)
+}
+
