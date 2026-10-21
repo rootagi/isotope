@@ -202,3 +202,8 @@ fn front_back_mut<T>(pair: &mut [T; 2], current: usize) -> (&mut T, &mut T) {
     if current == 0 { (a, b) } else { (b, a) }
 }
 
+#[cfg(not(feature = "scrolling-regions"))]
+fn next_row_has_glyphs(rows: &[(String, bool, bool)], i: usize) -> bool {
+    rows.get(i + 1).is_some_and(|(ansi, _, _)| !ansi.is_empty())
+}
+
