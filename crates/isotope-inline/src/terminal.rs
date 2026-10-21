@@ -131,3 +131,13 @@ impl<'a> From<OurFrame<'a>> for Frame<'a> {
     }
 }
 
+impl<'a> From<Frame<'a>> for OurFrame<'a> {
+    fn from(value: Frame<'a>) -> Self {
+        assert_eq!(
+            std::mem::size_of::<Frame>(),
+            std::mem::size_of::<OurFrame>()
+        );
+        unsafe { std::mem::transmute(value) }
+    }
+}
+
