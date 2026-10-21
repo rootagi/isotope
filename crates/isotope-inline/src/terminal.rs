@@ -121,3 +121,13 @@ pub struct OurFrame<'a> {
     pub(crate) count: usize,
 }
 
+impl<'a> From<OurFrame<'a>> for Frame<'a> {
+    fn from(value: OurFrame<'a>) -> Self {
+        assert_eq!(
+            std::mem::size_of::<Frame>(),
+            std::mem::size_of::<OurFrame>()
+        );
+        unsafe { std::mem::transmute(value) }
+    }
+}
+
