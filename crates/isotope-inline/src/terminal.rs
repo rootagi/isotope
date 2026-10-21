@@ -82,3 +82,26 @@ fn write_osc8_close<W: Write>(w: &mut W) -> io::Result<()> {
     w.write_all(b"\x1b]8;;\x07")
 }
 
+/// Markdown ids restart per document; OSC 8 `id=` is terminal-global. Full-screen apps must set `id=` so wrap fragments
+/// group as one hyperlink (Windows Terminal hover / Ctrl+click). Consecutive spans that share a source id and URL reuse
+/// the reminted id; unnamed consecutive same-URL spans (soft-wrap of a scanned URL) do too.
+fn next_osc8_id(
+    span: &LinkSpan,
+    last_named: &mut Option<LastNamedOsc8>,
+    next: &mut u32,
+) -> Option<u32> {
+    if let Some(last) = last_named.as_ref()
+        && last.source_id == span.id
+        && last.url.as_ref() == span.url.as_ref()
+    {
+        return Some(last.osc8_id);
+    }
+    *next = next.saturating_add(1);
+    *last_named = Some(LastNamedOsc8 {
+        source_id: span.id,
+        url: Arc::clone(&span.url),
+        osc8_id: *next,
+    });
+    Some(*next)
+}
+
