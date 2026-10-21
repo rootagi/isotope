@@ -192,3 +192,8 @@ where
     }
 }
 
+fn front_back<T>(pair: &[T; 2], current: usize) -> (&T, &T) {
+    let [a, b] = pair;
+    if current == 0 { (a, b) } else { (b, a) }
+}
+
