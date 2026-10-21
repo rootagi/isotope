@@ -105,3 +105,19 @@ fn next_osc8_id(
     Some(*next)
 }
 
+#[derive(Debug, Hash)]
+pub struct OurFrame<'a> {
+    /// Where should the cursor be after drawing this frame? If `None`, the cursor is hidden and its position is controlled by
+    /// the backend. If `Some((x, y))`, the cursor is shown and placed at `(x, y)` after the call to `Terminal::draw()`.
+    pub(crate) cursor_position: Option<Position>,
+
+    /// The area of the viewport
+    pub(crate) viewport_area: Rect,
+
+    /// The buffer that is used to draw the current frame
+    pub(crate) buffer: &'a mut Buffer,
+
+    /// The frame count indicating the sequence number of this frame.
+    pub(crate) count: usize,
+}
+
