@@ -77,3 +77,8 @@ fn write_osc8_open<W: Write>(w: &mut W, url: &str, id: Option<u32>) -> io::Resul
     }
 }
 
+/// Emit an OSC 8 hyperlink close sequence.
+fn write_osc8_close<W: Write>(w: &mut W) -> io::Result<()> {
+    w.write_all(b"\x1b]8;;\x07")
+}
+
