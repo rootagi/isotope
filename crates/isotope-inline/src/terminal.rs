@@ -215,3 +215,15 @@ fn xenl_pending(rows: &[(String, bool, bool)], i: usize) -> bool {
         && next_row_has_glyphs(rows, i)
 }
 
+/// The chunk's last row wraps onto `next` in the full list (chunk-local xenl cannot see it).
+#[cfg(not(feature = "scrolling-regions"))]
+fn chunk_continues_xenl(
+    chunk: &[(String, bool, bool)],
+    next: Option<&(String, bool, bool)>,
+) -> bool {
+    chunk
+        .last()
+        .is_some_and(|(_, fills_width, wraps)| *wraps && *fills_width)
+        && next.is_some_and(|(ansi, _, _)| !ansi.is_empty())
+}
+
