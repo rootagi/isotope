@@ -63,3 +63,17 @@ fn resolve_link<'a>(ids: &[u32], table: &'a [LinkRef], i: usize) -> Option<&'a L
     }
 }
 
+/// Emit an OSC 8 hyperlink open sequence. Control characters are stripped from `url` to prevent premature sequence
+/// termination or escape injection. ST would also be valid but is less widely supported.
+fn write_osc8_open<W: Write>(w: &mut W, url: &str, id: Option<u32>) -> io::Result<()> {
+    let sanitized: std::borrow::Cow<str> = if url.chars().any(|c| c.is_control()) {
+        std::borrow::Cow::Owned(url.chars().filter(|c| !c.is_control()).collect())
+    } else {
+        std::borrow::Cow::Borrowed(url)
+    };
+    match id {
+        Some(id) => write!(w, "\x1b]8;id={id};{sanitized}\x07"),
+        None => write!(w, "\x1b]8;;{sanitized}\x07"),
+    }
+}
+
