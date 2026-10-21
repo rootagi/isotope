@@ -141,3 +141,42 @@ impl<'a> From<Frame<'a>> for OurFrame<'a> {
     }
 }
 
+/// See the [`backend`] module for more information. At the end of each draw pass, the two buffers are compared, and only
+/// the changes between these buffers are written to the terminal, avoiding any redundant operations. After flushing these
+/// changes, the buffers are swapped to prepare for the next draw cycle. Fixed viewports are not resized automatically.
+#[derive(Debug, Default, Clone, Eq, PartialEq, Hash)]
+pub struct Terminal<B>
+where
+    B: Backend,
+{
+    /// The backend used to interface with the terminal
+    backend: B,
+    /// Holds the results of the current and previous draw calls. The two are compared at the end
+    /// of each draw pass to output the necessary updates to the terminal
+    buffers: [Buffer; 2],
+    /// Index of the current buffer in the previous array
+    current: usize,
+    /// Whether the cursor is currently hidden
+    hidden_cursor: bool,
+    /// Viewport
+    viewport: Viewport,
+    /// Area of the viewport
+    viewport_area: Rect,
+    /// Last known area of the terminal. Used to detect if the internal buffers have to be resized.
+    last_known_area: Rect,
+    /// Last known position of the cursor. Used to find the new area when the viewport is inlined
+    /// and the terminal resized.
+    last_known_cursor_pos: Position,
+    /// Decides where an inline resize finds the previous viewport top relative to the cursor.
+    width_shrink: WidthShrink,
+    /// Number of frames rendered up until current time.
+    frame_count: usize,
+    /// Per-cell hyperlink id layer (`0` = no link), one per entry in `buffers`
+    /// and indexed identically (row-major over `viewport_area`). Populated by
+    /// [`Terminal::set_frame_links`] and diffed in [`Terminal::flush_with_links`].
+    link_ids: [Vec<u32>; 2],
+    /// Per-frame hyperlink table; a `link_ids` value of `n` refers to entry
+    /// `n - 1` of the matching table.
+    link_tables: [Vec<LinkRef>; 2],
+}
+
