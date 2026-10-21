@@ -197,3 +197,8 @@ fn front_back<T>(pair: &[T; 2], current: usize) -> (&T, &T) {
     if current == 0 { (a, b) } else { (b, a) }
 }
 
+fn front_back_mut<T>(pair: &mut [T; 2], current: usize) -> (&mut T, &mut T) {
+    let [a, b] = pair;
+    if current == 0 { (a, b) } else { (b, a) }
+}
+
