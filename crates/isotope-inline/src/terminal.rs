@@ -227,3 +227,32 @@ fn chunk_continues_xenl(
         && next.is_some_and(|(ansi, _, _)| !ansi.is_empty())
 }
 
+/// Do not end a mid-chunk on a xenl-pending wrap when `max_n` can absorb the
+/// continuation. A wrap chain ≥ `max_n` still ends pending; [`write_semantic_rows`]
+/// consumes xenl at the chunk end so the next CUP cannot insert a hard break.
+/// Scroll-to-fill in [`Terminal::insert_before_rows_no_scrolling_regions`] must
+/// still keep that consume off the last screen line.
+#[cfg(not(feature = "scrolling-regions"))]
+fn mid_chunk_end(row_idx: usize, rows: &[(String, bool, bool)], max_n: usize) -> usize {
+    if max_n == 0 || row_idx >= rows.len() {
+        return row_idx;
+    }
+    let pending = |end: usize| end.checked_sub(1).is_some_and(|i| xenl_pending(rows, i));
+    let mut end = row_idx.saturating_add(max_n).min(rows.len());
+    while end > row_idx + 1 && end < rows.len() && pending(end) {
+        end -= 1;
+    }
+    if end < rows.len() && pending(end) && end - row_idx < max_n {
+        end += 1;
+        while end < rows.len() && end - row_idx < max_n && pending(end) {
+            end += 1;
+        }
+    }
+    // max_n cannot absorb the continuation. One fewer painted row; scroll math
+    // still has to reserve the consume line or fill pins it on last_screen.
+    if end < rows.len() && pending(end) && end > row_idx + 1 && end - row_idx >= max_n {
+        end -= 1;
+    }
+    end
+}
+
