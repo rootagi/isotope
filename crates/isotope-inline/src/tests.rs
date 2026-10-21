@@ -17,3 +17,11 @@ pub struct MockTerminal {
     pub writer: MockWriter,
 }
 
+/// Mock writer that captures all output
+#[derive(Debug, Clone)]
+pub struct MockWriter {
+    pub buffer: Vec<u8>,
+    pub flush_count: usize,
+    pub commands: VecDeque<String>,
+}
+
