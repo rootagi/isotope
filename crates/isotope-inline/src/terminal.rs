@@ -1120,3 +1120,58 @@ fn diff_large_with_links<'a>(
     updates
 }
 
+/// Emit a frame's cell updates with OSC 8 hyperlinks. Keeping a link open across `draw`'s internal cursor moves is
+/// correct because OSC 8 is a sticky terminal mode — only the written cells inherit it, and unchanged cells in any gap
+/// keep whatever link they already had.
+fn emit_frame_with_links<B: Backend + Write>(
+    backend: &mut B,
+    updates: &[(u16, u16, &Cell)],
+    cur_ids: &[u32],
+    cur_table: &[LinkRef],
+    area: Rect,
+) -> io::Result<()> {
+    let width = area.width as usize;
+    let resolve = |x: u16, y: u16| -> Option<&LinkRef> {
+        let idx = (y - area.y) as usize * width + (x - area.x) as usize;
+        resolve_link(cur_ids, cur_table, idx)
+    };
+
+    let mut i = 0;
+    while i < updates.len() {
+        // Invariant: `i < updates.len()` (loop guard) and below `i < j <= updates.len()`, so `updates[i]` and the slice
+        // `updates[i..j]` never panic. `resolve` indexes via `cur_ids.get(..)` (bounds-safe) and the coordinates come from
+        // `diff_large_with_links` as `area.{x,y} +..`, so `(y - area.y)` / `(x - area.x)` cannot underflow.
+        let Some(&(x, y, _)) = updates.get(i) else {
+            break;
+        };
+        let link = resolve(x, y);
+
+        // Extend the run while the resolved link is identical.
+        let mut j = i + 1;
+        while j < updates.len() {
+            let Some(&(nx, ny, _)) = updates.get(j) else {
+                break;
+            };
+            if resolve(nx, ny) != link {
+                break;
+            }
+            j += 1;
+        }
+
+        let Some(run) = updates.get(i..j) else { break };
+        if let Some(link) = link {
+            write_osc8_open(backend, &link.url, link.id)?;
+            // Always close the hyperlink, even if the cell draw errors, so a
+            // dangling OSC 8 open can never be flushed to the terminal.
+            let drawn = backend.draw(run.iter().copied());
+            write_osc8_close(backend)?;
+            drawn?;
+        } else {
+            backend.draw(run.iter().copied())?;
+        }
+
+        i = j;
+    }
+    Ok(())
+}
+
