@@ -1049,3 +1049,33 @@ where
     }
 }
 
+/// Like [`Buffer::diff`] but safe for buffers whose `width * height > u16::MAX`. Upstream ratatui (0.29)
+/// `Buffer::pos_of()` casts the flat index to `u16` before dividing by width, silently wrapping at 65 535. This
+/// replacement performs the division in `usize` so terminals with >65 535 cells render correctly.
+fn diff_large<'a>(prev: &Buffer, next: &'a Buffer) -> Vec<(u16, u16, &'a Cell)> {
+    let previous_buffer = &prev.content;
+    let next_buffer = &next.content;
+
+    let area = prev.area;
+    let width = area.width as usize;
+
+    let mut updates: Vec<(u16, u16, &Cell)> = Vec::new();
+    let mut invalidated: usize = 0;
+    let mut to_skip: usize = 0;
+
+    for (i, (current, previous)) in next_buffer.iter().zip(previous_buffer.iter()).enumerate() {
+        if !current.skip && (current != previous || invalidated > 0) && to_skip == 0 {
+            // Safe coordinate conversion: divide in usize, then narrow to u16.
+            let x = area.x + (i % width) as u16;
+            let y = area.y + (i / width) as u16;
+            updates.push((x, y, current));
+        }
+
+        to_skip = current.symbol().width().saturating_sub(1);
+
+        let affected_width = std::cmp::max(current.symbol().width(), previous.symbol().width());
+        invalidated = std::cmp::max(affected_width, invalidated).saturating_sub(1);
+    }
+    updates
+}
+
