@@ -48,3 +48,10 @@ struct LinkRef {
     id: Option<u32>,
 }
 
+struct LastNamedOsc8 {
+    /// `None` groups consecutive unnamed same-URL wrap fragments.
+    source_id: Option<u32>,
+    url: Arc<str>,
+    osc8_id: u32,
+}
+
