@@ -1321,3 +1321,282 @@ impl<B: Backend> Terminal<B> {
     }
 }
 
+#[cfg(test)]
+mod inline_resize_tests {
+    use ratatui::backend::{Backend, TestBackend};
+    use ratatui::layout::{Position, Rect};
+    use ratatui::style::Style;
+    use ratatui::{TerminalOptions, Viewport};
+
+    use super::{Terminal, WidthShrink};
+
+    fn full_height_inline(width: u16, height: u16) -> Terminal<TestBackend> {
+        Terminal::with_options(
+            TestBackend::new(width, height),
+            TerminalOptions {
+                viewport: Viewport::Inline(height),
+            },
+        )
+        .unwrap()
+    }
+
+    /// A full-height inline viewport (the alt-screen-unavailable case used under Zellij / tmux control mode /
+    /// `--no-alt-screen`) must GROW to fill the terminal when it is enlarged. Regression test for the bug where the viewport
+    /// height was clamped to the startup height (truncated at the bottom) while the width still tracked the resize.
+    #[test]
+    fn inline_full_height_grows_with_terminal() {
+        let mut terminal = full_height_inline(80, 24);
+        assert_eq!(terminal.viewport_area(), Rect::new(0, 0, 80, 24));
+
+        terminal.backend_mut().resize(80, 40);
+        terminal.autoresize().unwrap();
+
+        // Both dimensions track the new terminal size, anchored at the top.
+        assert_eq!(terminal.viewport_area(), Rect::new(0, 0, 80, 40));
+    }
+
+    /// Width-only growth keeps working (this part was never broken).
+    #[test]
+    fn inline_full_height_grows_in_width() {
+        let mut terminal = full_height_inline(80, 24);
+
+        terminal.backend_mut().resize(120, 24);
+        terminal.autoresize().unwrap();
+
+        assert_eq!(terminal.viewport_area(), Rect::new(0, 0, 120, 24));
+    }
+
+    /// Shrinking must also track the terminal and must not position the viewport
+    /// off-screen (which previously panicked the strict `TestBackend` buffer and
+    /// would leave a real terminal's UI invisible/garbled).
+    #[test]
+    fn inline_full_height_shrinks_with_terminal() {
+        let mut terminal = full_height_inline(80, 40);
+
+        terminal.backend_mut().resize(80, 20);
+        terminal.autoresize().unwrap();
+
+        assert_eq!(terminal.viewport_area(), Rect::new(0, 0, 80, 20));
+    }
+
+    /// `set_viewport` must match what a fresh `with_options` would compute.
+    #[test]
+    fn set_viewport_round_trips_fullscreen_and_inline() {
+        let mut terminal = Terminal::with_options(
+            TestBackend::new(80, 24),
+            TerminalOptions {
+                viewport: Viewport::Fullscreen,
+            },
+        )
+        .unwrap();
+        assert_eq!(terminal.viewport_area(), Rect::new(0, 0, 80, 24));
+
+        terminal.set_viewport(Viewport::Inline(10)).unwrap();
+        let inline_area = terminal.viewport_area();
+        assert_eq!(inline_area.width, 80);
+        assert_eq!(inline_area.height, 10);
+        terminal
+            .draw(|f| {
+                let area = f.area();
+                assert_eq!(area.height, 10);
+            })
+            .unwrap();
+
+        terminal.set_viewport(Viewport::Fullscreen).unwrap();
+        assert_eq!(terminal.viewport_area(), Rect::new(0, 0, 80, 24));
+        terminal
+            .draw(|f| {
+                assert_eq!(f.area(), Rect::new(0, 0, 80, 24));
+            })
+            .unwrap();
+    }
+
+    /// Growth after a shrink must expand again — the viewport tracks the live
+    /// terminal size in both directions, repeatedly.
+    #[test]
+    fn inline_full_height_tracks_across_shrink_then_grow() {
+        let mut terminal = full_height_inline(80, 30);
+
+        terminal.backend_mut().resize(80, 10);
+        terminal.autoresize().unwrap();
+        assert_eq!(terminal.viewport_area(), Rect::new(0, 0, 80, 10));
+
+        terminal.backend_mut().resize(100, 50);
+        terminal.autoresize().unwrap();
+        assert_eq!(terminal.viewport_area(), Rect::new(0, 0, 100, 50));
+    }
+
+    /// A *small* inline viewport (height < terminal height, anchored near the bottom) must NOT be forced to full height — it
+    /// keeps the standard `compute_inline_size` behavior, so the full-height special-case does not over-apply.
+    #[test]
+    fn small_inline_viewport_is_not_forced_full() {
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::with_options(
+            backend,
+            TerminalOptions {
+                viewport: Viewport::Inline(3),
+            },
+        )
+        .unwrap();
+        assert_eq!(terminal.viewport_area().height, 3);
+
+        terminal.backend_mut().resize(120, 40);
+        terminal.autoresize().unwrap();
+
+        // The full-height special-case keys off the viewport spanning the whole terminal (height >= terminal height). A small
+        // inline viewport does not, so its height stays clamped to the small inline target while the width tracks the resize —
+        // i.e. it keeps the standard `compute_inline_size` behavior and is not ballooned to full height.
+        assert_eq!(terminal.viewport_area().height, 3);
+        assert_eq!(terminal.viewport_area().width, 120);
+    }
+
+    /// A 4-row inline viewport at row 10 of an 80x24 screen whose last frame painted `rows` (absolute y, text).
+    fn painted_inline(rows: &[(u16, &str)]) -> Terminal<TestBackend> {
+        let mut terminal = Terminal::with_options(
+            TestBackend::new(80, 24),
+            TerminalOptions {
+                viewport: Viewport::Inline(4),
+            },
+        )
+        .unwrap();
+        terminal.set_viewport_area(Rect::new(0, 10, 80, 4));
+        terminal.set_width_shrink(WidthShrink::Rewraps);
+        terminal
+            .draw(|f| {
+                for (y, text) in rows {
+                    f.buffer_mut().set_string(0, *y, text, Style::default());
+                }
+            })
+            .unwrap();
+        terminal
+    }
+
+    /// The pager moves the visible cursor after the cell diff. The resize anchors on that position, not on the last diffed cell.
+    #[test]
+    fn inline_resize_anchors_on_recorded_cursor_row() {
+        let mut terminal = painted_inline(&[(11, "status"), (12, "> draft"), (13, "info")]);
+        terminal.record_cursor_position(Position::new(7, 12));
+        terminal.backend_mut().resize(80, 20);
+        terminal
+            .backend_mut()
+            .set_cursor_position(Position::new(7, 12))
+            .unwrap();
+
+        terminal.autoresize().unwrap();
+
+        assert_eq!(Rect::new(0, 10, 80, 4), terminal.viewport_area());
+    }
+
+    /// A reflowing terminal splits a 70-column row onto two rows at 40 columns and moves the cursor down with it.
+    #[test]
+    fn inline_narrowing_counts_rows_rewrapped_above_cursor() {
+        let wide = "w".repeat(70);
+        let mut terminal = painted_inline(&[(10, &wide), (11, "status"), (12, "> draft")]);
+        terminal.record_cursor_position(Position::new(7, 12));
+        terminal.backend_mut().resize(40, 24);
+        terminal
+            .backend_mut()
+            .set_cursor_position(Position::new(7, 13))
+            .unwrap();
+
+        terminal.autoresize().unwrap();
+
+        assert_eq!(Rect::new(0, 10, 40, 4), terminal.viewport_area());
+    }
+
+    /// A cursor past the new width moves onto the re-wrapped part of its own row.
+    #[test]
+    fn inline_narrowing_counts_cursor_column_spill() {
+        let draft = format!("> {}", "d".repeat(50));
+        let mut terminal = painted_inline(&[(11, "status"), (12, &draft)]);
+        terminal.record_cursor_position(Position::new(52, 12));
+        terminal.backend_mut().resize(40, 24);
+        terminal
+            .backend_mut()
+            .set_cursor_position(Position::new(12, 13))
+            .unwrap();
+
+        terminal.autoresize().unwrap();
+
+        assert_eq!(Rect::new(0, 10, 40, 4), terminal.viewport_area());
+    }
+
+    /// `set_viewport_area` leaves the stored `Inline` height behind. A resize must size from the live viewport area.
+    #[test]
+    fn inline_resize_sizes_from_live_viewport_height() {
+        let mut terminal = Terminal::with_options(
+            TestBackend::new(80, 26),
+            TerminalOptions {
+                viewport: Viewport::Inline(15),
+            },
+        )
+        .unwrap();
+        terminal.set_viewport_area(Rect::new(0, 23, 80, 3));
+        terminal.record_cursor_position(Position::new(2, 24));
+        terminal.backend_mut().resize(80, 34);
+        terminal
+            .backend_mut()
+            .set_cursor_position(Position::new(2, 32))
+            .unwrap();
+
+        terminal.autoresize().unwrap();
+
+        assert_eq!(Rect::new(0, 31, 80, 3), terminal.viewport_area());
+    }
+
+    /// On a truncating terminal, wide rows above the cursor do not shift the anchor.
+    #[test]
+    fn inline_narrowing_on_truncating_terminal_keeps_row_offset() {
+        let wide = "w".repeat(70);
+        let mut terminal = painted_inline(&[(10, &wide), (11, "status"), (12, "> draft")]);
+        terminal.set_width_shrink(WidthShrink::Truncates);
+        terminal.record_cursor_position(Position::new(7, 12));
+        terminal.backend_mut().resize(40, 24);
+        terminal
+            .backend_mut()
+            .set_cursor_position(Position::new(7, 12))
+            .unwrap();
+
+        terminal.autoresize().unwrap();
+
+        assert_eq!(Rect::new(0, 10, 40, 4), terminal.viewport_area());
+    }
+
+    /// Unwritten trailing cells do not re-wrap. A widening never splits rows.
+    #[test]
+    fn inline_resize_ignores_trailing_blanks_and_widening() {
+        let mut narrowed = painted_inline(&[(10, "short"), (11, "status"), (12, "> draft")]);
+        narrowed.record_cursor_position(Position::new(7, 12));
+        narrowed.backend_mut().resize(40, 24);
+        narrowed
+            .backend_mut()
+            .set_cursor_position(Position::new(7, 12))
+            .unwrap();
+        narrowed.autoresize().unwrap();
+        assert_eq!(Rect::new(0, 10, 40, 4), narrowed.viewport_area());
+
+        let wide = "w".repeat(70);
+        let mut widened = painted_inline(&[(10, &wide), (11, "status"), (12, "> draft")]);
+        widened.record_cursor_position(Position::new(7, 12));
+        widened.backend_mut().resize(120, 24);
+        widened
+            .backend_mut()
+            .set_cursor_position(Position::new(7, 12))
+            .unwrap();
+        widened.autoresize().unwrap();
+        assert_eq!(Rect::new(0, 10, 120, 4), widened.viewport_area());
+    }
+
+    /// Fullscreen viewports already track the full size; behavior is unchanged.
+    #[test]
+    fn fullscreen_tracks_terminal() {
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        assert_eq!(terminal.viewport_area(), Rect::new(0, 0, 80, 24));
+
+        terminal.backend_mut().resize(80, 40);
+        terminal.autoresize().unwrap();
+
+        assert_eq!(terminal.viewport_area(), Rect::new(0, 0, 80, 40));
+    }
+}
