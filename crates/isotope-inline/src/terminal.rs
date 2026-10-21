@@ -1079,3 +1079,44 @@ fn diff_large<'a>(prev: &Buffer, next: &'a Buffer) -> Vec<(u16, u16, &'a Cell)> 
     updates
 }
 
+/// Like [`diff_large`] but a cell is also considered changed when its hyperlink changed between the previous and current
+/// frame (even if the glyph/style is identical). This is what makes OSC 8 links participate in the frame diff: adding,
+/// removing, or retargeting a link forces the affected cells to be rewritten so the terminal's link state stays in sync.
+#[allow(clippy::too_many_arguments)]
+fn diff_large_with_links<'a>(
+    prev: &Buffer,
+    next: &'a Buffer,
+    prev_ids: &[u32],
+    next_ids: &[u32],
+    prev_table: &[LinkRef],
+    next_table: &[LinkRef],
+) -> Vec<(u16, u16, &'a Cell)> {
+    let previous_buffer = &prev.content;
+    let next_buffer = &next.content;
+
+    // `prev.area == next.area` always (resized together); match `diff_large`.
+    let area = prev.area;
+    let width = area.width as usize;
+
+    let mut updates: Vec<(u16, u16, &Cell)> = Vec::new();
+    let mut invalidated: usize = 0;
+    let mut to_skip: usize = 0;
+
+    for (i, (current, previous)) in next_buffer.iter().zip(previous_buffer.iter()).enumerate() {
+        let link_changed =
+            resolve_link(next_ids, next_table, i) != resolve_link(prev_ids, prev_table, i);
+        if !current.skip && (current != previous || link_changed || invalidated > 0) && to_skip == 0
+        {
+            let x = area.x + (i % width) as u16;
+            let y = area.y + (i / width) as u16;
+            updates.push((x, y, current));
+        }
+
+        to_skip = current.symbol().width().saturating_sub(1);
+
+        let affected_width = std::cmp::max(current.symbol().width(), previous.symbol().width());
+        invalidated = std::cmp::max(affected_width, invalidated).saturating_sub(1);
+    }
+    updates
+}
+
