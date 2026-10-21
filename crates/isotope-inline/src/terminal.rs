@@ -207,3 +207,11 @@ fn next_row_has_glyphs(rows: &[(String, bool, bool)], i: usize) -> bool {
     rows.get(i + 1).is_some_and(|(ansi, _, _)| !ansi.is_empty())
 }
 
+/// Xenl is pending only after a full-width wrap; a short joiner is a hard `\r\n`.
+#[cfg(not(feature = "scrolling-regions"))]
+fn xenl_pending(rows: &[(String, bool, bool)], i: usize) -> bool {
+    rows.get(i)
+        .is_some_and(|(_, fills_width, wraps)| *wraps && *fills_width)
+        && next_row_has_glyphs(rows, i)
+}
+
