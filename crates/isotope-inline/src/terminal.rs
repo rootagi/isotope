@@ -1228,3 +1228,96 @@ fn compute_inline_size<B: Backend>(
     ))
 }
 
+impl<B: Backend> Terminal<B> {
+    /// HACK: this is added
+    pub fn viewport_area(&self) -> Rect {
+        self.viewport_area
+    }
+
+    /// The full terminal area as last seen by `autoresize` (i.e. the whole screen, not just the inline viewport). This is the
+    /// exact value `set_viewport_height`'s grow/shrink math uses, so callers that size the viewport relative to the screen
+    /// (e.g. the minimal-mode overlay host) should read it here for consistency.
+    pub fn last_known_area(&self) -> Rect {
+        self.last_known_area
+    }
+
+    /// Record a cursor move the caller queued straight to the backend, bypassing [`Self::set_cursor_position`].
+    /// An inline resize anchors the viewport on this position.
+    pub fn record_cursor_position(&mut self, position: Position) {
+        self.last_known_cursor_pos = position;
+    }
+
+    /// Set how the host terminal treats on-screen rows when its width shrinks.
+    pub fn set_width_shrink(&mut self, width_shrink: WidthShrink) {
+        self.width_shrink = width_shrink;
+    }
+
+    /// Rows from the viewport top to the cursor once the terminal has applied a resize to `new_width`.
+    /// Trailing blanks do not count. An estimate that errs low leaves a stale row above the redraw and never clears a committed row.
+    fn reflowed_cursor_offset(&self, new_width: u16) -> u16 {
+        let top = self.viewport_area.top();
+        let cursor = self.last_known_cursor_pos;
+        let rows_above = cursor.y.saturating_sub(top);
+        if self.width_shrink == WidthShrink::Truncates
+            || new_width == 0
+            || new_width >= self.viewport_area.width
+        {
+            return rows_above;
+        }
+        let last_frame = front_back(&self.buffers, self.current).1;
+        let spilled = (top..cursor.y)
+            .map(|y| row_extent(last_frame, y).saturating_sub(1) / new_width)
+            .fold(0, u16::saturating_add);
+        rows_above
+            .saturating_add(spilled)
+            .saturating_add(cursor.x / new_width)
+    }
+
+    /// Switch the viewport kind in place, keeping the backend alive. `Viewport::Inline` issues a cursor-position query
+    /// (caller must be the only stdin reader), and both buffers reset — follow with a full redraw.
+    pub fn set_viewport(&mut self, viewport: Viewport) -> io::Result<()> {
+        let area = match viewport {
+            Viewport::Fullscreen | Viewport::Inline(_) => {
+                Rect::from((Position::ORIGIN, self.backend.size()?))
+            }
+            Viewport::Fixed(area) => area,
+        };
+        let (viewport_area, cursor_pos) = match viewport {
+            Viewport::Fullscreen => (area, Position::ORIGIN),
+            Viewport::Inline(height) => {
+                compute_inline_size(&mut self.backend, height, area.as_size(), 0)?
+            }
+            Viewport::Fixed(area) => (area, area.as_position()),
+        };
+        let link_len = (viewport_area.width as usize) * (viewport_area.height as usize);
+        self.viewport = viewport;
+        self.viewport_area = viewport_area;
+        self.last_known_area = area;
+        self.last_known_cursor_pos = cursor_pos;
+        self.buffers = [Buffer::empty(viewport_area), Buffer::empty(viewport_area)];
+        self.current = 0;
+        for layer in self.link_ids.iter_mut() {
+            layer.clear();
+            layer.resize(link_len, 0);
+        }
+        self.link_tables[0].clear();
+        self.link_tables[1].clear();
+        Ok(())
+    }
+
+    /// HACK: this is made pub
+    pub fn set_viewport_area(&mut self, area: Rect) {
+        let [front, back] = &mut self.buffers;
+        front.resize(area);
+        back.resize(area);
+        let len = (area.width as usize) * (area.height as usize);
+        for layer in self.link_ids.iter_mut() {
+            layer.clear();
+            layer.resize(len, 0);
+        }
+        self.link_tables[0].clear();
+        self.link_tables[1].clear();
+        self.viewport_area = area;
+    }
+}
+
