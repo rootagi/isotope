@@ -180,3 +180,15 @@ where
     link_tables: [Vec<LinkRef>; 2],
 }
 
+impl<B> Drop for Terminal<B>
+where
+    B: Backend,
+{
+    fn drop(&mut self) {
+        // Attempt to restore the cursor state
+        if self.hidden_cursor {
+            let _ = self.show_cursor();
+        }
+    }
+}
+
