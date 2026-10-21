@@ -55,3 +55,11 @@ struct LastNamedOsc8 {
     osc8_id: u32,
 }
 
+/// Resolve a per-cell link id (`0` = none) to its [`LinkRef`].
+fn resolve_link<'a>(ids: &[u32], table: &'a [LinkRef], i: usize) -> Option<&'a LinkRef> {
+    match ids.get(i).copied().unwrap_or(0) {
+        0 => None,
+        id => table.get((id - 1) as usize),
+    }
+}
+
