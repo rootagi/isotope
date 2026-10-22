@@ -25,3 +25,19 @@ pub struct MockWriter {
     pub commands: VecDeque<String>,
 }
 
+impl Write for MockWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.buffer.extend_from_slice(buf);
+        // Parse and store readable command representation
+        if let Ok(s) = std::str::from_utf8(buf) {
+            self.commands.push_back(s.to_string());
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.flush_count += 1;
+        Ok(())
+    }
+}
+
