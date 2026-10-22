@@ -1,0 +1,32 @@
+// Adapted from grok-build (https://github.com/xai-org/grok-build) under Apache-2.0.
+// Modifications: renamed crate to isotope-markdown and embedded markdown-core as `pub mod core`.
+
+//! Streaming markdown renderer for terminal UIs.
+//!
+//! This crate provides incremental/streaming markdown rendering optimized for displaying LLM responses in terminal UIs.
+//! Key features:
+//!
+//! - **Streaming rendering**: Efficiently render markdown as it arrives chunk by chunk
+//! - **Checkpoint-based freezing**: Only re-render the "tail" after stable boundaries
+//! - **Syntax highlighting**: Code blocks highlighted via syntect
+//! - **Terminal color adaptation**: Automatic downgrade for 256-color/16-color terminals
+//! - **LaTeX math rendering**: pretty mode approximates `$...$`, `$$...$$`, `\(...\)` and `\[...\]` math in Unicode (`$E=mc^2$` becomes `E=mc²`)
+//!
+//! # Example
+//!
+//! ```ignore
+//! use isotope_markdown::{StreamingMarkdownRenderer, MarkdownStyle, Syntect};
+//!
+//! let syntect = Syntect::new(include_bytes!("theme.tmTheme"));
+//! let style = MarkdownStyle::default();
+//! let mut renderer = StreamingMarkdownRenderer::new(style, true);
+//!
+//! for token in stream {
+//!     renderer.push_and_render(&token, Some(&syntect));
+//!     let view = renderer.view();
+//!     // display view.lines
+//! }
+//! ```
+
+#![deny(clippy::indexing_slicing)]
+
