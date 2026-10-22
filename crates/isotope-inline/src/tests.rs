@@ -58,3 +58,34 @@ impl MockTerminal {
     }
 }
 
+impl TerminalLike for MockTerminal {
+    type Writer = MockWriter;
+
+    fn size(&self) -> io::Result<Size> {
+        Ok(self.size)
+    }
+
+    fn viewport_area(&self) -> Rect {
+        self.viewport_area
+    }
+
+    fn clear(&mut self) -> io::Result<()> {
+        self.clear_count += 1;
+        Ok(())
+    }
+
+    fn set_viewport_area(&mut self, area: Rect) {
+        self.viewport_updates.push(area);
+        self.viewport_area = area;
+    }
+
+    fn writer_mut(&mut self) -> &mut Self::Writer {
+        &mut self.writer
+    }
+
+    fn reset_back_buffer(&mut self) {
+        // Mock implementation - just track that it was called
+        self.clear_count += 1;
+    }
+}
+
