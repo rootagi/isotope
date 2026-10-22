@@ -38,3 +38,4 @@ mod hyperlinks;
 mod latex;
 mod latex_delimiters;
 mod mermaid;
+mod open_code_highlighter;
