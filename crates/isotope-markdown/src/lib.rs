@@ -36,3 +36,4 @@ pub mod checkpoint;
 mod colors;
 mod hyperlinks;
 mod latex;
+mod latex_delimiters;
