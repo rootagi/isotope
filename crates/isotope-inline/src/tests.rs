@@ -41,3 +41,20 @@ impl Write for MockWriter {
     }
 }
 
+impl MockTerminal {
+    pub fn new(width: u16, height: u16, viewport_height: u16) -> Self {
+        let viewport_y = height - viewport_height;
+        Self {
+            size: Size { width, height },
+            viewport_area: Rect::new(0, viewport_y, width, viewport_height),
+            clear_count: 0,
+            viewport_updates: Vec::new(),
+            writer: MockWriter {
+                buffer: Vec::new(),
+                flush_count: 0,
+                commands: VecDeque::new(),
+            },
+        }
+    }
+}
+
