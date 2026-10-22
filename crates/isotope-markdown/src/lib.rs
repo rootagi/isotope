@@ -35,3 +35,4 @@ mod buffers;
 pub mod checkpoint;
 mod colors;
 mod hyperlinks;
+mod latex;
