@@ -42,3 +42,4 @@ mod open_code_highlighter;
 mod output;
 mod parse;
 mod render;
+mod source_map;
