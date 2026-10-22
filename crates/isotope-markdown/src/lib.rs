@@ -41,3 +41,4 @@ mod mermaid;
 mod open_code_highlighter;
 mod output;
 mod parse;
+mod render;
