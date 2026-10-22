@@ -1,0 +1,32 @@
+[package]
+name = "isotope-markdown"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+description = "Incremental streaming markdown, GFM table, LaTeX math, and Mermaid renderer for ISOTOPE (adapted from grok-build xai-grok-markdown)"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }
+
+[dependencies]
+anstyle = { workspace = true }
+anstyle-lossy = { workspace = true }
+anstyle-syntect = { workspace = true }
+html-escape = { workspace = true }
+linkify = { workspace = true }
+pulldown-cmark = { workspace = true }
+ratatui = { workspace = true }
+strum = { workspace = true }
+supports-color = { workspace = true }
+syntect = { workspace = true }
+textwrap = { workspace = true }
+unicode-segmentation = { workspace = true }
+unicode-width = { workspace = true }
+url = { workspace = true }
+
+[build-dependencies]
+syntect = { workspace = true }
+two-face = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
