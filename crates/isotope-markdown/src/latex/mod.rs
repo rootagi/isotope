@@ -51,3 +51,17 @@ pub(crate) fn latex_to_unicode_inline(src: &str) -> Option<String> {
     Some(joined)
 }
 
+/// Convert display math to one or more Unicode lines.
+/// Leading whitespace is structural (box alignment) and preserved; only line ends are trimmed.
+pub(crate) fn latex_to_unicode_display(src: &str) -> Option<Vec<String>> {
+    if src.len() > MAX_MATH_SOURCE_LEN {
+        return None;
+    }
+    let lines: Vec<String> = convert(src, false)
+        .into_iter()
+        .map(|l| l.trim_end().to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
+    Some(lines)
+}
+
