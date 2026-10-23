@@ -68,3 +68,16 @@ pub use syntax::Syntect;
 #[cfg(fuzzing)]
 pub use syntax::test_syntect;
 
+/// Render markdown to ratatui Lines with full output including checkpoint.
+/// Runs the `url_scan` pass after parsing so the output's `hyperlinks` matches what `StreamingMarkdownRenderer::finish()` produces for the same input.
+/// The scan detects plain URLs: the pretty-mode `(url)` suffix and bare URLs in prose.
+pub fn render_markdown_ratatui_full(
+    text: &str,
+    ms: MarkdownStyle,
+    pretty: bool,
+    syntect: Option<&Syntect>,
+) -> (MarkdownRenderOutput, Option<Checkpoint>) {
+    let mut buffers = MarkdownBuffers::new();
+    render_markdown_ratatui_with_buffers(text, ms, pretty, &mut buffers, syntect)
+}
+
