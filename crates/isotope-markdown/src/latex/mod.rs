@@ -15,3 +15,4 @@
 
 mod commands;
 mod cursor;
+mod environments;
