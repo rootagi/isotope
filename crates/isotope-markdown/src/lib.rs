@@ -147,3 +147,17 @@ pub(crate) fn render_markdown_ratatui_with_link_id(
     (output, checkpoint, next_link_id)
 }
 
+/// Render markdown to an ANSI-styled string.
+pub fn render_markdown(
+    text: &str,
+    ms: MarkdownStyle,
+    pretty: bool,
+    syntect: Option<&Syntect>,
+) -> (String, SourceMap) {
+    let mut buffers = MarkdownBuffers::new();
+    let normalized = latex_delimiters::normalize_latex_delimiters(text);
+    MarkdownParser::new(&normalized, ms, &mut buffers, syntect)
+        .parse()
+        .render_ansi(pretty)
+}
+
