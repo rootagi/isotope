@@ -73,3 +73,9 @@ fn convert(src: &str, flat: bool) -> Vec<String> {
     out.into_lines()
 }
 
+/// Rendering mode: math mode applies typographic substitutions (`-` → `−`, `'` → `′`) that text fragments (`\text{...}`) must not receive.
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum Mode {
+    Math,
+    Text,
+}
