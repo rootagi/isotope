@@ -14,3 +14,4 @@
 //! Callers decide whether to use the conversion or fall back to raw TeX source.
 
 mod commands;
+mod cursor;
