@@ -16,3 +16,4 @@
 mod commands;
 mod cursor;
 mod environments;
+mod math_box;
