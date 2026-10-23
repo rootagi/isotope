@@ -45,3 +45,4 @@ mod render;
 mod source_map;
 pub mod streaming;
 pub mod style;
+mod syntax;
