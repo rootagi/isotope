@@ -34,3 +34,20 @@ pub(crate) const MAX_MATH_SOURCE_LEN: usize = 4096;
 /// Inputs deeper than this render their remaining content flatly rather than recursing further.
 const MAX_DEPTH: usize = 32;
 
+/// Convert inline math to a single-line Unicode string.
+/// Row separators (`\\`) collapse to `; ` and multi-row environments render single-row, so inline math never introduces a line break mid-paragraph.
+/// Returns `None` when the source is too large to convert (see [`MAX_MATH_SOURCE_LEN`]).
+pub(crate) fn latex_to_unicode_inline(src: &str) -> Option<String> {
+    if src.len() > MAX_MATH_SOURCE_LEN {
+        return None;
+    }
+    let lines = convert(src, true);
+    let joined = lines
+        .iter()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("; ");
+    Some(joined)
+}
+
