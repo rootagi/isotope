@@ -30,3 +30,7 @@ use math_box::MathBox;
 /// Guards the streaming hot path: the tail is re-rendered on every chunk, so conversion cost must stay trivially small.
 pub(crate) const MAX_MATH_SOURCE_LEN: usize = 4096;
 
+/// Hard cap on group-nesting recursion.
+/// Inputs deeper than this render their remaining content flatly rather than recursing further.
+const MAX_DEPTH: usize = 32;
+
