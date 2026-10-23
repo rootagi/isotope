@@ -19,3 +19,10 @@ mod environments;
 mod math_box;
 mod symbols;
 
+#[cfg(test)]
+mod tests;
+
+use commands::render_sequence;
+use cursor::Cursor;
+use math_box::MathBox;
+
