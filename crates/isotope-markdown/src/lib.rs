@@ -120,3 +120,30 @@ pub fn render_markdown_ratatui_with_buffers_width(
     (output, checkpoint)
 }
 
+/// Render markdown to ratatui Lines and provide `next_link_id` so the streaming renderer can resume link ID assignment across tail re-renders.
+/// Only the streaming tail re-render passes `Some(cache)`; `finish()` and non-streaming callers pass `None`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_markdown_ratatui_with_link_id(
+    text: &str,
+    ms: MarkdownStyle,
+    pretty: bool,
+    buffers: &mut MarkdownBuffers,
+    syntect: Option<&Syntect>,
+    max_table_width: Option<usize>,
+    link_id_start: u32,
+    collapse_soft_breaks: bool,
+    open_code: Option<&mut open_code_highlighter::OpenCodeHighlighter>,
+) -> (MarkdownRenderOutput, Option<Checkpoint>, u32) {
+    let mut parsed = MarkdownParser::new(text, ms, buffers, syntect)
+        .max_table_width(max_table_width)
+        .link_id_start(link_id_start)
+        .collapse_soft_breaks(collapse_soft_breaks)
+        .open_code(open_code)
+        .parse();
+
+    // There can be multiple links in a tail, so next_link_id is returned
+    let next_link_id = parsed.next_link_id;
+    let (output, checkpoint) = parsed.render_ratatui(pretty);
+    (output, checkpoint, next_link_id)
+}
+
