@@ -92,3 +92,31 @@ pub fn render_markdown_ratatui_with_buffers(
     render_markdown_ratatui_with_buffers_width(text, ms, pretty, buffers, syntect, None)
 }
 
+/// Render markdown to ratatui Lines, reusing the provided buffers, with an optional maximum table width.
+pub fn render_markdown_ratatui_with_buffers_width(
+    text: &str,
+    ms: MarkdownStyle,
+    pretty: bool,
+    buffers: &mut MarkdownBuffers,
+    syntect: Option<&Syntect>,
+    max_table_width: Option<usize>,
+) -> (MarkdownRenderOutput, Option<Checkpoint>) {
+    // Normalize `\(…\)`/`\[…\]`/`\begin{equation}` to `$`/`$$` before parsing, so the math handlers see one form, table cells included
+    // All offsets are in normalized space; `StreamingMarkdownRenderer` normalizes as input arrives, so its stored source matches
+    // Streaming tail renders (`render_markdown_ratatui_with_link_id`) do not re-normalize; they receive already-normalized source
+    let normalized = latex_delimiters::normalize_latex_delimiters(text);
+    let mut parsed = MarkdownParser::new(&normalized, ms, buffers, syntect)
+        .max_table_width(max_table_width)
+        .parse();
+    let next_link_id = parsed.next_link_id;
+    let (mut output, checkpoint) = parsed.render_ratatui(pretty);
+    // Mirror `StreamingMarkdownRenderer::finish()` so a one-shot render gets the same hyperlinks a `push_and_render` + `finish()` sequence would
+    let (extra_links, _post_scan_next_id) =
+        url_scan::detect_plain_urls(&output.lines, &output.hyperlinks, next_link_id);
+    output.hyperlinks.extend(extra_links);
+    output
+        .hyperlinks
+        .sort_by_key(|h| (h.line_index, h.column_range.start));
+    (output, checkpoint)
+}
+
