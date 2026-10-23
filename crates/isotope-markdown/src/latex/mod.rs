@@ -26,3 +26,7 @@ use commands::render_sequence;
 use cursor::Cursor;
 use math_box::MathBox;
 
+/// Inputs larger than this are not converted (callers fall back to raw display).
+/// Guards the streaming hot path: the tail is re-rendered on every chunk, so conversion cost must stay trivially small.
+pub(crate) const MAX_MATH_SOURCE_LEN: usize = 4096;
+
