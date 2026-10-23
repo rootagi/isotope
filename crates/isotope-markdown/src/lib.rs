@@ -48,3 +48,23 @@ pub mod style;
 mod syntax;
 #[cfg(test)]
 mod syntax_backend_tests;
+mod url_scan;
+
+// Re-export public API
+pub use buffers::{CellJoin, MarkdownBuffers, TableCellCopy, TableCopyMeta};
+pub use checkpoint::{Checkpoint, CheckpointKind};
+pub use colors::{
+    ColorLevel, adapt_color, adapt_style, detect_color_level, get_color_level,
+    polarity_safe_syntax, polarity_safe_syntax_ansi, set_color_level_cap, set_polarity_safe_syntax,
+};
+pub use latex_delimiters::{LatexDelimiterNormalizer, normalize_latex_delimiters};
+pub use output::{CodeBlockSpan, HyperlinkTarget, MarkdownRenderOutput, MarkdownRenderView};
+pub use parse::{MarkdownParser, ParsedMarkdown};
+pub use source_map::SourceMap;
+pub use streaming::StreamingMarkdownRenderer;
+pub use style::{MarkdownStyle, TableBorders};
+pub use syntax::Syntect;
+
+#[cfg(fuzzing)]
+pub use syntax::test_syntect;
+
