@@ -1,0 +1,15 @@
+//! Best-effort conversion of LaTeX math to Unicode plain text.
+//!
+//! Converts TeX math source (the content of `$...$`, `$$...$$`, `\(...\)`, `\[...\]`) into a readable Unicode approximation for terminal display:
+//!
+//! - Greek letters and symbol commands (`\alpha` → `α`, `\le` → `≤`, …)
+//! - Superscripts/subscripts (`x^2` → `x²`, `a_1` → `a₁`) with `^(...)`/`_(...)` fallback when a char has no Unicode script form
+//! - Fractions (`\frac{1}{2}` → `½`, `\frac{a+b}{c}` → `(a+b)/c`)
+//! - Roots (`\sqrt{x}` → `√x`, `\sqrt[3]{x}` → `∛x`)
+//! - Alphabets (`\mathbb{R}` → `ℝ`, `\mathcal{L}` → `ℒ`, `\mathbf{v}` → `𝐯`)
+//! - Accents via combining marks (`\hat{x}` → `x̂`, `\vec{v}` → `v⃗`)
+//! - Environments (`aligned`, `cases`, `pmatrix`, …) → multi-line layout
+//!
+//! The converter never panics and always produces *some* output (unknown commands degrade to their bare name).
+//! Callers decide whether to use the conversion or fall back to raw TeX source.
+
