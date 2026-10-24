@@ -37,3 +37,15 @@ pub struct LinkTarget {
     pub id: u32,
 }
 
+/// Parse-time record of a closed fenced code block.
+/// Only **closed** fences are recorded; an unterminated trailing fence yields no entry.
+#[derive(Debug, Clone)]
+pub struct CodeBlockMeta {
+    /// Fence info string (e.g. `"mermaid"`), verbatim from pulldown-cmark.
+    pub info: String,
+    /// De-prefixed body content (container markers stripped, CRLF normalized): pulldown's merged body text, the clean code/diagram source.
+    pub body: String,
+    /// Source byte range of the fence body (delimiter lines excluded).
+    pub body_source_range: Range<usize>,
+}
+
