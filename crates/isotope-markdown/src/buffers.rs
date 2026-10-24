@@ -24,3 +24,16 @@ pub struct Replace {
     pub range: Range<usize>,
 }
 
+/// Internal representation of a hyperlink target discovered during parsing.
+/// Populated in the `Tag::Link` / `Tag::Image` arm of `MarkdownParser::on_start`.
+/// Consumed during rendering to produce public `HyperlinkTarget`s in the output.
+#[derive(Debug, Clone)]
+pub struct LinkTarget {
+    /// Source byte range of the *link text* (not the full `[text](url)` span).
+    pub source_range: Range<usize>,
+    /// Destination URL.
+    pub url: String,
+    /// Monotonically increasing identifier assigned during parsing.
+    pub id: u32,
+}
+
