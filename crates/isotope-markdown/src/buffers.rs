@@ -187,3 +187,11 @@ pub struct TableCellCopy {
     pub joins: Vec<CellJoin>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableCopyMeta {
+    pub line_index: usize,
+    pub line_count: usize,
+    pub n_cols: usize,
+    pub cells: Vec<TableCellCopy>,
+}
+
