@@ -143,3 +143,34 @@ pub struct TableState {
     pub range: Range<usize>,
 }
 
+impl TableState {
+    pub fn new(alignments: Vec<pulldown_cmark::Alignment>, start: usize) -> Self {
+        Self {
+            alignments,
+            header: Vec::new(),
+            rows: Vec::new(),
+            current_row: Vec::new(),
+            current_cell: StyledCell::new(),
+            cell_bold: false,
+            cell_italic: false,
+            cell_code: false,
+            cell_strike: false,
+            cell_link: None,
+            in_header: false,
+            range: start..start,
+        }
+    }
+
+    /// Push text with current styling to the cell.
+    pub fn push_text(&mut self, text: &str) {
+        self.current_cell.spans.push(CellSpan::new(
+            text.to_string(),
+            self.cell_bold,
+            self.cell_italic,
+            self.cell_code,
+            self.cell_strike,
+            self.cell_link.clone(),
+        ));
+    }
+}
+
