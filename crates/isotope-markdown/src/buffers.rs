@@ -174,3 +174,10 @@ impl TableState {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CellJoin {
+    Tight,
+    /// Exact source substring omitted between fragments (usually `" "`).
+    Gap(String),
+}
+
