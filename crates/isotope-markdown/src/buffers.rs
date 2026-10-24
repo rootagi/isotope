@@ -49,3 +49,16 @@ pub struct CodeBlockMeta {
     pub body_source_range: Range<usize>,
 }
 
+/// Text transformation for substituting characters (e.g., bullets).
+#[derive(Debug, Clone)]
+pub struct Transform {
+    /// Source byte range to transform.
+    pub(crate) range: Range<usize>,
+    /// Replacement text.
+    pub(crate) to: String,
+    /// Apply this transform even in raw (non-pretty) mode.
+    /// Invariant: `to.len() == range.end - range.start` and the substitution must stay valid UTF-8 at the same byte offsets.
+    /// Violating the invariant panics at `copy_from_slice` or `String::from_utf8` before any bytes escape the renderer.
+    pub(crate) force: bool,
+}
+
