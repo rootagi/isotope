@@ -101,3 +101,18 @@ pub struct StyledCell {
     pub spans: Vec<CellSpan>,
 }
 
+impl StyledCell {
+    pub fn new() -> Self {
+        Self { spans: Vec::new() }
+    }
+
+    /// Get plain text content (for width calculation).
+    pub fn plain_text(&self) -> String {
+        self.spans.iter().map(|s| s.text.as_str()).collect()
+    }
+
+    pub fn clear(&mut self) {
+        self.spans.clear();
+    }
+}
+
