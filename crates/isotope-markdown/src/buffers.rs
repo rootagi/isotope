@@ -62,3 +62,16 @@ pub struct Transform {
     pub(crate) force: bool,
 }
 
+/// A styled segment within a table cell.
+#[derive(Debug, Clone)]
+pub struct CellSpan {
+    pub text: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub code: bool,
+    pub strike: bool,
+    /// Hyperlink (url, id) when this span is inside a `[label](url)` link or autolink inside a table cell.
+    /// `None` for plain text.
+    pub link: Option<(String, u32)>,
+}
+
