@@ -95,3 +95,9 @@ impl CellSpan {
     }
 }
 
+/// A table cell with styled content.
+#[derive(Debug, Clone, Default)]
+pub struct StyledCell {
+    pub spans: Vec<CellSpan>,
+}
+
