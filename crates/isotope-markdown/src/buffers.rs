@@ -181,3 +181,9 @@ pub enum CellJoin {
     Gap(String),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableCellCopy {
+    pub text: String,
+    pub joins: Vec<CellJoin>,
+}
+
