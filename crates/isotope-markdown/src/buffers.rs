@@ -75,3 +75,23 @@ pub struct CellSpan {
     pub link: Option<(String, u32)>,
 }
 
+impl CellSpan {
+    pub fn new(
+        text: String,
+        bold: bool,
+        italic: bool,
+        code: bool,
+        strike: bool,
+        link: Option<(String, u32)>,
+    ) -> Self {
+        Self {
+            text,
+            bold,
+            italic,
+            code,
+            strike,
+            link,
+        }
+    }
+}
+
