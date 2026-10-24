@@ -116,3 +116,30 @@ impl StyledCell {
     }
 }
 
+/// State for buffering table content during parsing.
+#[derive(Debug, Clone)]
+pub struct TableState {
+    /// Column alignments from the table header.
+    pub alignments: Vec<pulldown_cmark::Alignment>,
+    /// Header row cells.
+    pub header: Vec<StyledCell>,
+    /// Body rows.
+    pub rows: Vec<Vec<StyledCell>>,
+    /// Current row being built.
+    pub current_row: Vec<StyledCell>,
+    /// Current cell content being accumulated.
+    pub current_cell: StyledCell,
+    /// Current style state for the cell.
+    pub cell_bold: bool,
+    pub cell_italic: bool,
+    pub cell_code: bool,
+    pub cell_strike: bool,
+    /// Current link state: `Some((url, id))` while inside a `Tag::Link` / `Tag::Image` inside a table cell.
+    /// Text events while this is set produce link-tagged `CellSpan`s so the table renderer can apply link styling and emit `HyperlinkTarget`s.
+    pub cell_link: Option<(String, u32)>,
+    /// Whether we're in the header section.
+    pub in_header: bool,
+    /// Source byte range of the entire table.
+    pub range: Range<usize>,
+}
+
