@@ -267,3 +267,13 @@ pub(crate) fn ceil_char_boundary(s: &str, index: usize) -> usize {
     i
 }
 
+/// Event kind for the render loop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(u8)]
+pub enum RenderEventKind {
+    Highlight = 0,
+    Replace = 1,
+    Table = 2,
+    Mermaid = 3,
+}
+
