@@ -341,3 +341,8 @@ impl MarkdownBuffers {
     }
 }
 
+impl Default for MarkdownBuffers {
+    fn default() -> Self {
+        Self::new()
+    }
+}
