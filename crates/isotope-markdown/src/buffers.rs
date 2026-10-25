@@ -277,3 +277,13 @@ pub enum RenderEventKind {
     Mermaid = 3,
 }
 
+/// Render event: marks where a highlight/replace/table starts or ends.
+/// Derives Ord for sorting by (pos, kind, index, is_end).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct RenderEvent {
+    pub pos: usize,
+    pub kind: RenderEventKind,
+    pub index: usize,
+    pub is_end: bool,
+}
+
