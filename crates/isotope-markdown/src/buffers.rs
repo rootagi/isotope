@@ -257,3 +257,13 @@ pub(crate) fn floor_char_boundary(s: &str, index: usize) -> usize {
     i
 }
 
+/// Polyfill for `str::ceil_char_boundary` (stable in Rust 1.91+).
+/// Replace with the std method once the workspace toolchain is bumped to 1.91+.
+pub(crate) fn ceil_char_boundary(s: &str, index: usize) -> usize {
+    let mut i = index.min(s.len());
+    while i < s.len() && !s.is_char_boundary(i) {
+        i += 1;
+    }
+    i
+}
+
