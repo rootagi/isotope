@@ -34,3 +34,23 @@ pub struct Checkpoint {
     pub kind: CheckpointKind,
 }
 
+/// The type of markdown block that created a checkpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckpointKind {
+    /// A heading (any level: h1-h6)
+    Heading,
+    /// A paragraph followed by a blank line
+    Paragraph,
+    /// A fenced or indented code block
+    CodeBlock,
+    /// A blockquote that closed at top level
+    BlockQuote,
+    /// A list (ordered or unordered) that closed at top level
+    List,
+    /// A thematic break (horizontal rule: ---, ***, ___)
+    ThematicBreak,
+    /// A table that closed at top level
+    Table,
+    /// A raw HTML block
+    HtmlBlock,
+}
