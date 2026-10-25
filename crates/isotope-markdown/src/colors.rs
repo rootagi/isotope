@@ -38,3 +38,5 @@ impl ColorLevel {
     }
 }
 
+static COLOR_LEVEL: OnceLock<ColorLevel> = OnceLock::new();
+
