@@ -195,3 +195,18 @@ pub struct TableCopyMeta {
     pub cells: Vec<TableCellCopy>,
 }
 
+/// One hyperlink target inside a formatted table.
+///
+/// Coordinates are local to the table's `styled_lines`; the renderer adds the current absolute line count to produce a public `HyperlinkTarget`.
+#[derive(Debug, Clone)]
+pub struct TableHyperlink {
+    /// Index within `TableReplace::styled_lines`.
+    pub line_offset: usize,
+    /// Column range (display cells) on that line.
+    pub column_range: Range<usize>,
+    /// Destination URL.
+    pub url: String,
+    /// Stable identifier shared with the paragraph link path.
+    pub id: u32,
+}
+
