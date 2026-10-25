@@ -21,3 +21,16 @@
 //!                    <- Checkpoint here (list closed at depth=0)
 //! ```
 
+/// A position in the source text where rendered content can be frozen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Checkpoint {
+    /// Byte offset in source text (exclusive end of frozen region).
+    /// Content in `text[..source_bytes]` can be cached.
+    pub source_bytes: usize,
+    /// Number of output lines that correspond to this checkpoint.
+    /// Lines `0..output_lines` can be frozen.
+    pub output_lines: usize,
+    /// What kind of block ended at this checkpoint.
+    pub kind: CheckpointKind,
+}
+
