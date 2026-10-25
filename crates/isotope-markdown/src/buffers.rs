@@ -308,3 +308,36 @@ pub struct MarkdownBuffers {
     pub active_highlights: Vec<usize>,
 }
 
+impl MarkdownBuffers {
+    pub fn new() -> Self {
+        Self {
+            highlights: Vec::new(),
+            replaces: Vec::new(),
+            transforms: Vec::new(),
+            untagged_code_ranges: Vec::new(),
+            table_replaces: Vec::new(),
+            mermaid_replaces: Vec::new(),
+            link_targets: Vec::new(),
+            code_blocks: Vec::new(),
+            render_events: Vec::new(),
+            current_spans: Vec::new(),
+            active_highlights: Vec::new(),
+        }
+    }
+
+    /// Clear all buffers, keeping allocated capacity.
+    pub fn clear(&mut self) {
+        self.highlights.clear();
+        self.replaces.clear();
+        self.transforms.clear();
+        self.untagged_code_ranges.clear();
+        self.table_replaces.clear();
+        self.mermaid_replaces.clear();
+        self.link_targets.clear();
+        self.code_blocks.clear();
+        self.render_events.clear();
+        self.current_spans.clear();
+        self.active_highlights.clear();
+    }
+}
+
