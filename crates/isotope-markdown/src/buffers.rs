@@ -287,3 +287,24 @@ pub struct RenderEvent {
     pub is_end: bool,
 }
 
+/// Reusable buffers for markdown highlighting and rendering.
+///
+/// All vectors are cleared (keeping capacity) between renders, eliminating allocation overhead in the streaming hot path.
+pub struct MarkdownBuffers {
+    // Parse output buffers (written by run(), read by render())
+    pub highlights: Vec<Highlight>,
+    pub replaces: Vec<Replace>,
+    pub transforms: Vec<Transform>,
+    pub untagged_code_ranges: Vec<Range<usize>>,
+    pub table_replaces: Vec<TableReplace>,
+    pub mermaid_replaces: Vec<MermaidReplace>,
+    pub link_targets: Vec<LinkTarget>,
+    /// Closed fenced code blocks, in document order (see [`CodeBlockMeta`]).
+    pub code_blocks: Vec<CodeBlockMeta>,
+
+    // Render scratch buffers (used only during render())
+    pub render_events: Vec<RenderEvent>,
+    pub current_spans: Vec<Span<'static>>,
+    pub active_highlights: Vec<usize>,
+}
+
