@@ -230,3 +230,14 @@ pub struct TableReplace {
     pub n_cols: usize,
 }
 
+/// Rendered Mermaid diagram replacement for pretty mode rendering.
+#[derive(Debug, Clone)]
+pub struct MermaidReplace {
+    /// Plain lines for ANSI rendering.
+    pub lines: Vec<String>,
+    /// Styled lines for ratatui rendering.
+    pub styled_lines: Vec<Line<'static>>,
+    /// Source byte range this replaces.
+    pub range: Range<usize>,
+}
+
