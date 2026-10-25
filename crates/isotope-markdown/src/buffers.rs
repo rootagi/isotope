@@ -241,3 +241,9 @@ pub struct MermaidReplace {
     pub range: Range<usize>,
 }
 
+/// Calculate the display width of a string (accounting for Unicode).
+pub fn unicode_display_width(s: &str) -> usize {
+    use unicode_width::UnicodeWidthStr;
+    s.width()
+}
+
