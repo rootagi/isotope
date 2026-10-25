@@ -7,3 +7,17 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use anstyle::{Ansi256Color, AnsiColor, Color, RgbColor};
 
+/// The level of color support detected for the terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum ColorLevel {
+    /// No color support (monochrome terminals)
+    None,
+    /// Basic 16-color ANSI support (colors 0-15)
+    Basic,
+    /// 256-color support (colors 0-255)
+    Ansi256,
+    /// 24-bit truecolor RGB support (16 million colors)
+    #[default]
+    TrueColor,
+}
+
