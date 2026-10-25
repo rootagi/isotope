@@ -210,3 +210,23 @@ pub struct TableHyperlink {
     pub id: u32,
 }
 
+/// Formatted table replacement for pretty mode rendering.
+#[derive(Debug, Clone)]
+pub struct TableReplace {
+    /// Formatted table lines (plain strings for ANSI rendering).
+    pub lines: Vec<String>,
+    /// Styled table lines for ratatui rendering.
+    pub styled_lines: Vec<Line<'static>>,
+    /// Source byte range this replaces.
+    pub range: Range<usize>,
+    /// Per-rendered-line source offset from the table start.
+    /// The renderer uses this to produce correct `line_source_map` entries instead of the naive `table_start + line_idx`.
+    pub line_source_offsets: Vec<usize>,
+    /// Hyperlinks for `[label](url)` / autolinks inside table cells.
+    /// The paragraph link path (`LinkTarget` then `chunk_link_offsets`) cannot project links onto a rendered table.
+    /// The parser instead emits `TableHyperlink`s during table formatting, with positions in table-local coordinates.
+    pub hyperlinks: Vec<TableHyperlink>,
+    pub cell_copies: Vec<TableCellCopy>,
+    pub n_cols: usize,
+}
+
