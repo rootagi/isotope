@@ -77,3 +77,43 @@ pub fn detect_color_level() -> ColorLevel {
     })
 }
 
+/// Check whether the terminal emulator is known to support truecolor.
+/// Used as a fallback when `COLORTERM` is missing.
+/// Checks terminal-specific env vars that survive session forwarding even when `COLORTERM` and `TERM_PROGRAM` are stripped.
+fn terminal_supports_truecolor() -> bool {
+    use std::env;
+
+    // TERM_PROGRAM is the most reliable signal (set by the emulator itself).
+    if let Ok(prog) = env::var("TERM_PROGRAM") {
+        let norm: String = prog
+            .trim()
+            .chars()
+            .filter(|c| !matches!(c, ' ' | '-' | '_' | '.'))
+            .map(|c| c.to_ascii_lowercase())
+            .collect();
+        // Every modern terminal except Apple Terminal supports truecolor.
+        if matches!(
+            norm.as_str(),
+            "iterm"
+                | "iterm2"
+                | "itermapp"
+                | "ghostty"
+                | "kitty"
+                | "wezterm"
+                | "alacritty"
+                | "warp"
+                | "warpterminal"
+                | "vscode"
+        ) {
+            return true;
+        }
+    }
+
+    // Terminal-specific env vars that often survive tmux/SSH.
+    env::var("ITERM_SESSION_ID").is_ok()
+        || env::var("ITERM_PROFILE").is_ok()
+        || env::var("WEZTERM_VERSION").is_ok()
+        || env::var("KITTY_WINDOW_ID").is_ok()
+        || env::var("ALACRITTY_SOCKET").is_ok()
+}
+
