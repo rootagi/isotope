@@ -130,3 +130,10 @@ pub fn set_color_level_cap(cap: ColorLevel) {
     COLOR_LEVEL_CAP.store(cap as u8, Ordering::Relaxed);
 }
 
+/// Enable dual-polarity-safe syntax color remapping (minimal / terminal-native).
+///
+/// [`adapt_color`] then maps near-gray RGB to "no color" (inherit terminal default fg) and chromatic RGB to base ANSI accents, never White.
+pub fn set_polarity_safe_syntax(enabled: bool) {
+    POLARITY_SAFE_SYNTAX.store(u8::from(enabled), Ordering::Relaxed);
+}
+
