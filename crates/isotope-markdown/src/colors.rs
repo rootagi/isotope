@@ -165,3 +165,28 @@ pub fn set_color_level(level: ColorLevel) -> Result<(), ColorLevel> {
     COLOR_LEVEL.set(level)
 }
 
+/// Convert an `anstyle::Color` to the appropriate level based on terminal support, downgrading RGB and 256-color values as needed.
+///
+/// When [`polarity_safe_syntax`] is enabled (minimal mode), RGB tokens take the dual-polarity path instead of nearest-ANSI16.
+pub fn adapt_color(color: Color) -> Option<Color> {
+    if polarity_safe_syntax() {
+        return adapt_color_polarity_safe(color);
+    }
+
+    let level = get_color_level();
+
+    match level {
+        ColorLevel::None => None,
+        ColorLevel::TrueColor => Some(color),
+        ColorLevel::Ansi256 => Some(match color {
+            Color::Rgb(rgb) => Color::Ansi256(rgb_to_ansi256(rgb)),
+            other => other,
+        }),
+        ColorLevel::Basic => Some(match color {
+            Color::Rgb(rgb) => Color::Ansi(rgb_to_ansi16(rgb)),
+            Color::Ansi256(idx) => Color::Ansi(ansi256_to_ansi16(idx)),
+            Color::Ansi(ansi) => Color::Ansi(ansi),
+        }),
+    }
+}
+
