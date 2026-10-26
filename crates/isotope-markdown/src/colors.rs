@@ -190,3 +190,31 @@ pub fn adapt_color(color: Color) -> Option<Color> {
     }
 }
 
+/// Polarity-safe remap for syntax tokens painted on a transparent canvas.
+/// Near-gray RGB maps to `None` (inherit terminal default fg); Chromatic RGB maps to base ANSI Red/Green/Yellow/Blue/Magenta/Cyan; Existing ANSI: bright white and white body slots demote to `None`; accents stay.
+fn adapt_color_polarity_safe(color: Color) -> Option<Color> {
+    match color {
+        Color::Rgb(rgb) => polarity_safe_syntax_ansi(rgb.0, rgb.1, rgb.2).map(Color::Ansi),
+        Color::Ansi256(idx) => {
+            // Expand xterm index to an approximate RGB then re-map.
+            let (r, g, b) = ansi256_to_rgb(idx.index());
+            polarity_safe_syntax_ansi(r, g, b).map(Color::Ansi)
+        }
+        Color::Ansi(ansi) => match ansi {
+            // Body-ish slots that flip polarity inherit the default fg
+            AnsiColor::Black
+            | AnsiColor::White
+            | AnsiColor::BrightBlack
+            | AnsiColor::BrightWhite => None,
+            // Demote bright accents to base (brights can wash out on light).
+            AnsiColor::BrightRed => Some(Color::Ansi(AnsiColor::Red)),
+            AnsiColor::BrightGreen => Some(Color::Ansi(AnsiColor::Green)),
+            AnsiColor::BrightYellow => Some(Color::Ansi(AnsiColor::Yellow)),
+            AnsiColor::BrightBlue => Some(Color::Ansi(AnsiColor::Blue)),
+            AnsiColor::BrightMagenta => Some(Color::Ansi(AnsiColor::Magenta)),
+            AnsiColor::BrightCyan => Some(Color::Ansi(AnsiColor::Cyan)),
+            other => Some(Color::Ansi(other)),
+        },
+    }
+}
+
