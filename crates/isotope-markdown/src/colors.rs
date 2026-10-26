@@ -218,3 +218,36 @@ fn adapt_color_polarity_safe(color: Color) -> Option<Color> {
     }
 }
 
+/// Dual-polarity-safe ANSI mapping for syntax tokens (minimal mode).
+/// Returns `None` for near-gray (caller inherits terminal default fg).
+/// Chromatic hues map to base ANSI colors only, never White/Black.
+pub fn polarity_safe_syntax_ansi(r: u8, g: u8, b: u8) -> Option<AnsiColor> {
+    let max = r.max(g).max(b) as i32;
+    let min = r.min(g).min(b) as i32;
+    let chroma = max - min;
+    if chroma < 40 {
+        return None;
+    }
+    let (ri, gi, bi) = (r as i32, g as i32, b as i32);
+    let h = if max == ri {
+        let mut h = (gi - bi) * 60 / chroma;
+        if h < 0 {
+            h += 360;
+        }
+        h
+    } else if max == gi {
+        (bi - ri) * 60 / chroma + 120
+    } else {
+        (ri - gi) * 60 / chroma + 240
+    };
+    // Magenta starts at 255° so Tokyo Night purple (#bb9af7, ~261°) lands Magenta rather than Blue; pure blues (~221°) stay Blue
+    Some(match h {
+        0..30 | 330..=360 => AnsiColor::Red,
+        30..90 => AnsiColor::Yellow,
+        90..150 => AnsiColor::Green,
+        150..210 => AnsiColor::Cyan,
+        210..255 => AnsiColor::Blue,
+        _ => AnsiColor::Magenta,
+    })
+}
+
