@@ -301,3 +301,8 @@ pub fn adapt_style(style: anstyle::Style) -> anstyle::Style {
     new_style | effects
 }
 
+/// Convert an RGB color to the closest ANSI 256-color palette entry.
+pub fn rgb_to_ansi256(rgb: RgbColor) -> Ansi256Color {
+    anstyle_lossy::rgb_to_xterm(rgb)
+}
+
