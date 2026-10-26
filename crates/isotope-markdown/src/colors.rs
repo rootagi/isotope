@@ -285,3 +285,19 @@ fn ansi256_to_rgb(idx: u8) -> (u8, u8, u8) {
     }
 }
 
+/// Convert an `anstyle::Style` to the appropriate color level.
+pub fn adapt_style(style: anstyle::Style) -> anstyle::Style {
+    let fg = style.get_fg_color().and_then(adapt_color);
+    let bg = style.get_bg_color().and_then(adapt_color);
+    let effects = style.get_effects();
+
+    let mut new_style = anstyle::Style::new();
+    if let Some(fg) = fg {
+        new_style = new_style.fg_color(Some(fg));
+    }
+    if let Some(bg) = bg {
+        new_style = new_style.bg_color(Some(bg));
+    }
+    new_style | effects
+}
+
