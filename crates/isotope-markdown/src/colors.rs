@@ -117,3 +117,6 @@ fn terminal_supports_truecolor() -> bool {
         || env::var("ALACRITTY_SOCKET").is_ok()
 }
 
+/// Process-wide upper bound on the effective color level, stored as the `ColorLevel` declaration-order discriminant.
+static COLOR_LEVEL_CAP: AtomicU8 = AtomicU8::new(ColorLevel::TrueColor as u8);
+
