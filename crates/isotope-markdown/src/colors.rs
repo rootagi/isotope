@@ -143,3 +143,12 @@ pub fn polarity_safe_syntax() -> bool {
     POLARITY_SAFE_SYNTAX.load(Ordering::Relaxed) != 0
 }
 
+fn color_level_cap() -> ColorLevel {
+    match COLOR_LEVEL_CAP.load(Ordering::Relaxed) {
+        0 => ColorLevel::None,
+        1 => ColorLevel::Basic,
+        2 => ColorLevel::Ansi256,
+        _ => ColorLevel::TrueColor,
+    }
+}
+
