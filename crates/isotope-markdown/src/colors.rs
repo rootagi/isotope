@@ -306,3 +306,8 @@ pub fn rgb_to_ansi256(rgb: RgbColor) -> Ansi256Color {
     anstyle_lossy::rgb_to_xterm(rgb)
 }
 
+/// Convert an RGB color to the closest basic ANSI 16-color.
+pub fn rgb_to_ansi16(rgb: RgbColor) -> AnsiColor {
+    anstyle_lossy::rgb_to_ansi(rgb, anstyle_lossy::palette::VGA)
+}
+
