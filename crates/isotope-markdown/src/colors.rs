@@ -152,3 +152,8 @@ fn color_level_cap() -> ColorLevel {
     }
 }
 
+/// Get the current color level (detecting if not already done), bounded by the process-wide cap (see [`set_color_level_cap`]).
+pub fn get_color_level() -> ColorLevel {
+    detect_color_level().min(color_level_cap())
+}
+
