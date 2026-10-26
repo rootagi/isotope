@@ -137,3 +137,9 @@ pub fn set_polarity_safe_syntax(enabled: bool) {
     POLARITY_SAFE_SYNTAX.store(u8::from(enabled), Ordering::Relaxed);
 }
 
+/// Whether polarity-safe syntax remapping is active.
+#[must_use]
+pub fn polarity_safe_syntax() -> bool {
+    POLARITY_SAFE_SYNTAX.load(Ordering::Relaxed) != 0
+}
+
