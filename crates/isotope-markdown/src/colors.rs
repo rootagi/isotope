@@ -124,3 +124,9 @@ static COLOR_LEVEL_CAP: AtomicU8 = AtomicU8::new(ColorLevel::TrueColor as u8);
 /// Used by pager minimal mode: the canvas is the terminal's own bg, so night-theme pastels quantized to White vanish on light profiles.
 static POLARITY_SAFE_SYNTAX: AtomicU8 = AtomicU8::new(0);
 
+/// Set the process-wide upper bound on the effective color level.
+/// Pass [`ColorLevel::TrueColor`] to remove the cap.
+pub fn set_color_level_cap(cap: ColorLevel) {
+    COLOR_LEVEL_CAP.store(cap as u8, Ordering::Relaxed);
+}
+
