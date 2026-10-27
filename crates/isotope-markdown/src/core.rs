@@ -65,3 +65,23 @@ fn strike_delim_text<'a>(
     (Event::Text(delim.1.into()), delim.0)
 }
 
+impl<'a, I> Iterator for DoubleTildeOnlyStrike<'a, I>
+where
+    I: Iterator<Item = (Event<'a>, Range<usize>)>,
+{
+    type Item = (Event<'a>, Range<usize>);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let (event, range) = self.events.next()?;
+        match &event {
+            Event::Start(Tag::Strikethrough) if !is_double_tilde_strike(self.text, &range) => {
+                Some(strike_delim_text(self.text, &range, true))
+            }
+            Event::End(TagEnd::Strikethrough) if !is_double_tilde_strike(self.text, &range) => {
+                Some(strike_delim_text(self.text, &range, false))
+            }
+            _ => Some((event, range)),
+        }
+    }
+}
+
