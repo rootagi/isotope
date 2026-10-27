@@ -177,3 +177,16 @@ impl MarkdownStats {
     }
 }
 
+/// The model emitted markdown that does not render as the structure it intended.
+/// Distinct from [`MarkdownStats`] counts: a count answers "how many tables", an issue answers "did a construct silently degrade".
+/// `pulldown-cmark` never errors (every input parses as something), so each issue is detected by comparing the raw syntax against what parsed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::AsRefStr, strum::IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
+pub enum StructuralIssue {
+    /// A GFM table delimiter row (`|---|---|`) sits under a header line, but the table did not parse (e.g. the column counts differ).
+    /// The lines render as a paragraph: the "made a table but it didn't show" bug.
+    MalformedTable,
+    /// A fenced code block runs to EOF without a closing fence, swallowing the rest of the message.
+    UnterminatedCodeBlock,
+}
+
