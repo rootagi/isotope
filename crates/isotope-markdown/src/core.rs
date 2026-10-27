@@ -204,3 +204,22 @@ fn strip_block_prefix(line: &str) -> &str {
     line.trim_start_matches(['>', ' ', '\t'])
 }
 
+/// True when no line after the opener is a closing fence matching the opener's character and length.
+/// Only the raw block source carries whether the fence closed, so a fence-shaped line inside the content can hide a truly unterminated block.
+/// That miss is rare and errs toward reporting fewer issues, so we accept it for simplicity.
+fn fenced_block_is_unterminated(block_src: &str) -> bool {
+    let mut lines = block_src.lines();
+    let Some(open) = lines.next().map(strip_block_prefix) else {
+        return false;
+    };
+    let Some(fence_char) = open.chars().next().filter(|c| matches!(c, '`' | '~')) else {
+        return false;
+    };
+    let open_len = open.chars().take_while(|c| *c == fence_char).count();
+    !lines.any(|line| {
+        let close = strip_block_prefix(line).trim_end();
+        // `open_len >= 3`, so `close.len() >= open_len` already implies non-empty.
+        close.len() >= open_len && close.chars().all(|c| c == fence_char)
+    })
+}
+
