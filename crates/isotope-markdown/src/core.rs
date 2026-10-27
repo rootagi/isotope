@@ -85,3 +85,36 @@ where
     }
 }
 
+/// Counts of markdown elements found in a document.
+///
+/// Counting mirrors the `pulldown-cmark` event stream the renderer walks, so a few overlaps are intentional and documented per field below.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct MarkdownStats {
+    pub h1: u32,
+    pub h2: u32,
+    pub h3: u32,
+    pub h4: u32,
+    pub h5: u32,
+    pub h6: u32,
+    pub tables: u32,
+    pub fenced_code: u32,
+    pub indented_code: u32,
+    pub inline_code: u32,
+    pub strong: u32,
+    pub emphasis: u32,
+    pub strikethrough: u32,
+    /// All GFM link types: inline, reference, collapsed, shortcut (when its reference is defined), angle-bracket autolink, and email autolink.
+    pub links: u32,
+    /// Markup inside an image's alt text is still counted (e.g. `![**x**](u)` bumps `strong`).
+    pub images: u32,
+    pub blockquotes: u32,
+    pub thematic_breaks: u32,
+    pub inline_math: u32,
+    pub display_math: u32,
+    /// Subset of `list_items`: a task-list item is also a list item.
+    pub task_list_items: u32,
+    /// Container lists are not counted (no `lists` field); nested list items are included.
+    pub list_items: u32,
+}
+
