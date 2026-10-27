@@ -199,3 +199,8 @@ pub struct MarkdownAnalysis {
     pub issues: Vec<StructuralIssue>,
 }
 
+/// Strip the container markers pulldown keeps on each source line (`>` for blockquotes, indent for lists).
+fn strip_block_prefix(line: &str) -> &str {
+    line.trim_start_matches(['>', ' ', '\t'])
+}
+
