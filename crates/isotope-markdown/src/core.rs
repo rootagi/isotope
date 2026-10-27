@@ -190,3 +190,5 @@ pub enum StructuralIssue {
     UnterminatedCodeBlock,
 }
 
+impl StructuralIssue {}
+
