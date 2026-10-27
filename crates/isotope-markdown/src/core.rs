@@ -118,3 +118,62 @@ pub struct MarkdownStats {
     pub list_items: u32,
 }
 
+impl MarkdownStats {
+    /// Total heading count across all levels, derived from `h1..=h6`.
+    pub fn headings(&self) -> u32 {
+        self.h1 + self.h2 + self.h3 + self.h4 + self.h5 + self.h6
+    }
+
+    /// Single source of truth mapping each stat name to its value, so downstream consumers cannot drift from the struct.
+    pub fn as_pairs(&self) -> [(&'static str, u32); 22] {
+        // Exhaustive (no `..`): adding a field to MarkdownStats fails to compile until it is mapped below.
+        let Self {
+            h1,
+            h2,
+            h3,
+            h4,
+            h5,
+            h6,
+            tables,
+            fenced_code,
+            indented_code,
+            inline_code,
+            strong,
+            emphasis,
+            strikethrough,
+            links,
+            images,
+            blockquotes,
+            thematic_breaks,
+            inline_math,
+            display_math,
+            task_list_items,
+            list_items,
+        } = *self;
+        [
+            ("headings", self.headings()),
+            ("h1", h1),
+            ("h2", h2),
+            ("h3", h3),
+            ("h4", h4),
+            ("h5", h5),
+            ("h6", h6),
+            ("tables", tables),
+            ("fenced_code", fenced_code),
+            ("indented_code", indented_code),
+            ("inline_code", inline_code),
+            ("strong", strong),
+            ("emphasis", emphasis),
+            ("strikethrough", strikethrough),
+            ("links", links),
+            ("images", images),
+            ("blockquotes", blockquotes),
+            ("thematic_breaks", thematic_breaks),
+            ("inline_math", inline_math),
+            ("display_math", display_math),
+            ("task_list_items", task_list_items),
+            ("list_items", list_items),
+        ]
+    }
+}
+
