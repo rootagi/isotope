@@ -40,3 +40,8 @@ struct DoubleTildeOnlyStrike<'a, I> {
     events: I,
 }
 
+/// True when the strike span at `range.start` is the double-tilde form.
+fn is_double_tilde_strike(text: &str, range: &Range<usize>) -> bool {
+    text.get(range.start..).is_some_and(|s| s.starts_with("~~"))
+}
+
