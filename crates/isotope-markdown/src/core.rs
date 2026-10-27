@@ -23,3 +23,13 @@ pub fn parser_options() -> Options {
         | Options::ENABLE_TABLES
 }
 
+/// Returns Grok's parser events with source byte ranges, single-tilde strikethrough already demoted.
+///
+/// Prefer this over `Parser::new_ext(...).into_offset_iter()` so analysis and rendering agree on what counts as strikethrough.
+pub fn offset_events(text: &str) -> impl Iterator<Item = (Event<'_>, Range<usize>)> + '_ {
+    DoubleTildeOnlyStrike {
+        text,
+        events: Parser::new_ext(text, parser_options()).into_offset_iter(),
+    }
+}
+
