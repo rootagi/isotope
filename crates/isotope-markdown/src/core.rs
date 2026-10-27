@@ -33,3 +33,10 @@ pub fn offset_events(text: &str) -> impl Iterator<Item = (Event<'_>, Range<usize
     }
 }
 
+/// Filter with no pairing stack: pulldown gives Start and End the same byte span, so each is classified by whether that span opens with `~~`.
+/// A single-tilde Start or End becomes its `~` delimiter as a `Text` event, since pulldown emits no separate delimiter events.
+struct DoubleTildeOnlyStrike<'a, I> {
+    text: &'a str,
+    events: I,
+}
+
