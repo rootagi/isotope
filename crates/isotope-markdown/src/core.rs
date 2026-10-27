@@ -223,3 +223,14 @@ fn fenced_block_is_unterminated(block_src: &str) -> bool {
     })
 }
 
+/// A GFM table delimiter row: only `|`, `-`, `:`, and whitespace, with at least one pipe and one dash.
+/// The pipe requirement rejects a bare `---` thematic break or a setext `-----` underline; the dash requirement rejects a `|||`-only row.
+fn is_table_delimiter_line(line: &str) -> bool {
+    let line = line.trim();
+    line.contains('|')
+        && line.contains('-')
+        && line
+            .chars()
+            .all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t'))
+}
+
