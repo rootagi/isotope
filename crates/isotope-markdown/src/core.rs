@@ -12,3 +12,14 @@
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::ops::Range;
 
+/// The exact `pulldown-cmark` option set Grok Build uses to render markdown.
+/// With `ENABLE_STRIKETHROUGH`, pulldown treats both `~~…~~` and single-`~` pairs as strike.
+/// Callers must consume events via [`offset_events`] so only double-tilde strikethrough is retained.
+pub fn parser_options() -> Options {
+    Options::ENABLE_GFM
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_MATH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_TABLES
+}
+
