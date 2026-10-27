@@ -192,3 +192,10 @@ pub enum StructuralIssue {
 
 impl StructuralIssue {}
 
+/// Element counts plus any structural issues from a single parse pass.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct MarkdownAnalysis {
+    pub stats: MarkdownStats,
+    pub issues: Vec<StructuralIssue>,
+}
+
