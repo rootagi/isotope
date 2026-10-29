@@ -20,3 +20,82 @@ pub(super) fn render_atom(atom: &str, depth: usize, mode: Mode) -> String {
     out.into_lines().concat()
 }
 
+/// Core renderer: walks `cursor`, appending Unicode to `out`.
+///
+/// `stop_at` optionally terminates the sequence at an unbalanced `}` (used when rendering inside a group whose `{` was consumed by the caller).
+pub(super) fn render_sequence(
+    cursor: &mut Cursor<'_>,
+    out: &mut MathBox,
+    depth: usize,
+    mode: Mode,
+    stop_at: Option<char>,
+) {
+    while let Some(ch) = cursor.peek() {
+        if Some(ch) == stop_at {
+            cursor.bump();
+            return;
+        }
+        match ch {
+            '\\' => {
+                cursor.bump();
+                render_command(cursor, out, depth, mode);
+            }
+            '{' => {
+                cursor.bump();
+                if depth >= MAX_DEPTH {
+                    // Too deep: render the group body flat, without recursing.
+                    out.push_str(cursor.read_group_body());
+                } else {
+                    // Render the group body into the same box so environments inside groups keep their 2D layout
+                    let body = cursor.read_group_body();
+                    let mut sub = Cursor::new(body);
+                    render_sequence(&mut sub, out, depth + 1, mode, None);
+                }
+            }
+            '}' => {
+                // Unbalanced closing brace: drop it.
+                cursor.bump();
+            }
+            '^' => {
+                cursor.bump();
+                render_script(cursor, out, depth, mode, Script::Super);
+            }
+            '_' => {
+                cursor.bump();
+                render_script(cursor, out, depth, mode, Script::Sub);
+            }
+            '~' => {
+                cursor.bump();
+                out.push(' ');
+            }
+            '&' => {
+                // Alignment marker outside an environment: drop.
+                cursor.bump();
+            }
+            '$' => {
+                // Stray math delimiter inside math: drop.
+                cursor.bump();
+            }
+            '-' if mode == Mode::Math => {
+                cursor.bump();
+                out.push('−');
+            }
+            '\'' if mode == Mode::Math => {
+                cursor.bump();
+                out.push('′');
+            }
+            c if c.is_whitespace() => {
+                cursor.skip_ws();
+                // TeX ignores whitespace runs (including newlines); keep a single space for readability
+                if !out.at_line_start() && !out.ends_with_space() {
+                    out.push(' ');
+                }
+            }
+            c => {
+                cursor.bump();
+                out.push(c);
+            }
+        }
+    }
+}
+
