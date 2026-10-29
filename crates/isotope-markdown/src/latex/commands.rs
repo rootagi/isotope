@@ -427,3 +427,8 @@ pub(super) fn take_brace_arg<'a>(cursor: &mut Cursor<'a>) -> Option<&'a str> {
     }
 }
 
+/// `true` if a fraction/root operand needs parentheses for readability.
+fn needs_parens(s: &str) -> bool {
+    s.chars().count() > 1 && s.contains([' ', '+', '−', '-', '=', '/'])
+}
+
