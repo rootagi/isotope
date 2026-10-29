@@ -471,3 +471,20 @@ fn format_fraction(num: &str, den: &str) -> String {
     format!("{n}/{d}")
 }
 
+/// Render an alphabet-mapping command (`\mathbb{R}` etc.): map chars that have a styled form, keep the rest as rendered.
+fn render_mapped_alphabet(
+    cursor: &mut Cursor<'_>,
+    out: &mut MathBox,
+    depth: usize,
+    mode: Mode,
+    map: fn(char) -> Option<char>,
+) {
+    let Some(atom) = cursor.read_atom() else {
+        return;
+    };
+    let rendered = render_atom(atom, depth, mode);
+    for c in rendered.chars() {
+        out.push(map(c).unwrap_or(c));
+    }
+}
+
