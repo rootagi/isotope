@@ -66,3 +66,43 @@ pub(crate) fn source_to_chunk_offset(
     raw.max(0) as usize
 }
 
+/// One `ChunkLinkRange` per link whose source range overlaps `[chunk_start, chunk_end)`.
+/// `from_idx` is the caller's monotonic cursor; links before it were handled in earlier chunks (see the module doc's source-order invariant).
+/// Returned bounds live in the chunk's transformed coordinate space.
+pub(crate) fn chunk_link_offsets(
+    link_targets: &[LinkTarget],
+    from_idx: usize,
+    chunk_start: usize,
+    chunk_end: usize,
+    pretty: bool,
+    transforms: &[Transform],
+) -> Vec<ChunkLinkRange> {
+    let mut out = Vec::new();
+    for (idx, lt) in link_targets.iter().enumerate().skip(from_idx) {
+        if lt.source_range.start >= chunk_end {
+            break;
+        }
+        if lt.source_range.end <= chunk_start {
+            continue;
+        }
+        let src_start = lt.source_range.start.max(chunk_start);
+        let src_end = lt.source_range.end.min(chunk_end);
+        let (xform_start, xform_end) = if !pretty || transforms.is_empty() {
+            (src_start - chunk_start, src_end - chunk_start)
+        } else {
+            (
+                source_to_chunk_offset(src_start, chunk_start, transforms),
+                source_to_chunk_offset(src_end, chunk_start, transforms),
+            )
+        };
+        if xform_end > xform_start {
+            out.push(ChunkLinkRange {
+                xform_start,
+                xform_end,
+                link_idx: idx,
+            });
+        }
+    }
+    out
+}
+
