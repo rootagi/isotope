@@ -28,3 +28,41 @@ pub(crate) struct ChunkLinkRange {
     pub(crate) link_idx: usize,
 }
 
+/// Project a source byte position into the chunk's transformed coordinate space (system #1 to system #2). See the module doc.
+/// `transforms` is sorted by `range.start` (`apply_transforms` relies on the same invariant; the parser pushes transforms in source order); No transform's source range overlaps the bytes a caller intends to locate. Transforms touch *boundary* characters around link text (the `[` and `](` markers), never the link text itself. All transforms pushed by the parser today (link bracket removal, bullet substitutions) satisfy this. The `debug_assert!` at the call sites in `render_ratatui` enforces it via the cursor invariant.
+/// **Straddle policy** (a transform contains `src_pos` despite invariant 2): the source position clamps to the start of the replacement string.
+pub(crate) fn source_to_chunk_offset(
+    src_pos: usize,
+    chunk_start: usize,
+    transforms: &[Transform],
+) -> usize {
+    let mut delta: isize = 0;
+    for t in transforms {
+        if t.range.end <= chunk_start {
+            continue;
+        }
+        if t.range.start >= src_pos {
+            break;
+        }
+        let t_src_start = t.range.start.max(chunk_start);
+        if t.range.end <= src_pos {
+            let src_len = (t.range.end - t_src_start) as isize;
+            let dst_len = t.to.len() as isize;
+            delta += dst_len - src_len;
+        } else {
+            // Transform straddles src_pos.  See "Straddle policy" above.
+            debug_assert!(
+                false,
+                "source_to_chunk_offset: transform [{}..{}) straddles src_pos {}; \
+                 link text should never overlap a transform.  See straddle policy.",
+                t.range.start, t.range.end, src_pos,
+            );
+            let consumed = (src_pos - t_src_start) as isize;
+            delta -= consumed;
+            break;
+        }
+    }
+    let raw = (src_pos - chunk_start) as isize + delta;
+    raw.max(0) as usize
+}
+
