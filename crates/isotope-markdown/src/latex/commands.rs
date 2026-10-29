@@ -181,3 +181,238 @@ fn script_atom_is_wordlike(atom: &str, rendered: &str) -> bool {
     false
 }
 
+/// Render a `\command` whose backslash was already consumed.
+fn render_command(cursor: &mut Cursor<'_>, out: &mut MathBox, depth: usize, mode: Mode) {
+    let name = cursor.read_command_name();
+    match name {
+        // ── Structure ────────────────────────────────────────────────────
+        "" => out.push('\\'),
+        "\\" => out.push('\n'),
+        "begin" => render_environment(cursor, out, depth, mode),
+        "end" => {
+            // Stray \end without matching \begin: drop its argument.
+            let _ = take_brace_arg(cursor);
+        }
+        "left" | "right" => {
+            // Keep the delimiter that follows; `.` means "no delimiter".
+            cursor.skip_ws();
+            match cursor.peek() {
+                Some('.') => {
+                    cursor.bump();
+                }
+                Some('\\') => {
+                    cursor.bump();
+                    render_command(cursor, out, depth, mode);
+                }
+                Some(c) => {
+                    cursor.bump();
+                    out.push(c);
+                }
+                None => {}
+            }
+        }
+
+        // ── Fractions / binomials / roots ────────────────────────────────
+        "frac" | "dfrac" | "tfrac" | "cfrac" => {
+            let num = take_brace_arg(cursor).map(|a| render_atom(a, depth, mode));
+            let den = take_brace_arg(cursor).map(|a| render_atom(a, depth, mode));
+            match (num, den) {
+                (Some(n), Some(d)) => out.push_str(&format_fraction(&n, &d)),
+                (Some(n), None) => out.push_str(&n),
+                _ => {}
+            }
+        }
+        "binom" | "tbinom" | "dbinom" => {
+            let n = take_brace_arg(cursor).map(|a| render_atom(a, depth, mode));
+            let k = take_brace_arg(cursor).map(|a| render_atom(a, depth, mode));
+            if let (Some(n), Some(k)) = (n, k) {
+                let _ = write!(out, "C({n}, {k})");
+            }
+        }
+        "sqrt" => {
+            cursor.skip_ws();
+            let index = if cursor.peek() == Some('[') {
+                cursor.bump();
+                let start = cursor.pos;
+                while let Some(c) = cursor.peek() {
+                    if c == ']' {
+                        break;
+                    }
+                    cursor.bump();
+                }
+                let idx = cursor.src.get(start..cursor.pos).unwrap_or("");
+                cursor.bump(); // consume `]`
+                Some(render_atom(idx, depth, mode))
+            } else {
+                None
+            };
+            let radical = match index.as_deref() {
+                None | Some("2") => "√",
+                Some("3") => "∛",
+                Some("4") => "∜",
+                Some(other) => {
+                    // ⁿ√ style prefix for other indices.
+                    let sup: Option<String> = other.chars().map(to_superscript).collect();
+                    out.push_str(&sup.unwrap_or_else(|| format!("({other})")));
+                    "√"
+                }
+            };
+            out.push_str(radical);
+            if let Some(arg) = cursor.read_atom() {
+                let rendered = render_atom(arg, depth, mode);
+                // Parenthesize any multi-char radicand: `√ab` would read as `(√a)b`
+                if rendered.chars().count() > 1 {
+                    let _ = write!(out, "({rendered})");
+                } else {
+                    out.push_str(&rendered);
+                }
+            }
+        }
+
+        // ── Boxes (frame dropped; content preserved) ─────────────────────
+        "boxed" => {
+            if let Some(arg) = take_brace_arg(cursor) {
+                out.push_str(&render_atom(arg, depth, mode));
+            }
+        }
+        "fbox" | "framebox" => {
+            if let Some(arg) = take_brace_arg(cursor) {
+                out.push_str(&render_atom(arg, depth, Mode::Text));
+            }
+        }
+
+        // ── Text / alphabets ─────────────────────────────────────────────
+        "text" | "textrm" | "textit" | "textbf" | "textsf" | "texttt" | "textnormal" | "mbox"
+        | "hbox" => {
+            if let Some(arg) = take_brace_arg(cursor) {
+                out.push_str(&render_atom(arg, depth, Mode::Text));
+            }
+        }
+        "mathrm" | "operatorname" | "mathit" | "mathsf" | "mathtt" | "mathnormal" => {
+            if let Some(arg) = take_brace_arg(cursor) {
+                out.push_str(&render_atom(arg, depth, Mode::Text));
+            }
+        }
+        "mathbb" => render_mapped_alphabet(cursor, out, depth, mode, map_mathbb),
+        "mathcal" | "mathscr" => render_mapped_alphabet(cursor, out, depth, mode, map_mathcal),
+        "mathfrak" => render_mapped_alphabet(cursor, out, depth, mode, map_mathfrak),
+        "mathbf" | "boldsymbol" | "bm" | "bold" => {
+            render_mapped_alphabet(cursor, out, depth, mode, map_mathbf)
+        }
+
+        // ── Accents (combining marks) ────────────────────────────────────
+        "hat" | "widehat" => render_accent(cursor, out, depth, mode, '\u{0302}'),
+        "bar" | "overline" => render_accent(cursor, out, depth, mode, '\u{0304}'),
+        "tilde" | "widetilde" => render_accent(cursor, out, depth, mode, '\u{0303}'),
+        "vec" => render_accent(cursor, out, depth, mode, '\u{20D7}'),
+        "dot" => render_accent(cursor, out, depth, mode, '\u{0307}'),
+        "ddot" => render_accent(cursor, out, depth, mode, '\u{0308}'),
+        "check" => render_accent(cursor, out, depth, mode, '\u{030C}'),
+        "breve" => render_accent(cursor, out, depth, mode, '\u{0306}'),
+        "acute" => render_accent(cursor, out, depth, mode, '\u{0301}'),
+        "grave" => render_accent(cursor, out, depth, mode, '\u{0300}'),
+        "mathring" => render_accent(cursor, out, depth, mode, '\u{030A}'),
+        "underline" => render_accent(cursor, out, depth, mode, '\u{0332}'),
+
+        // ── Negation ─────────────────────────────────────────────────────
+        "not" => {
+            if let Some(atom) = cursor.read_atom() {
+                let rendered = render_atom(atom, depth, mode);
+                match rendered.as_str() {
+                    "∈" => out.push('∉'),
+                    "=" => out.push('≠'),
+                    "<" => out.push('≮'),
+                    ">" => out.push('≯'),
+                    "≡" => out.push('≢'),
+                    "⊂" => out.push('⊄'),
+                    "⊆" => out.push('⊈'),
+                    "∃" => out.push('∄'),
+                    other => {
+                        out.push_str(other);
+                        // Combining long solidus overlay on the last char.
+                        if !other.is_empty() {
+                            out.push('\u{0338}');
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── Decorations rendered as base + script ────────────────────────
+        "overset" | "stackrel" => {
+            let over = take_brace_arg(cursor).map(|a| render_atom(a, depth, mode));
+            let base = take_brace_arg(cursor).map(|a| render_atom(a, depth, mode));
+            if let (Some(over), Some(base)) = (over, base) {
+                out.push_str(&base);
+                let sup: Option<String> = over.chars().map(to_superscript).collect();
+                match sup {
+                    Some(s) if !s.is_empty() => out.push_str(&s),
+                    _ => {}
+                }
+            }
+        }
+        "underset" => {
+            let under = take_brace_arg(cursor).map(|a| render_atom(a, depth, mode));
+            let base = take_brace_arg(cursor).map(|a| render_atom(a, depth, mode));
+            if let (Some(under), Some(base)) = (under, base) {
+                out.push_str(&base);
+                let sub: Option<String> = under.chars().map(to_subscript).collect();
+                match sub {
+                    Some(s) if !s.is_empty() => out.push_str(&s),
+                    _ => {}
+                }
+            }
+        }
+
+        // ── Modular arithmetic ───────────────────────────────────────────
+        "pmod" => {
+            if let Some(arg) = take_brace_arg(cursor) {
+                if !out.at_line_start() && !out.ends_with_space() {
+                    out.push(' ');
+                }
+                let _ = write!(out, "(mod {})", render_atom(arg, depth, mode));
+            }
+        }
+        "bmod" => {
+            if !out.at_line_start() && !out.ends_with_space() {
+                out.push(' ');
+            }
+            out.push_str("mod ");
+        }
+
+        // ── Spacing ──────────────────────────────────────────────────────
+        "," | ";" | ":" | ">" | " " | "space" | "thinspace" | "medspace" | "thickspace"
+        | "enspace" => {
+            if !out.at_line_start() && !out.ends_with_space() {
+                out.push(' ');
+            }
+        }
+        "quad" => out.push_str("  "),
+        "qquad" => out.push_str("    "),
+        "!" | "negthinspace" | "negmedspace" | "negthickspace" => {}
+
+        // ── No-ops (sizing/styling/structure hints) ──────────────────────
+        "limits" | "nolimits" | "displaystyle" | "textstyle" | "scriptstyle"
+        | "scriptscriptstyle" | "big" | "Big" | "bigg" | "Bigg" | "bigl" | "Bigl" | "biggl"
+        | "Biggl" | "bigr" | "Bigr" | "biggr" | "Biggr" | "bigm" | "Bigm" | "biggm" | "Biggm"
+        | "mathstrut" | "strut" | "allowbreak" | "nonumber" | "notag" | "mathopen"
+        | "mathclose" | "mathbin" | "mathrel" | "mathord" | "mathpunct" | "mathinner"
+        | "mathop" | "ensuremath" | "label" | "tag" => {
+            // \label/\tag carry non-visual arguments: drop them.
+            if matches!(name, "label" | "tag") {
+                let _ = take_brace_arg(cursor);
+            }
+        }
+
+        // ── Symbol table ─────────────────────────────────────────────────
+        _ => {
+            if let Some(sym) = symbol(name) {
+                out.push_str(sym);
+            } else {
+                // Unknown command: keep its name as plain text.
+                out.push_str(name);
+            }
+        }
+    }
+}
+
