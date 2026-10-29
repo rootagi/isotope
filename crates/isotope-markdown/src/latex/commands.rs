@@ -432,3 +432,42 @@ fn needs_parens(s: &str) -> bool {
     s.chars().count() > 1 && s.contains([' ', '+', '−', '-', '=', '/'])
 }
 
+/// Format `num/den`, mapping common numeric fractions to vulgar fractions.
+fn format_fraction(num: &str, den: &str) -> String {
+    let vulgar = match (num, den) {
+        ("1", "2") => Some('½'),
+        ("1", "3") => Some('⅓'),
+        ("2", "3") => Some('⅔'),
+        ("1", "4") => Some('¼'),
+        ("3", "4") => Some('¾'),
+        ("1", "5") => Some('⅕'),
+        ("2", "5") => Some('⅖'),
+        ("3", "5") => Some('⅗'),
+        ("4", "5") => Some('⅘'),
+        ("1", "6") => Some('⅙'),
+        ("5", "6") => Some('⅚'),
+        ("1", "7") => Some('⅐'),
+        ("1", "8") => Some('⅛'),
+        ("3", "8") => Some('⅜'),
+        ("5", "8") => Some('⅝'),
+        ("7", "8") => Some('⅞'),
+        ("1", "9") => Some('⅑'),
+        ("1", "10") => Some('⅒'),
+        _ => None,
+    };
+    if let Some(v) = vulgar {
+        return v.to_string();
+    }
+    let n = if needs_parens(num) {
+        format!("({num})")
+    } else {
+        num.to_string()
+    };
+    let d = if needs_parens(den) {
+        format!("({den})")
+    } else {
+        den.to_string()
+    };
+    format!("{n}/{d}")
+}
+
