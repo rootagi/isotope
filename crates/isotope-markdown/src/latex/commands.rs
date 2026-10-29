@@ -416,3 +416,14 @@ fn render_command(cursor: &mut Cursor<'_>, out: &mut MathBox, depth: usize, mode
     }
 }
 
+/// Consume `{...}` (after optional whitespace) and return the body source.
+pub(super) fn take_brace_arg<'a>(cursor: &mut Cursor<'a>) -> Option<&'a str> {
+    cursor.skip_ws();
+    if cursor.peek() == Some('{') {
+        cursor.bump();
+        Some(cursor.read_group_body())
+    } else {
+        None
+    }
+}
+
