@@ -106,3 +106,47 @@ enum Script {
     Sub,
 }
 
+/// Render `^atom` / `_atom` using Unicode script chars when every char of the rendered atom has a script form; otherwise `^x` / `^(...)` fallback.
+/// Word-like atoms take the fallback even when fully mappable: labels like `p_{\text{torso}}` or `x_{max}` would become long runs like `pₜₒᵣₛₒ`.
+fn render_script(
+    cursor: &mut Cursor<'_>,
+    out: &mut MathBox,
+    depth: usize,
+    mode: Mode,
+    kind: Script,
+) {
+    let Some(atom) = cursor.read_atom() else {
+        out.push(match kind {
+            Script::Super => '^',
+            Script::Sub => '_',
+        });
+        return;
+    };
+    let rendered = render_atom(atom, depth, mode);
+    let mapped: Option<String> = if script_atom_is_wordlike(atom, &rendered) {
+        None
+    } else {
+        rendered
+            .chars()
+            .map(|c| match kind {
+                Script::Super => to_superscript(c),
+                Script::Sub => to_subscript(c),
+            })
+            .collect()
+    };
+    match mapped {
+        Some(s) if !s.is_empty() => out.push_str(&s),
+        _ => {
+            out.push(match kind {
+                Script::Super => '^',
+                Script::Sub => '_',
+            });
+            if rendered.chars().count() > 1 {
+                let _ = write!(out, "({rendered})");
+            } else {
+                out.push_str(&rendered);
+            }
+        }
+    }
+}
+
