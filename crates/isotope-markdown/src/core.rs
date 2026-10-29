@@ -269,3 +269,66 @@ fn detect_malformed_tables(
     }
 }
 
+/// Parse `text` with Grok Build's options; count elements and flag structural issues.
+pub fn analyze(text: &str) -> MarkdownAnalysis {
+    let mut stats = MarkdownStats::default();
+    let mut issues = Vec::new();
+    // Byte ranges of real tables and code blocks, where a `|---|`-shaped line is legitimate
+    // `detect_malformed_tables` skips delimiter lines inside these spans
+    let mut parsed_spans: Vec<Range<usize>> = Vec::new();
+
+    // The u32 element counters can't overflow: model output is bounded by its token limit, far below `u32::MAX`
+    // `offset_events` attaches byte ranges and demotes single-tilde strike, so counts match what Grok Build renders
+    for (event, range) in offset_events(text) {
+        // Structural-issue bookkeeping, tracked alongside the element counting below.
+        match &event {
+            // A parsed table's span covers its delimiter row; exclude it from malformed-table scanning
+            Event::Start(Tag::Table(_)) => parsed_spans.push(range.clone()),
+            // The range spans the opening fence through the close (or to EOF when unterminated).
+            Event::Start(Tag::CodeBlock(kind)) => {
+                if matches!(kind, CodeBlockKind::Fenced(_))
+                    && text
+                        .get(range.clone())
+                        .is_some_and(fenced_block_is_unterminated)
+                {
+                    issues.push(StructuralIssue::UnterminatedCodeBlock);
+                }
+                parsed_spans.push(range.clone());
+            }
+            _ => {}
+        }
+
+        match event {
+            Event::Start(Tag::Heading { level, .. }) => match level {
+                HeadingLevel::H1 => stats.h1 += 1,
+                HeadingLevel::H2 => stats.h2 += 1,
+                HeadingLevel::H3 => stats.h3 += 1,
+                HeadingLevel::H4 => stats.h4 += 1,
+                HeadingLevel::H5 => stats.h5 += 1,
+                HeadingLevel::H6 => stats.h6 += 1,
+            },
+            Event::Start(Tag::Table(_)) => stats.tables += 1,
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_))) => stats.fenced_code += 1,
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Indented)) => stats.indented_code += 1,
+            Event::Start(Tag::Strong) => stats.strong += 1,
+            Event::Start(Tag::Emphasis) => stats.emphasis += 1,
+            Event::Start(Tag::Strikethrough) => stats.strikethrough += 1,
+            Event::Start(Tag::Link { .. }) => stats.links += 1,
+            Event::Start(Tag::Image { .. }) => stats.images += 1,
+            Event::Start(Tag::BlockQuote(_)) => stats.blockquotes += 1,
+            Event::Start(Tag::Item) => stats.list_items += 1,
+            Event::Code(_) => stats.inline_code += 1,
+            Event::InlineMath(_) => stats.inline_math += 1,
+            Event::DisplayMath(_) => stats.display_math += 1,
+            Event::Rule => stats.thematic_breaks += 1,
+            Event::TaskListMarker(_) => stats.task_list_items += 1,
+            _ => {}
+        }
+    }
+
+    // Second pass: with every table and code block span known, flag delimiter rows the model intended as tables but that did not parse as one
+    detect_malformed_tables(text, &parsed_spans, &mut issues);
+
+    MarkdownAnalysis { stats, issues }
+}
+
