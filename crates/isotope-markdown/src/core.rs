@@ -234,3 +234,10 @@ fn is_table_delimiter_line(line: &str) -> bool {
             .all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t'))
 }
 
+/// A line that could be a table header: non-empty, containing a column pipe, and not itself delimiter-shaped.
+/// If a `|---|` row could serve as the next line's header, one broken table would flag once per extra delimiter row.
+fn line_looks_like_header(line: &str) -> bool {
+    let line = line.trim();
+    !line.is_empty() && line.contains('|') && !is_table_delimiter_line(line)
+}
+
