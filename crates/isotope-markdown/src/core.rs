@@ -241,3 +241,31 @@ fn line_looks_like_header(line: &str) -> bool {
     !line.is_empty() && line.contains('|') && !is_table_delimiter_line(line)
 }
 
+/// Flag delimiter rows the model intended as a table but that `pulldown-cmark` did not parse as one, so they render as a paragraph.
+/// A delimiter line starting inside one is either part of a valid table or literal code text, so it never signals a malformed table.
+fn detect_malformed_tables(
+    text: &str,
+    parsed_spans: &[Range<usize>],
+    issues: &mut Vec<StructuralIssue>,
+) {
+    let in_parsed_span = |offset: usize| parsed_spans.iter().any(|span| span.contains(&offset));
+
+    let mut prev_is_header = false;
+    let mut offset = 0;
+    // `split_inclusive` keeps the trailing `\n`, so summing lengths tracks byte offsets exactly.
+    for line in text.split_inclusive('\n') {
+        let start = offset;
+        offset += line.len();
+
+        // A `|---|` line inside a parsed table or code block belongs to a valid table or is literal code text
+        let excluded = in_parsed_span(start);
+        let content = strip_block_prefix(line.trim_end_matches(['\n', '\r']));
+
+        if !excluded && prev_is_header && is_table_delimiter_line(content) {
+            issues.push(StructuralIssue::MalformedTable);
+        }
+        // Only a non-excluded pipe line directly above can serve as the delimiter's header
+        prev_is_header = !excluded && line_looks_like_header(content);
+    }
+}
+
