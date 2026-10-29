@@ -15,3 +15,16 @@ use crate::buffers::{
 };
 use crate::output::HyperlinkTarget;
 
+/// One link's projection onto the current chunk's transformed string.
+/// Returned by `chunk_link_offsets`; bounds are in coordinate system #2 (transformed bytes within the chunk).
+/// `emit_segment_hyperlinks` later maps them onto display cells.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ChunkLinkRange {
+    /// Start byte (inclusive) within the chunk's transformed string.
+    pub(crate) xform_start: usize,
+    /// End byte (exclusive) within the chunk's transformed string.
+    pub(crate) xform_end: usize,
+    /// Index into the `link_targets` slice the caller passed in.
+    pub(crate) link_idx: usize,
+}
+
