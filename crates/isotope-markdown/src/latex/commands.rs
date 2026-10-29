@@ -99,3 +99,10 @@ pub(super) fn render_sequence(
     }
 }
 
+/// Which script position is being rendered.
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum Script {
+    Super,
+    Sub,
+}
+
