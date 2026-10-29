@@ -106,3 +106,49 @@ pub(crate) fn chunk_link_offsets(
     out
 }
 
+/// Push one `HyperlinkTarget` per `ChunkLinkRange` that overlaps this segment (system #2 to system #3).
+/// `col` is the running display column on the in-progress line.
+pub(crate) fn emit_segment_hyperlinks(
+    chunk_links: &[ChunkLinkRange],
+    link_targets: &[LinkTarget],
+    segment: &str,
+    seg_x_offset: usize,
+    col: usize,
+    line_index: usize,
+    out: &mut Vec<HyperlinkTarget>,
+) {
+    let seg_x_end = seg_x_offset + segment.len();
+    for clr in chunk_links {
+        if clr.xform_end <= seg_x_offset || clr.xform_start >= seg_x_end {
+            continue;
+        }
+        let s_in = clr
+            .xform_start
+            .saturating_sub(seg_x_offset)
+            .min(segment.len());
+        let e_in = (clr.xform_end - seg_x_offset).min(segment.len());
+        let s_in = floor_char_boundary(segment, s_in);
+        let e_in = ceil_char_boundary(segment, e_in);
+        if s_in >= e_in {
+            continue;
+        }
+        let Some(prefix) = segment.get(..s_in) else {
+            continue;
+        };
+        let Some(mid) = segment.get(s_in..e_in) else {
+            continue;
+        };
+        let col_start = col + unicode_display_width(prefix);
+        let col_end = col_start + unicode_display_width(mid);
+        let Some(lt) = link_targets.get(clr.link_idx) else {
+            continue;
+        };
+        out.push(HyperlinkTarget {
+            line_index,
+            column_range: col_start..col_end,
+            url: lt.url.clone(),
+            id: lt.id,
+        });
+    }
+}
+
