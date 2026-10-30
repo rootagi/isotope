@@ -488,3 +488,22 @@ fn render_mapped_alphabet(
     }
 }
 
+/// Render an accent command by appending a combining mark to each char of the argument.
+fn render_accent(
+    cursor: &mut Cursor<'_>,
+    out: &mut MathBox,
+    depth: usize,
+    mode: Mode,
+    combining: char,
+) {
+    let Some(atom) = cursor.read_atom() else {
+        return;
+    };
+    let rendered = render_atom(atom, depth, mode);
+    for c in rendered.chars() {
+        out.push(c);
+        if !c.is_whitespace() {
+            out.push(combining);
+        }
+    }
+}
