@@ -124,3 +124,16 @@ pub(super) fn map_mathcal(c: char) -> Option<char> {
     })
 }
 
+pub(super) fn map_mathfrak(c: char) -> Option<char> {
+    Some(match c {
+        'C' => 'ℭ',
+        'H' => 'ℌ',
+        'I' => 'ℑ',
+        'R' => 'ℜ',
+        'Z' => 'ℨ',
+        'A'..='Z' => char::from_u32(0x1D504 + (c as u32 - 'A' as u32))?,
+        'a'..='z' => char::from_u32(0x1D51E + (c as u32 - 'a' as u32))?,
+        _ => return None,
+    })
+}
+
