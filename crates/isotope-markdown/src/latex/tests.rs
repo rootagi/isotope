@@ -123,3 +123,22 @@ fn text_commands_pass_content_through() {
     assert_eq!(inline("\\text{x-ray}"), "x-ray");
 }
 
+#[test]
+fn alphabets() {
+    assert_eq!(inline("\\mathbb{R}^n"), "ℝⁿ");
+    assert_eq!(inline("\\mathbb{N} \\mathbb{Z} \\mathbb{Q}"), "ℕ ℤ ℚ");
+    assert_eq!(inline("\\mathcal{L}"), "ℒ");
+    assert_eq!(inline("\\mathcal{O}(n)"), "𝒪(n)");
+    assert_eq!(inline("\\mathfrak{g}"), "𝔤");
+    assert_eq!(inline("\\mathbf{v}"), "𝐯");
+}
+
+#[test]
+fn accents_use_combining_marks() {
+    assert_eq!(inline("\\hat{x}"), "x\u{0302}");
+    assert_eq!(inline("\\bar{y}"), "y\u{0304}");
+    assert_eq!(inline("\\vec{v}"), "v\u{20D7}");
+    assert_eq!(inline("\\dot{q}"), "q\u{0307}");
+    assert_eq!(inline("\\tilde\\theta"), "θ\u{0303}");
+}
+
