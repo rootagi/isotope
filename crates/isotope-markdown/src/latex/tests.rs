@@ -68,3 +68,23 @@ fn boxed_renders_content_without_frame() {
     assert_eq!(inline("\\fbox{a-b}"), "a-b");
 }
 
+#[test]
+fn mtp_loss_equation_converts_fully() {
+    // A complex real-world equation: every command must convert, no literal command names in the output
+    let src = "\\boxed{\n\\mathcal{L}_{\\text{MTP}}\n=\n\\sum_{i=0}^{2}\n\\gamma^{i}\\,\n\\mathbb{E}_{\\text{positions, mask}}\n\\Big[\n\\mathrm{KL}\\big(\n  \\mathrm{softmax}(z_{\\text{torso}}^{(s_i)})\n  \\;\\big\\|\\;\n  \\mathrm{softmax}(z_{\\text{draft}}^{(i)})\n\\big)\n\\Big]\n}";
+    let joined = inline(src);
+    assert!(joined.contains("ℒ_(MTP)"), "got: {joined}");
+    assert!(joined.contains("∑ᵢ₌₀²"), "got: {joined}");
+    assert!(joined.contains("𝔼_(positions, mask)"), "got: {joined}");
+    assert!(joined.contains("softmax(z_(torso)"), "got: {joined}");
+    assert!(joined.contains("‖"), "got: {joined}");
+    assert!(!joined.contains("boxed"), "got: {joined}");
+    assert!(!joined.contains('\\'), "got: {joined}");
+}
+
+#[test]
+fn greek_letters() {
+    assert_eq!(inline("\\alpha + \\beta = \\Gamma"), "α + β = Γ");
+    assert_eq!(inline("\\varepsilon \\varphi"), "ε φ");
+}
+
