@@ -89,3 +89,19 @@ pub(super) fn to_subscript(c: char) -> Option<char> {
     })
 }
 
+pub(super) fn map_mathbb(c: char) -> Option<char> {
+    Some(match c {
+        'C' => 'ℂ',
+        'H' => 'ℍ',
+        'N' => 'ℕ',
+        'P' => 'ℙ',
+        'Q' => 'ℚ',
+        'R' => 'ℝ',
+        'Z' => 'ℤ',
+        'A'..='Z' => char::from_u32(0x1D538 + (c as u32 - 'A' as u32))?,
+        'a'..='z' => char::from_u32(0x1D552 + (c as u32 - 'a' as u32))?,
+        '0'..='9' => char::from_u32(0x1D7D8 + (c as u32 - '0' as u32))?,
+        _ => return None,
+    })
+}
+
