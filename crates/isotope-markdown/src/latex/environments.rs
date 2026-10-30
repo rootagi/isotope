@@ -88,3 +88,12 @@ pub(super) fn render_environment(
     out.hcat_rows(rows);
 }
 
+/// `true` if `rest` starts with command word `word` NOT followed by another ASCII letter (so `\endx` is not mistaken for `\end`).
+fn command_at(rest: &str, word: &str) -> bool {
+    rest.starts_with(word)
+        && !rest
+            .get(word.len()..)
+            .and_then(|s| s.chars().next())
+            .is_some_and(|c| c.is_ascii_alphabetic())
+}
+
