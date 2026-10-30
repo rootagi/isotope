@@ -149,3 +149,9 @@ impl MathBox {
     }
 }
 
+impl std::fmt::Write for MathBox {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        self.push_str(s);
+        Ok(())
+    }
+}
