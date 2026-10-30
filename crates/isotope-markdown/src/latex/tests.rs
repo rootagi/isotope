@@ -48,3 +48,23 @@ fn wordlike_scripts_fall_back_to_parens() {
     assert_eq!(inline("z_{torso}"), "z_(torso)");
 }
 
+#[test]
+fn indexlike_scripts_keep_unicode_forms() {
+    // Runs of one or two letters are index juxtapositions, not words
+    assert_eq!(inline("x_{ij}"), "xᵢⱼ");
+    assert_eq!(inline("T_{i+1}"), "Tᵢ₊₁");
+    assert_eq!(inline("n^{th}"), "nᵗʰ");
+    assert_eq!(inline("\\sum_{i=0}^{2} \\gamma^{i}"), "∑ᵢ₌₀² γⁱ");
+}
+
+#[test]
+fn boxed_renders_content_without_frame() {
+    assert_eq!(inline("\\boxed{x = 1}"), "x = 1");
+    assert_eq!(inline("\\boxed{\\mathcal{L}}"), "ℒ");
+    assert_eq!(inline("\\fbox{done}"), "done");
+    // Math typography applies inside \boxed (math mode)
+    assert_eq!(inline("\\boxed{a - b}"), "a − b");
+    // \fbox is text mode, so `-` stays a hyphen
+    assert_eq!(inline("\\fbox{a-b}"), "a-b");
+}
+
