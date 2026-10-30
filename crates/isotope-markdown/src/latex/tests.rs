@@ -158,3 +158,15 @@ fn named_function_operators() {
     assert_eq!(inline("\\log n"), "log n");
 }
 
+#[test]
+fn integrals_and_sums_with_bounds() {
+    assert_eq!(inline("\\int_0^\\infty e^{-x} dx"), "∫₀^∞ e⁻ˣ dx");
+    assert_eq!(inline("\\sum_{i=1}^{n} a_i"), "∑ᵢ₌₁ⁿ aᵢ");
+}
+
+#[test]
+fn minus_and_prime_typography() {
+    assert_eq!(inline("a - b"), "a − b");
+    assert_eq!(inline("f'(x)"), "f′(x)");
+}
+
