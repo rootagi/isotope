@@ -142,3 +142,19 @@ fn accents_use_combining_marks() {
     assert_eq!(inline("\\tilde\\theta"), "θ\u{0303}");
 }
 
+#[test]
+fn left_right_and_spacing() {
+    assert_eq!(inline("\\left( \\frac{1}{2} \\right)"), "( ½ )".to_string());
+    assert_eq!(inline("\\left. x \\right|_0^1"), "x |₀¹");
+    assert_eq!(inline("\\int f(x)\\,dx"), "∫ f(x) dx");
+    assert_eq!(inline("a\\!b"), "ab");
+    assert_eq!(inline("a \\quad b"), "a   b");
+}
+
+#[test]
+fn named_function_operators() {
+    assert_eq!(inline("\\sin(x) + \\cos(y)"), "sin(x) + cos(y)");
+    assert_eq!(inline("\\lim_{x \\to 0} f(x)"), "lim_(x → 0) f(x)");
+    assert_eq!(inline("\\log n"), "log n");
+}
+
