@@ -280,3 +280,47 @@ fn env_rows_to_strings(
     }
 }
 
+/// Per-row delimiters for matrix-family environments.
+fn matrix_delims(env: &str, row: usize, n_rows: usize) -> (char, char) {
+    let single = n_rows == 1;
+    let first = row == 0;
+    let last = row + 1 == n_rows;
+    match env {
+        "pmatrix" => {
+            if single {
+                ('(', ')')
+            } else if first {
+                ('⎛', '⎞')
+            } else if last {
+                ('⎝', '⎠')
+            } else {
+                ('⎜', '⎟')
+            }
+        }
+        "bmatrix" | "array" => {
+            if single {
+                ('[', ']')
+            } else if first {
+                ('⎡', '⎤')
+            } else if last {
+                ('⎣', '⎦')
+            } else {
+                ('⎢', '⎥')
+            }
+        }
+        "Bmatrix" => {
+            if single {
+                ('{', '}')
+            } else if first {
+                ('⎧', '⎫')
+            } else if last {
+                ('⎩', '⎭')
+            } else {
+                ('⎨', '⎬')
+            }
+        }
+        "vmatrix" | "Vmatrix" => ('│', '│'),
+        _ => (' ', ' '),
+    }
+}
+
