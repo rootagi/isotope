@@ -27,3 +27,24 @@ fn subscripts_map_to_unicode() {
     assert_eq!(inline("x_{ij}"), "xᵢⱼ");
 }
 
+#[test]
+fn script_fallback_uses_parens() {
+    // α has no superscript form, so the script falls back to ^(...)
+    assert_eq!(inline("x^{\\alpha\\beta}"), "x^(αβ)");
+    assert_eq!(inline("x^\\alpha"), "x^α");
+    // q has no subscript form, so a single char stays ASCII with no parens
+    assert_eq!(inline("a_q"), "a_q");
+}
+
+#[test]
+fn wordlike_scripts_fall_back_to_parens() {
+    // Text-family commands mark the atom as a word, so it is not rendered as a modifier-letter run
+    // `pₜₒᵣₛₒ` is unreadable and gappy in many terminal fonts
+    assert_eq!(inline("p_{\\text{torso}}"), "p_(torso)");
+    assert_eq!(inline("z_{\\mathrm{draft}}"), "z_(draft)");
+    assert_eq!(inline("x^{\\text{opt}}"), "x^(opt)");
+    // 3+ letter runs read as words even without \text.
+    assert_eq!(inline("x_{max}"), "x_(max)");
+    assert_eq!(inline("z_{torso}"), "z_(torso)");
+}
+
