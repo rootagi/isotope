@@ -105,3 +105,21 @@ fn vulgar_and_general_fractions() {
     assert_eq!(inline("\\frac{x}{y - z}"), "x/(y − z)");
 }
 
+#[test]
+fn roots() {
+    assert_eq!(inline("\\sqrt{x}"), "√x");
+    assert_eq!(inline("\\sqrt{a + b}"), "√(a + b)");
+    assert_eq!(inline("\\sqrt[3]{x}"), "∛x");
+    assert_eq!(inline("\\sqrt[4]{x}"), "∜x");
+    assert_eq!(inline("\\sqrt[n]{x}"), "ⁿ√x");
+}
+
+#[test]
+fn text_commands_pass_content_through() {
+    assert_eq!(inline("\\text{if } x > 0"), "if x > 0");
+    assert_eq!(inline("\\mathrm{d}x"), "dx");
+    assert_eq!(inline("\\operatorname{softmax}(z)"), "softmax(z)");
+    // Text mode must not map `-` to minus.
+    assert_eq!(inline("\\text{x-ray}"), "x-ray");
+}
+
