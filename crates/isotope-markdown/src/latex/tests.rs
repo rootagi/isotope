@@ -88,3 +88,20 @@ fn greek_letters() {
     assert_eq!(inline("\\varepsilon \\varphi"), "ε φ");
 }
 
+#[test]
+fn relations_and_operators() {
+    assert_eq!(inline("a \\le b \\ne c \\times d"), "a ≤ b ≠ c × d");
+    assert_eq!(inline("x \\in A \\cup B"), "x ∈ A ∪ B");
+    assert_eq!(inline("p \\implies q"), "p ⟹ q");
+    assert_eq!(inline("f: A \\to B"), "f: A → B");
+}
+
+#[test]
+fn vulgar_and_general_fractions() {
+    assert_eq!(inline("\\frac{1}{2}"), "½");
+    assert_eq!(inline("\\frac{3}{4}"), "¾");
+    assert_eq!(inline("\\frac{dy}{dx}"), "dy/dx");
+    assert_eq!(inline("\\frac{a+b}{c}"), "(a+b)/c");
+    assert_eq!(inline("\\frac{x}{y - z}"), "x/(y − z)");
+}
+
