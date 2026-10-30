@@ -324,3 +324,17 @@ fn matrix_delims(env: &str, row: usize, n_rows: usize) -> (char, char) {
     }
 }
 
+/// Left-brace column char for `cases` rows.
+fn cases_brace(row: usize, n_rows: usize) -> char {
+    if n_rows == 1 {
+        '{'
+    } else if row == 0 {
+        '⎧'
+    } else if row + 1 == n_rows {
+        '⎩'
+    } else if row == n_rows / 2 {
+        '⎨'
+    } else {
+        '⎪'
+    }
+}
