@@ -105,3 +105,22 @@ pub(super) fn map_mathbb(c: char) -> Option<char> {
     })
 }
 
+pub(super) fn map_mathcal(c: char) -> Option<char> {
+    Some(match c {
+        'B' => 'ℬ',
+        'E' => 'ℰ',
+        'F' => 'ℱ',
+        'H' => 'ℋ',
+        'I' => 'ℐ',
+        'L' => 'ℒ',
+        'M' => 'ℳ',
+        'R' => 'ℛ',
+        'e' => 'ℯ',
+        'g' => 'ℊ',
+        'o' => 'ℴ',
+        'A'..='Z' => char::from_u32(0x1D49C + (c as u32 - 'A' as u32))?,
+        'a'..='z' => char::from_u32(0x1D4B6 + (c as u32 - 'a' as u32))?,
+        _ => return None,
+    })
+}
+
