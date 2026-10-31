@@ -83,3 +83,15 @@ enum State {
     },
 }
 
+/// Streaming, code-aware, escape-aware LaTeX delimiter normalizer.
+/// Feed chunks via [`push`](Self::push) and call [`finish`](Self::finish) at end of stream.
+/// For a complete string in hand, use [`normalize_latex_delimiters`].
+#[derive(Debug, Clone)]
+pub struct LatexDelimiterNormalizer {
+    state: State,
+    /// True when the next byte begins a new line (start of input counts).
+    at_line_start: bool,
+    /// Raw bytes held back from a previous `push` because they may be the prefix of a construct that needs more input to classify.
+    pending: String,
+}
+
