@@ -284,3 +284,17 @@ fn row_break_then_matrix_does_not_disturb_previous_line() {
     assert_eq!(lines, vec!["a", "B = ⎛1⎞", "    ⎝2⎠"]);
 }
 
+#[test]
+fn unknown_environment_renders_rows() {
+    let lines = display("\\begin{foo} a \\\\ b \\end{foo}");
+    assert_eq!(lines, vec!["a", "b"]);
+}
+
+#[test]
+fn nested_environment_resolves_matching_end() {
+    let lines = display(
+        "\\begin{aligned} A &= \\begin{pmatrix} 1 \\end{pmatrix} \\\\ B &= 2 \\end{aligned}",
+    );
+    assert_eq!(lines, vec!["A = (1)", "B = 2"]);
+}
+
