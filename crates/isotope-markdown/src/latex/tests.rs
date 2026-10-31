@@ -298,3 +298,14 @@ fn nested_environment_resolves_matching_end() {
     assert_eq!(lines, vec!["A = (1)", "B = 2"]);
 }
 
+#[test]
+fn unknown_commands_keep_their_name() {
+    assert_eq!(inline("\\foobar x"), "foobar x");
+}
+
+#[test]
+fn overset_and_stackrel() {
+    assert_eq!(inline("a \\overset{!}{=} b"), "a = b");
+    assert_eq!(inline("a \\overset{n}{=} b"), "a =ⁿ b");
+}
+
