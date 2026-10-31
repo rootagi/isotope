@@ -270,3 +270,17 @@ fn inline_cases_renders_flat() {
     );
 }
 
+#[test]
+fn two_matrices_on_one_line_share_rows() {
+    let lines = display(
+        "\\begin{pmatrix} 1 \\\\ 2 \\end{pmatrix} + \\begin{pmatrix} 3 \\\\ 4 \\end{pmatrix}",
+    );
+    assert_eq!(lines, vec!["⎛1⎞ + ⎛3⎞", "⎝2⎠   ⎝4⎠"]);
+}
+
+#[test]
+fn row_break_then_matrix_does_not_disturb_previous_line() {
+    let lines = display("a \\\\ B = \\begin{pmatrix} 1 \\\\ 2 \\end{pmatrix}");
+    assert_eq!(lines, vec!["a", "B = ⎛1⎞", "    ⎝2⎠"]);
+}
+
