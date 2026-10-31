@@ -227,3 +227,17 @@ fn vmatrix_uses_bars() {
     assert_eq!(lines, vec!["│a  b│", "│c  d│"]);
 }
 
+#[test]
+fn matrix_with_prefix_aligns_as_box() {
+    // The prefix must stay on the anchor row with the matrix body aligned beneath, not glued to the first row only
+    let lines = display("A = \\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}");
+    assert_eq!(lines, vec!["A = ⎛1  2⎞", "    ⎝3  4⎠"]);
+}
+
+#[test]
+fn matrix_with_prefix_and_suffix_flows_on_anchor_row() {
+    let lines =
+        display("A = \\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}, \\quad \\det(A) = -2");
+    assert_eq!(lines, vec!["A = ⎛1  2⎞,   det(A) = −2", "    ⎝3  4⎠"]);
+}
+
