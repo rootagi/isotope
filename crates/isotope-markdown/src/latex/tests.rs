@@ -351,3 +351,15 @@ fn deeply_nested_input_is_bounded() {
     let _ = latex_to_unicode_inline(&src);
 }
 
+#[test]
+fn oversized_input_is_rejected() {
+    let big = "x".repeat(MAX_MATH_SOURCE_LEN + 1);
+    assert!(latex_to_unicode_inline(&big).is_none());
+    assert!(latex_to_unicode_display(&big).is_none());
+}
+
+#[test]
+fn whitespace_only_display_is_empty() {
+    assert!(display("  \n  ").is_empty());
+}
+
