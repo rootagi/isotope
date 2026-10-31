@@ -60,3 +60,4 @@
 
 use crate::latex::MAX_MATH_SOURCE_LEN;
 
+const ENV_BEGIN: &str = "\\begin{equation}";
