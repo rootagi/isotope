@@ -95,3 +95,9 @@ pub struct LatexDelimiterNormalizer {
     pending: String,
 }
 
+impl Default for LatexDelimiterNormalizer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
