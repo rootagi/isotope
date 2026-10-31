@@ -241,3 +241,15 @@ fn matrix_with_prefix_and_suffix_flows_on_anchor_row() {
     assert_eq!(lines, vec!["A = ⎛1  2⎞,   det(A) = −2", "    ⎝3  4⎠"]);
 }
 
+#[test]
+fn three_row_matrix_anchors_on_middle_row() {
+    let lines = display("v = \\begin{pmatrix} 1 \\\\ 2 \\\\ 3 \\end{pmatrix} x");
+    assert_eq!(lines, vec!["    ⎛1⎞", "v = ⎜2⎟ x", "    ⎝3⎠"]);
+}
+
+#[test]
+fn cases_with_prefix_aligns_as_box() {
+    let lines = display("f(x) = \\begin{cases} x & x > 0 \\\\ 0 & e \\end{cases}");
+    assert_eq!(lines, vec!["f(x) = ⎧ x  x > 0", "       ⎩ 0  e"]);
+}
+
