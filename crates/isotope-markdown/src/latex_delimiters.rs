@@ -101,3 +101,303 @@ impl Default for LatexDelimiterNormalizer {
     }
 }
 
+impl LatexDelimiterNormalizer {
+    pub fn new() -> Self {
+        Self {
+            state: State::Normal,
+            at_line_start: true,
+            pending: String::new(),
+        }
+    }
+
+    /// Reset to the initial state, dropping any held-back bytes.
+    pub fn reset(&mut self) {
+        self.state = State::Normal;
+        self.at_line_start = true;
+        self.pending.clear();
+    }
+
+    /// Push a raw chunk; returns the finalized normalized prefix.
+    ///
+    /// A bounded ambiguous suffix may be held back and emitted by a later `push` or by [`finish`](Self::finish).
+    pub fn push(&mut self, chunk: &str) -> String {
+        if chunk.is_empty() {
+            return String::new();
+        }
+        let mut buf = std::mem::take(&mut self.pending);
+        buf.push_str(chunk);
+        let (out, consumed) = self.process(&buf, false);
+        self.pending = buf.get(consumed..).unwrap_or("").to_string();
+        out
+    }
+
+    /// Flush any held-back bytes as literal (end of stream).
+    pub fn finish(&mut self) -> String {
+        let buf = std::mem::take(&mut self.pending);
+        if buf.is_empty() {
+            return String::new();
+        }
+        let (out, consumed) = self.process(&buf, true);
+        debug_assert_eq!(consumed, buf.len(), "final flush must consume all input");
+        out
+    }
+
+    /// Process `buf` from the start, advancing internal state.
+    /// Returns the emitted text and the number of bytes consumed.
+    /// Bytes `[consumed..]` are the held-back ambiguous suffix (always empty when `final_flush`).
+    fn process(&mut self, buf: &str, final_flush: bool) -> (String, usize) {
+        let bytes = buf.as_bytes();
+        let n = bytes.len();
+        let mut out = String::with_capacity(n + 8);
+        let mut i = 0;
+        while i < n {
+            match self.state {
+                State::Normal => {
+                    if self.at_line_start {
+                        match scan_fence_open(bytes, i, final_flush) {
+                            FenceScan::NeedMore => break,
+                            FenceScan::Match { ch, len, end } => {
+                                let Some(s) = buf.get(i..end) else {
+                                    break;
+                                };
+                                out.push_str(s);
+                                i = end;
+                                self.state = State::Fenced { ch, len };
+                                self.at_line_start = false;
+                                continue;
+                            }
+                            FenceScan::No => {}
+                        }
+                    }
+                    let Some(&bi) = bytes.get(i) else {
+                        break;
+                    };
+                    match bi {
+                        b'\n' => {
+                            out.push('\n');
+                            i += 1;
+                            self.at_line_start = true;
+                        }
+                        b'`' => {
+                            let run = count_run(bytes, i, b'`');
+                            if i + run == n && !final_flush {
+                                break; // run may extend; hold it back
+                            }
+                            let Some(s) = buf.get(i..i + run) else {
+                                break;
+                            };
+                            out.push_str(s);
+                            i += run;
+                            self.state = State::InlineCode { run };
+                            self.at_line_start = false;
+                        }
+                        b'\\' => {
+                            // Every non-`break` arm below advances past a delimiter mid-line, so `at_line_start` is cleared once here
+                            // The `break`s (hold-backs) skip the clear and keep `at_line_start` for the retry
+                            match classify_backslash(buf, i, final_flush) {
+                                Bs::NeedMore => break,
+                                Bs::InlineOpen => match find_inline_close(bytes, i, final_flush) {
+                                    InlineClose::Found { close } => {
+                                        // Trim pulldown's flanking whitespace so `$…$` is accepted
+                                        // The custom set (vs `char::is_ascii_whitespace`) exists only to add vertical tab (0x0B)
+                                        let Some(raw) = buf.get(i + 2..close) else {
+                                            out.push('$');
+                                            i += 2;
+                                            self.at_line_start = false;
+                                            continue;
+                                        };
+                                        let inner = raw
+                                            .trim_matches(|c: char| matches!(c, ' ' | '\t'..='\r'));
+                                        if inner.is_empty() {
+                                            // Empty after trim: a lone `$` keeps the old position-for-position output
+                                            // That output is `$<ws>$`, or `$$` when the interior is truly empty
+                                            out.push('$');
+                                            i += 2;
+                                        } else {
+                                            // Join interior newlines
+                                            // A `$…$` wrapped across source lines could be re-parsed as blocks (setext underlines, list markers)
+                                            out.push('$');
+                                            push_joined_lines(&mut out, inner);
+                                            out.push('$');
+                                            i = close + 2;
+                                        }
+                                    }
+                                    // Too far, or unclosed at EOF: lone `$`, no trim.
+                                    InlineClose::Unmatched => {
+                                        out.push('$');
+                                        i += 2;
+                                    }
+                                    // Hold back from `\(` until the `\)` arrives.
+                                    InlineClose::NeedMore => break,
+                                },
+                                Bs::DisplayOpen { len } => {
+                                    match find_display_close(buf, i + len, final_flush) {
+                                        DisplayClose::Found { close, close_len } => {
+                                            let Some(interior) = buf.get(i + len..close) else {
+                                                out.push_str("$$");
+                                                i += len;
+                                                self.at_line_start = false;
+                                                continue;
+                                            };
+                                            emit_display_span(&mut out, interior);
+                                            i = close + close_len;
+                                        }
+                                        // No close in reach: emit the canonical opener alone (the old position-for-position behavior)
+                                        // The interior is processed normally
+                                        DisplayClose::Unmatched => {
+                                            out.push_str("$$");
+                                            i += len;
+                                        }
+                                        // Hold back from the opener until the close (or an abort condition) arrives
+                                        DisplayClose::NeedMore => break,
+                                    }
+                                }
+                                Bs::Convert { to, len } => {
+                                    out.push_str(to);
+                                    i += len;
+                                }
+                                Bs::Literal { len } => {
+                                    if let Some(s) = buf.get(i..i + len) {
+                                        out.push_str(s);
+                                    }
+                                    i += len;
+                                }
+                            }
+                            self.at_line_start = false;
+                        }
+                        b'$' => {
+                            let run = count_run(bytes, i, b'$');
+                            if run == 1 && i + 1 == n && !final_flush {
+                                break; // may become `$$`; hold it back
+                            }
+                            if run >= 2 {
+                                // A display opener is exactly two `$`; any further `$`s are span content for the close-scan
+                                // Consuming two (not the whole run) keeps emitted spans fixed points
+                                // Output like `$` + `$$…$$` re-tokenizes to the same bytes on a second pass (idempotency)
+                                match find_display_close(buf, i + 2, final_flush) {
+                                    DisplayClose::Found { close, close_len } => {
+                                        let Some(interior) = buf.get(i + 2..close) else {
+                                            out.push_str("$$");
+                                            i += 2;
+                                            self.at_line_start = false;
+                                            continue;
+                                        };
+                                        emit_display_span(&mut out, interior);
+                                        i = close + close_len;
+                                    }
+                                    // No close in reach: `$$` stays literal (pulldown decides), the interior is processed normally
+                                    DisplayClose::Unmatched => {
+                                        out.push_str("$$");
+                                        i += 2;
+                                    }
+                                    DisplayClose::NeedMore => break,
+                                }
+                            } else {
+                                // Single `$` (inline math / currency) passes through verbatim; pulldown handles it
+                                out.push('$');
+                                i += 1;
+                            }
+                            self.at_line_start = false;
+                        }
+                        _ => {
+                            // Copy a run of ordinary bytes up to the next interesting ASCII byte
+                            // Multibyte UTF-8 bytes (0x80 and up) never equal the ASCII delimiters, so they are copied whole and slices stay valid
+                            let start = i;
+                            while i < n
+                                && !matches!(
+                                    bytes.get(i).copied(),
+                                    Some(b'\n' | b'`' | b'\\' | b'$')
+                                )
+                            {
+                                i += 1;
+                            }
+                            if let Some(s) = buf.get(start..i) {
+                                out.push_str(s);
+                            }
+                            self.at_line_start = false;
+                        }
+                    }
+                }
+                State::InlineCode { run } => {
+                    // Single-line span: copy verbatim until a matching-length backtick run closes it, the line ends, or EOF
+                    // An unterminated span reverts to Normal at the newline so later math still converts
+                    let start = i;
+                    let mut handled = false;
+                    while i < n {
+                        match bytes.get(i).copied() {
+                            Some(b'\n') => {
+                                i += 1;
+                                if let Some(s) = buf.get(start..i) {
+                                    out.push_str(s);
+                                }
+                                self.state = State::Normal;
+                                self.at_line_start = true;
+                                handled = true;
+                                break;
+                            }
+                            Some(b'`') => {
+                                let r = count_run(bytes, i, b'`');
+                                if i + r == n && !final_flush {
+                                    if let Some(s) = buf.get(start..i) {
+                                        out.push_str(s);
+                                    }
+                                    return (out, i); // hold back the trailing run
+                                }
+                                if r == run {
+                                    i += r;
+                                    if let Some(s) = buf.get(start..i) {
+                                        out.push_str(s);
+                                    }
+                                    self.state = State::Normal;
+                                    self.at_line_start = false;
+                                    handled = true;
+                                    break;
+                                }
+                                i += r; // non-matching run is literal content
+                            }
+                            Some(_) => i += 1,
+                            None => break,
+                        }
+                    }
+                    if !handled && let Some(s) = buf.get(start..i) {
+                        out.push_str(s); // EOF inside code
+                    }
+                }
+                State::Fenced { ch, len } => {
+                    if self.at_line_start {
+                        match scan_fence_close(bytes, i, ch, len, final_flush) {
+                            FenceScan::NeedMore => break,
+                            FenceScan::Match { end, .. } => {
+                                let Some(s) = buf.get(i..end) else {
+                                    break;
+                                };
+                                out.push_str(s);
+                                i = end;
+                                self.state = State::Normal;
+                                self.at_line_start = false;
+                                continue;
+                            }
+                            FenceScan::No => {}
+                        }
+                    }
+                    // Copy the rest of this line verbatim (fenced content).
+                    let start = i;
+                    while i < n && bytes.get(i) != Some(&b'\n') {
+                        i += 1;
+                    }
+                    if i < n {
+                        i += 1; // include the newline
+                        self.at_line_start = true;
+                    } else {
+                        self.at_line_start = false;
+                    }
+                    if let Some(s) = buf.get(start..i) {
+                        out.push_str(s);
+                    }
+                }
+            }
+        }
+        (out, i)
+    }
+}
+
