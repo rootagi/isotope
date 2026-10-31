@@ -170,3 +170,17 @@ fn minus_and_prime_typography() {
     assert_eq!(inline("f'(x)"), "f′(x)");
 }
 
+#[test]
+fn not_negates_known_relations() {
+    assert_eq!(inline("a \\not= b"), "a ≠ b");
+    assert_eq!(inline("x \\not\\in S"), "x ∉ S");
+    assert_eq!(inline("a \\not\\sim b"), "a ∼\u{0338} b");
+}
+
+#[test]
+fn binomials_and_mod() {
+    assert_eq!(inline("\\binom{n}{k}"), "C(n, k)");
+    assert_eq!(inline("a \\equiv b \\pmod{m}"), "a ≡ b (mod m)");
+    assert_eq!(inline("a \\bmod b"), "a mod b");
+}
+
