@@ -213,3 +213,17 @@ fn pmatrix_pads_columns() {
     assert_eq!(lines, vec!["⎛1    22⎞", "⎝333  4⎠"]);
 }
 
+#[test]
+fn bmatrix_single_row_uses_flat_brackets() {
+    assert_eq!(
+        display("\\begin{bmatrix} a & b \\end{bmatrix}"),
+        vec!["[a  b]"]
+    );
+}
+
+#[test]
+fn vmatrix_uses_bars() {
+    let lines = display("\\begin{vmatrix} a & b \\\\ c & d \\end{vmatrix}");
+    assert_eq!(lines, vec!["│a  b│", "│c  d│"]);
+}
+
