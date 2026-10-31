@@ -69,3 +69,17 @@ const ENV_END_STARRED: &str = "\\end{equation*}";
 /// Bounds how many trailing bytes a `push` may hold back for a `\begin`/`\end`.
 const ENV_TOKENS: [&str; 4] = [ENV_BEGIN, ENV_BEGIN_STARRED, ENV_END, ENV_END_STARRED];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    Normal,
+    /// Inside an inline code span opened by a run of `run` backticks.
+    InlineCode {
+        run: usize,
+    },
+    /// Inside a fenced code block opened by `len` copies of `ch` (`` ` `` or `~`).
+    Fenced {
+        ch: u8,
+        len: usize,
+    },
+}
+
