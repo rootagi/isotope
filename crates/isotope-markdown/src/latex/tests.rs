@@ -309,3 +309,45 @@ fn overset_and_stackrel() {
     assert_eq!(inline("a \\overset{n}{=} b"), "a =ⁿ b");
 }
 
+#[test]
+fn malformed_input_does_not_panic() {
+    for src in [
+        "",
+        "{",
+        "}",
+        "\\",
+        "\\frac{a}",
+        "\\frac",
+        "\\sqrt[",
+        "\\begin{aligned} x",
+        "\\begin",
+        "\\end{x}",
+        "^",
+        "_",
+        "^{",
+        "a^",
+        "{{{{{{",
+        "\\left",
+        "\\not",
+        "$$$",
+        "\\\\\\",
+        "&&&&",
+    ] {
+        let _ = latex_to_unicode_inline(src);
+        let _ = latex_to_unicode_display(src);
+    }
+}
+
+#[test]
+fn deeply_nested_input_is_bounded() {
+    let mut src = String::new();
+    for _ in 0..200 {
+        src.push('{');
+    }
+    src.push('x');
+    for _ in 0..200 {
+        src.push('}');
+    }
+    let _ = latex_to_unicode_inline(&src);
+}
+
