@@ -363,3 +363,9 @@ fn whitespace_only_display_is_empty() {
     assert!(display("  \n  ").is_empty());
 }
 
+#[test]
+fn escaped_literals() {
+    assert_eq!(inline("100\\%"), "100%");
+    assert_eq!(inline("\\{a, b\\}"), "{a, b}");
+    assert_eq!(inline("\\$5"), "$5");
+}
