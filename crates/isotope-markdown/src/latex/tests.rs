@@ -184,3 +184,15 @@ fn binomials_and_mod() {
     assert_eq!(inline("a \\bmod b"), "a mod b");
 }
 
+#[test]
+fn row_breaks_join_inline_and_split_display() {
+    assert_eq!(inline("a \\\\ b"), "a; b");
+    assert_eq!(display("a \\\\ b"), vec!["a", "b"]);
+}
+
+#[test]
+fn aligned_environment_strips_markers() {
+    let lines = display("\\begin{aligned} x &= y + 1 \\\\ y &= 2 \\end{aligned}");
+    assert_eq!(lines, vec!["x = y + 1", "y = 2"]);
+}
+
