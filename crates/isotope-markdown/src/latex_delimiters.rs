@@ -401,3 +401,11 @@ impl LatexDelimiterNormalizer {
     }
 }
 
+/// One-shot normalization, the same as `push(s)` + `finish()`. Used by batch render entries and tests.
+pub fn normalize_latex_delimiters(s: &str) -> String {
+    let mut nz = LatexDelimiterNormalizer::new();
+    let mut out = nz.push(s);
+    out.push_str(&nz.finish());
+    out
+}
+
