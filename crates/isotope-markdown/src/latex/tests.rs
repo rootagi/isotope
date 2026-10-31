@@ -196,3 +196,20 @@ fn aligned_environment_strips_markers() {
     assert_eq!(lines, vec!["x = y + 1", "y = 2"]);
 }
 
+#[test]
+fn cases_environment_renders_brace_column() {
+    let lines = display("f(x) = \\begin{cases} x & x > 0 \\\\ 0 & \\text{otherwise} \\end{cases}");
+    assert_eq!(lines.len(), 2);
+    let [first, second] = lines.as_slice() else {
+        panic!("expected two items: {lines:?}");
+    };
+    assert!(first.starts_with("f(x) = ⎧ x"), "got {lines:?}");
+    assert!(second.trim_start().starts_with("⎩ 0"), "got {lines:?}");
+}
+
+#[test]
+fn pmatrix_pads_columns() {
+    let lines = display("\\begin{pmatrix} 1 & 22 \\\\ 333 & 4 \\end{pmatrix}");
+    assert_eq!(lines, vec!["⎛1    22⎞", "⎝333  4⎠"]);
+}
+
