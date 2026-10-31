@@ -253,3 +253,20 @@ fn cases_with_prefix_aligns_as_box() {
     assert_eq!(lines, vec!["f(x) = ⎧ x  x > 0", "       ⎩ 0  e"]);
 }
 
+#[test]
+fn inline_matrix_renders_flat() {
+    assert_eq!(
+        inline("\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}"),
+        "(1  2; 3  4)"
+    );
+    assert_eq!(inline("\\begin{bmatrix} a \\\\ b \\end{bmatrix}"), "[a; b]");
+}
+
+#[test]
+fn inline_cases_renders_flat() {
+    assert_eq!(
+        inline("\\begin{cases} x & x > 0 \\\\ 0 & e \\end{cases}"),
+        "{x  x > 0; 0  e}"
+    );
+}
+
