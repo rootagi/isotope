@@ -65,3 +65,7 @@ const ENV_BEGIN_STARRED: &str = "\\begin{equation*}";
 const ENV_END: &str = "\\end{equation}";
 const ENV_END_STARRED: &str = "\\end{equation*}";
 
+/// Longest environment token we special-case (`\begin{equation*}`, 17 bytes).
+/// Bounds how many trailing bytes a `push` may hold back for a `\begin`/`\end`.
+const ENV_TOKENS: [&str; 4] = [ENV_BEGIN, ENV_BEGIN_STARRED, ENV_END, ENV_END_STARRED];
+
