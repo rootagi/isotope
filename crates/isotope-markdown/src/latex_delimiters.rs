@@ -718,3 +718,12 @@ fn find_display_close(buf: &str, content_start: usize, final_flush: bool) -> Dis
     }
 }
 
+/// Emit `interior` as a canonical `$$…$$` span.
+/// Single-line interiors pass through byte-for-byte, keeping the pass idempotent.
+/// Multi-line interiors are trimmed and joined with spaces so CommonMark blocks cannot split the span; TeX treats the newlines as spaces.
+fn emit_display_span(out: &mut String, interior: &str) {
+    out.push_str("$$");
+    push_joined_lines(out, interior);
+    out.push_str("$$");
+}
+
