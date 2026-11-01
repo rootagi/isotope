@@ -427,3 +427,40 @@ enum FenceScan {
     NeedMore,
 }
 
+/// Scan for an opening fence (`` ``` `` / `~~~`, at least 3 chars) at line start, allowing up to 3 leading spaces.
+/// An info string may follow the run.
+fn scan_fence_open(bytes: &[u8], i: usize, final_flush: bool) -> FenceScan {
+    let n = bytes.len();
+    let mut j = i;
+    let mut spaces = 0;
+    while bytes.get(j) == Some(&b' ') && spaces < 4 {
+        spaces += 1;
+        j += 1;
+    }
+    if spaces >= 4 {
+        return FenceScan::No; // indented; not treated as a fence opener
+    }
+    let Some(&ch) = bytes.get(j) else {
+        return if final_flush {
+            FenceScan::No
+        } else {
+            FenceScan::NeedMore // 3 or fewer spaces then EOF: a fence may still start
+        };
+    };
+    if ch != b'`' && ch != b'~' {
+        return FenceScan::No;
+    }
+    let run = count_run(bytes, j, ch);
+    if j + run == n && !final_flush {
+        return FenceScan::NeedMore; // run may extend
+    }
+    if run < 3 {
+        return FenceScan::No; // inline code / stray tildes, not a fence
+    }
+    FenceScan::Match {
+        ch,
+        len: run,
+        end: j + run,
+    }
+}
+
