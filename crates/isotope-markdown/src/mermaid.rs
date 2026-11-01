@@ -186,3 +186,133 @@ impl Graph {
     }
 }
 
+fn parse_graph(src: &str) -> Option<Graph> {
+    let mut statements: Vec<String> = Vec::new();
+    for raw_line in src.lines() {
+        split_statements(raw_line, &mut statements);
+    }
+
+    let header = statements.first()?;
+    let mut header_tokens = header.split_whitespace();
+    let kind = header_tokens.next()?.to_ascii_lowercase();
+    if kind != "graph" && kind != "flowchart" {
+        return None;
+    }
+    let dir = match header_tokens
+        .next()
+        .unwrap_or("TB")
+        .to_ascii_uppercase()
+        .as_str()
+    {
+        "LR" => Dir::Right,
+        "RL" => Dir::Left,
+        "BT" => Dir::Up,
+        _ => Dir::Down,
+    };
+
+    let mut graph = Graph {
+        nodes: Vec::new(),
+        edges: Vec::new(),
+        index: HashMap::new(),
+        groups: Vec::new(),
+        node_group: Vec::new(),
+        cur_group: None,
+        over_cap: false,
+        dir,
+    };
+
+    let mut stack: Vec<usize> = Vec::new();
+    for st in statements.iter().skip(1) {
+        let first_word = st.split_whitespace().next().unwrap_or("");
+        match first_word.to_ascii_lowercase().as_str() {
+            "subgraph" => {
+                if graph.groups.len() >= MAX_GROUPS || stack.len() >= MAX_GROUP_DEPTH {
+                    return None;
+                }
+                let Some(rest) = st.get("subgraph".len()..) else {
+                    continue;
+                };
+                let (id, label) = parse_subgraph_decl(rest.trim());
+                graph.groups.push(Group {
+                    id,
+                    label,
+                    parent: stack.last().copied(),
+                });
+                stack.push(graph.groups.len() - 1);
+                graph.cur_group = stack.last().copied();
+                continue;
+            }
+            "end" => {
+                stack.pop();
+                graph.cur_group = stack.last().copied();
+                continue;
+            }
+            "classdef" | "class" | "style" | "linkstyle" | "click" | "direction" => continue,
+            _ => {}
+        }
+        parse_statement(st, &mut graph);
+        if graph.over_cap {
+            return None;
+        }
+    }
+
+    if graph.nodes.is_empty() {
+        return None;
+    }
+    Some(graph)
+}
+
+fn parse_subgraph_decl(rest: &str) -> (String, String) {
+    if let Some(q) = rest.strip_prefix('"')
+        && let Some((label, _)) = q.split_once('"')
+    {
+        return (label.to_string(), decode_html_entities(label));
+    }
+    if let Some(open) = rest.find('[') {
+        let Some(id) = rest.get(..open).map(str::trim) else {
+            return (rest.to_string(), rest.to_string());
+        };
+        let Some(label) = rest.get(open + 1..).map(|s| s.trim_end_matches(']').trim()) else {
+            return (rest.to_string(), rest.to_string());
+        };
+        let label = clean_label(label);
+        if !id.is_empty() && !label.is_empty() {
+            return (id.to_string(), label);
+        }
+    }
+    (rest.to_string(), rest.to_string())
+}
+
+fn split_statements(line: &str, out: &mut Vec<String>) {
+    let mut cur = String::new();
+    let mut in_quotes = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if in_quotes {
+            if c == '"' {
+                in_quotes = false;
+            }
+            cur.push(c);
+        } else {
+            match c {
+                '"' => {
+                    in_quotes = true;
+                    cur.push(c);
+                }
+                '%' if chars.peek() == Some(&'%') => break,
+                ';' => flush_statement(&mut cur, out),
+                _ => cur.push(c),
+            }
+        }
+    }
+    flush_statement(&mut cur, out);
+}
+
+fn flush_statement(cur: &mut String, out: &mut Vec<String>) {
+    let trimmed = cur.trim();
+    if !trimmed.is_empty() {
+        out.push(trimmed.to_string());
+    }
+    cur.clear();
+}
+
