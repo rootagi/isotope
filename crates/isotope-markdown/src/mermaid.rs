@@ -31,3 +31,11 @@ const GAP_X: usize = 3;
 const GAP_Y: usize = 2;
 /// Node labels wrap to at most this many display columns per line, and at most this many lines (overflow is truncated with an ellipsis).
 const WRAP_WIDTH: usize = 24;
+const MAX_LINES: usize = 4;
+/// Identifier-boundary characters preferred as break points when a single word is too wide to fit, so it is not sliced mid-segment.
+/// Mirrors `TOKEN_BREAK_CHARS` in `third_party/mermaid-to-svg/src/text_wrap.rs`.
+/// The two renderers are deliberately independent, so keep these two in sync.
+const LABEL_BREAK_CHARS: [char; 4] = ['_', '-', '.', '/'];
+/// Sentinel marking the trailing column of a wide glyph (never emitted).
+const CONT: char = '\u{0}';
+const MAX_NODES: usize = 128;
