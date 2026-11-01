@@ -417,3 +417,13 @@ fn count_run(bytes: &[u8], start: usize, ch: u8) -> usize {
     j - start
 }
 
+/// Result of scanning for a fence open/close marker at a line start.
+enum FenceScan {
+    /// Marker found; `end` is the index just past the run of fence chars.
+    Match { ch: u8, len: usize, end: usize },
+    /// Definitely not a fence marker here.
+    No,
+    /// Not enough input to decide; caller should hold back from the line start.
+    NeedMore,
+}
+
