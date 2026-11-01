@@ -630,3 +630,91 @@ enum DisplayClose {
     NeedMore,
 }
 
+/// Scan for the token closing a display span whose content starts at `content_start`.
+/// The scan is bounded by [`MAX_MATH_SOURCE_LEN`] relative to `content_start` (so the Found/Unmatched decision is split-invariant).
+/// a blank line: a paragraph break means the opener was almost certainly not math. Two stray `$$` must not fuse across paragraphs; a line starting with `>`: blockquoted display math carries `>` markers that would otherwise be joined into the span as literal content. Pulldown handles the quoted multi-line span itself after stripping the markers.
+fn find_display_close(buf: &str, content_start: usize, final_flush: bool) -> DisplayClose {
+    let bytes = buf.as_bytes();
+    let n = bytes.len();
+    let mut k = content_start;
+    while k < n {
+        if k - content_start > MAX_MATH_SOURCE_LEN {
+            return DisplayClose::Unmatched;
+        }
+        match bytes.get(k).copied() {
+            Some(b'\\') => match bytes.get(k + 1) {
+                None => break, // trailing `\`: need the next byte to classify
+                Some(&b']') => {
+                    return DisplayClose::Found {
+                        close: k,
+                        close_len: 2,
+                    };
+                }
+                Some(&b'e') => {
+                    // `\end{equation}` / `\end{equation*}` closes the span.
+                    let Some(rest) = buf.get(k..) else {
+                        break;
+                    };
+                    let mut matched = None;
+                    let mut could_extend = false;
+                    for tok in [ENV_END, ENV_END_STARRED] {
+                        if rest.len() >= tok.len() {
+                            if rest.starts_with(tok) {
+                                matched =
+                                    Some(matched.map_or(tok.len(), |m: usize| m.max(tok.len())));
+                            }
+                        } else if tok.starts_with(rest) {
+                            could_extend = true;
+                        }
+                    }
+                    if let Some(close_len) = matched {
+                        return DisplayClose::Found {
+                            close: k,
+                            close_len,
+                        };
+                    }
+                    if could_extend && !final_flush {
+                        return DisplayClose::NeedMore;
+                    }
+                    k += 2; // `\e…` of something else: span content
+                }
+                Some(_) => k += 2, // `\\` pair or `\x` escape: span content
+            },
+            Some(b'$') => {
+                let run = count_run(bytes, k, b'$');
+                if run >= 2 {
+                    return DisplayClose::Found {
+                        close: k,
+                        close_len: 2,
+                    };
+                }
+                if k + run == n && !final_flush {
+                    return DisplayClose::NeedMore; // lone `$` at end of buffer may extend
+                }
+                k += run;
+            }
+            Some(b'\n') => {
+                // Look at the next line's start: a blank line or `>` marker aborts the span (see doc comment)
+                let mut j = k + 1;
+                while matches!(bytes.get(j), Some(&b' ' | &b'\t')) {
+                    j += 1;
+                }
+                if j == n {
+                    break; // need the next line's first byte to decide
+                }
+                if matches!(bytes.get(j), Some(&b'\n' | &b'>')) {
+                    return DisplayClose::Unmatched;
+                }
+                k += 1;
+            }
+            Some(_) => k += 1,
+            None => break,
+        }
+    }
+    if final_flush {
+        DisplayClose::Unmatched
+    } else {
+        DisplayClose::NeedMore
+    }
+}
+
