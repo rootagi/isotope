@@ -44,3 +44,55 @@ const MAX_GROUPS: usize = 24;
 const MAX_GROUP_DEPTH: usize = 6;
 const MAX_CANVAS_CELLS: usize = 1 << 21;
 
+fn char_width(c: char) -> usize {
+    UnicodeWidthChar::width(c).unwrap_or(0)
+}
+
+#[derive(Clone, Copy)]
+enum Oversize {
+    Width,
+    Cells,
+}
+
+/// Render a mermaid source block, or `None` for blank input.
+pub(crate) fn render(
+    src: &str,
+    styles: &MermaidStyles,
+    max_width: Option<usize>,
+) -> Option<MermaidArt> {
+    if src.trim().is_empty() {
+        return None;
+    }
+
+    let outcome: Option<Result<MermaidArt, Oversize>> = parse_graph(src)
+        .map(|graph| {
+            if graph.groups.is_empty() {
+                layout_flowchart(&graph, styles, max_width)
+            } else {
+                render_grouped(&graph, styles, max_width)
+            }
+        })
+        .or_else(|| parse_state(src).map(|graph| layout_flowchart(&graph, styles, max_width)))
+        .or_else(|| {
+            parse_class(src).map(|(graph, infos)| render_class(&graph, &infos, styles, max_width))
+        })
+        .or_else(|| {
+            parse_er(src).map(|(graph, infos)| render_class(&graph, &infos, styles, max_width))
+        })
+        .or_else(|| parse_sequence(src).map(|seq| layout_sequence(&seq, styles, max_width)));
+
+    let too_wide = match outcome {
+        Some(Ok(art)) => return Some(art),
+        Some(Err(Oversize::Width)) => true,
+        Some(Err(Oversize::Cells)) | None => false,
+    };
+    Some(fallback(src, styles, max_width, too_wide))
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Shape {
+    Rect,
+    Round,
+    Diamond,
+}
+
