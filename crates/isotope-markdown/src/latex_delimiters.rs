@@ -575,3 +575,14 @@ fn classify_backslash(buf: &str, i: usize, final_flush: bool) -> Bs {
     }
 }
 
+/// Outcome of scanning an inline `\(` span for its matching close.
+enum InlineClose {
+    /// Unescaped `\)` found; `close` is the byte index of its backslash.
+    Found { close: usize },
+    /// No usable close: either none within the look-ahead cap, or the open is still unclosed at end of stream.
+    /// The caller emits a lone `$` (no trim), reproducing the old position-for-position behavior.
+    Unmatched,
+    /// Buffer ends within the cap without a close and more input may still arrive; the caller holds back from the open until the `\)` shows up.
+    NeedMore,
+}
+
