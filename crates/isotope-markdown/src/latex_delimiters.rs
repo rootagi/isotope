@@ -409,3 +409,11 @@ pub fn normalize_latex_delimiters(s: &str) -> String {
     out
 }
 
+fn count_run(bytes: &[u8], start: usize, ch: u8) -> usize {
+    let mut j = start;
+    while bytes.get(j) == Some(&ch) {
+        j += 1;
+    }
+    j - start
+}
+
