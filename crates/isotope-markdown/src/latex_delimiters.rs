@@ -535,3 +535,43 @@ enum Bs {
     NeedMore,
 }
 
+fn classify_backslash(buf: &str, i: usize, final_flush: bool) -> Bs {
+    let bytes = buf.as_bytes();
+    debug_assert_eq!(bytes.get(i).copied(), Some(b'\\'));
+    let Some(&b1) = bytes.get(i + 1) else {
+        return if final_flush {
+            Bs::Literal { len: 1 }
+        } else {
+            Bs::NeedMore
+        };
+    };
+    match b1 {
+        // Escaped backslash: emit the pair so a following `(`/`[` is not read as a delimiter
+        // This is the even/odd parity rule, applied incrementally
+        b'\\' => Bs::Literal { len: 2 },
+        // Inline open: the caller scans for the matching `\)` to emit a whitespace-trimmed `$…$`
+        // A lone `\)` (unmatched close) still maps to `$` position-for-position
+        b'(' => Bs::InlineOpen,
+        b')' => Bs::Convert { to: "$", len: 2 },
+        // Display open: the caller scans for the matching close to emit a line-joined `$$…$$`
+        // A lone `\]` (unmatched close) still maps to `$$` position-for-position
+        b'[' => Bs::DisplayOpen { len: 2 },
+        b']' => Bs::Convert { to: "$$", len: 2 },
+        b'b' | b'e' => match match_env(buf, i, final_flush) {
+            // `\begin{equation[*]}` opens a display span; a stray `\end{equation[*]}` still maps to `$$` position-for-position
+            EnvScan::Convert(len) => {
+                if b1 == b'b' {
+                    Bs::DisplayOpen { len }
+                } else {
+                    Bs::Convert { to: "$$", len }
+                }
+            }
+            EnvScan::NeedMore => Bs::NeedMore,
+            // Not one of our envs (e.g. `\begin{aligned}`): emit just the `\` and let the rest be copied as ordinary text (verbatim).
+            EnvScan::No => Bs::Literal { len: 1 },
+        },
+        // `\$`, `\x`, etc: emit the `\`, process the next char normally.
+        _ => Bs::Literal { len: 1 },
+    }
+}
+
