@@ -507,3 +507,86 @@ fn clean_label(raw: &str) -> String {
 
 const ENTITY_LOOKAHEAD: usize = 10;
 
+// Label text decodes HTML entities once: via clean_label for bracketed labels, or explicitly at each direct-push sink.
+fn decode_html_entities(s: &str) -> String {
+    if !s.contains('&') {
+        return s.to_string();
+    }
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let Some(&c) = chars.get(i) else {
+            break;
+        };
+        if c != '&' {
+            out.push(c);
+            i += 1;
+            continue;
+        }
+        // Scan window (includes the terminating `;`) so a stray `&` or over-long run stays literal.
+        let hi = (i + 1 + ENTITY_LOOKAHEAD).min(chars.len());
+        let semi = (i + 1..hi).find(|&j| chars.get(j) == Some(&';'));
+        let decoded = semi.and_then(|j| {
+            let body: String = chars.get(i + 1..j)?.iter().collect();
+            decode_entity_body(&body).map(|c| (c, j))
+        });
+        match decoded {
+            // Resume past the `;`; the single pass never re-scans emitted text, so `&amp;lt;` decodes to the literal `&lt;` rather than to `<`
+            Some((c, j)) => {
+                out.push(c);
+                i = j + 1;
+            }
+            None => {
+                out.push('&');
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+fn decode_entity_body(body: &str) -> Option<char> {
+    match body {
+        "lt" => Some('<'),
+        "gt" => Some('>'),
+        "amp" => Some('&'),
+        "quot" => Some('"'),
+        "apos" => Some('\''),
+        _ => {
+            let num = body.strip_prefix('#')?;
+            let code = match num.strip_prefix(['x', 'X']) {
+                Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+                None => num.parse::<u32>().ok()?,
+            };
+            // Reject control chars: NUL collides with the CONT sentinel and ESC would inject ANSI into scrollback.
+            char::from_u32(code).filter(|c| !c.is_control())
+        }
+    }
+}
+
+fn strip_markdown(s: &str) -> String {
+    let no_code: String = s.chars().filter(|&c| c != '`').collect();
+    let no_strong = no_code.replace("**", "").replace("__", "");
+    let chars: Vec<char> = no_strong.chars().collect();
+    let mut out = String::with_capacity(no_strong.len());
+    for (i, &c) in chars.iter().enumerate() {
+        if (c == '*' || c == '_')
+            && !(i > 0
+                && i.checked_sub(1)
+                    .and_then(|j| chars.get(j))
+                    .is_some_and(|p| p.is_alphanumeric())
+                && chars.get(i + 1).is_some_and(|n| n.is_alphanumeric()))
+        {
+            continue;
+        }
+        out.push(c);
+    }
+    out.trim().to_string()
+}
+
+const HTML_FORMAT_TAGS: &[&str] = &[
+    "b", "strong", "i", "em", "u", "s", "strike", "del", "ins", "mark", "small", "big", "sub",
+    "sup", "code", "kbd", "samp", "var", "tt", "span", "font", "q", "abbr", "cite", "pre",
+];
+
