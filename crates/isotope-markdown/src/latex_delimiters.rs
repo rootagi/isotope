@@ -464,3 +464,59 @@ fn scan_fence_open(bytes: &[u8], i: usize, final_flush: bool) -> FenceScan {
     }
 }
 
+/// Scan for a closing fence at line start: up to 3 spaces, a run of `ch` at least `len` long, then only whitespace to end of line.
+fn scan_fence_close(bytes: &[u8], i: usize, ch: u8, len: usize, final_flush: bool) -> FenceScan {
+    let n = bytes.len();
+    let mut j = i;
+    let mut spaces = 0;
+    while bytes.get(j) == Some(&b' ') && spaces < 4 {
+        spaces += 1;
+        j += 1;
+    }
+    if spaces >= 4 {
+        return FenceScan::No;
+    }
+    let Some(&bj) = bytes.get(j) else {
+        return if final_flush {
+            FenceScan::No
+        } else {
+            FenceScan::NeedMore
+        };
+    };
+    if bj != ch {
+        return FenceScan::No;
+    }
+    let run = count_run(bytes, j, ch);
+    if j + run == n && !final_flush {
+        return FenceScan::NeedMore; // run may still grow to reach `len`
+    }
+    if run < len {
+        return FenceScan::No;
+    }
+    // A close line carries no info string: only trailing whitespace allowed.
+    let mut k = j + run;
+    while matches!(bytes.get(k), Some(&b' ' | &b'\t')) {
+        k += 1;
+    }
+    if k == n {
+        return if final_flush {
+            FenceScan::Match {
+                ch,
+                len: run,
+                end: j + run,
+            }
+        } else {
+            FenceScan::NeedMore
+        };
+    }
+    if bytes.get(k) == Some(&b'\n') {
+        FenceScan::Match {
+            ch,
+            len: run,
+            end: j + run,
+        }
+    } else {
+        FenceScan::No // non-whitespace after the run means an info string, so this line is content
+    }
+}
+
