@@ -394,3 +394,116 @@ fn is_id_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+fn parse_node(chars: &[char], start: usize, graph: &mut Graph) -> Option<(usize, usize)> {
+    let mut i = skip_spaces(chars, start);
+    let id_start = i;
+    while chars.get(i).copied().is_some_and(is_id_char) {
+        i += 1;
+    }
+    if i == id_start {
+        return None;
+    }
+    let id: String = chars.get(id_start..i)?.iter().collect();
+
+    let (shape, label, after) = match chars.get(i) {
+        Some('[') => {
+            if chars.get(i + 1) == Some(&'[') {
+                read_shape(chars, i + 2, "]]", Shape::Rect)
+            } else if chars.get(i + 1) == Some(&'(') {
+                read_shape(chars, i + 2, ")]", Shape::Round)
+            } else {
+                read_shape(chars, i + 1, "]", Shape::Rect)
+            }
+        }
+        Some('(') => {
+            if chars.get(i + 1) == Some(&'(') {
+                read_shape(chars, i + 2, "))", Shape::Round)
+            } else if chars.get(i + 1) == Some(&'[') {
+                read_shape(chars, i + 2, "])", Shape::Round)
+            } else {
+                read_shape(chars, i + 1, ")", Shape::Round)
+            }
+        }
+        Some('{') => {
+            if chars.get(i + 1) == Some(&'{') {
+                read_shape(chars, i + 2, "}}", Shape::Diamond)
+            } else {
+                read_shape(chars, i + 1, "}", Shape::Diamond)
+            }
+        }
+        Some('>') => read_shape(chars, i + 1, "]", Shape::Rect),
+        _ => (None, None, i),
+    };
+
+    let shape = shape.unwrap_or(Shape::Rect);
+    let label = label.as_deref();
+    let idx = graph.node_index(&id, label, shape)?;
+    Some((idx, after))
+}
+
+fn read_shape(
+    chars: &[char],
+    start: usize,
+    closer: &str,
+    shape: Shape,
+) -> (Option<Shape>, Option<String>, usize) {
+    let closer: Vec<char> = closer.chars().collect();
+    let mut i = start;
+    let mut text = String::new();
+    let quoted = {
+        let mut j = start;
+        while matches!(chars.get(j), Some(' ') | Some('\t')) {
+            j += 1;
+        }
+        chars.get(j) == Some(&'"')
+    };
+    let mut in_quotes = false;
+    while i < chars.len() {
+        let Some(&c) = chars.get(i) else {
+            break;
+        };
+        if quoted && c == '"' {
+            in_quotes = !in_quotes;
+            text.push(c);
+            i += 1;
+            continue;
+        }
+        if !in_quotes
+            && chars
+                .get(i..)
+                .is_some_and(|s| s.starts_with(closer.as_slice()))
+        {
+            let label = clean_label(&text);
+            return (Some(shape), Some(label), i + closer.len());
+        }
+        text.push(c);
+        i += 1;
+    }
+    (Some(shape), Some(clean_label(&text)), chars.len())
+}
+
+fn clean_label(raw: &str) -> String {
+    let stripped = strip_html_tags(raw.trim());
+    let trimmed = stripped.trim();
+    let unquoted = trimmed
+        .strip_prefix('"')
+        .and_then(|t| t.strip_suffix('"'))
+        .or_else(|| {
+            trimmed
+                .strip_prefix('\'')
+                .and_then(|t| t.strip_suffix('\''))
+        })
+        .unwrap_or(trimmed)
+        .trim();
+    let text = if let Some(md) = unquoted.strip_prefix('`').and_then(|t| t.strip_suffix('`')) {
+        strip_markdown(md.trim())
+    } else {
+        unquoted.to_string()
+    };
+    // Decode after tag-stripping so `<b>` is removed as markup while `&lt;b&gt;` survives as a literal `<b>`
+    // One decode at the single return covers both paths
+    decode_html_entities(&text)
+}
+
+const ENTITY_LOOKAHEAD: usize = 10;
+
