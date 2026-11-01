@@ -586,3 +586,36 @@ enum InlineClose {
     NeedMore,
 }
 
+/// Scan for the unescaped `\)` closing an inline `\(` at `open` (`bytes[open..open + 2] == b"\\("`).
+/// The inner length is bounded by [`MAX_MATH_SOURCE_LEN`] (the converter's own input cap) so an unclosed `\(` cannot stall the stream.
+/// Mirrors [`classify_backslash`]'s `final_flush`: at end of stream an unfound close resolves to `Unmatched` instead of `NeedMore`.
+fn find_inline_close(bytes: &[u8], open: usize, final_flush: bool) -> InlineClose {
+    debug_assert!(
+        bytes.get(open) == Some(&b'\\') && bytes.get(open + 1) == Some(&b'('),
+        "find_inline_close must start at a `\\(`"
+    );
+    let n = bytes.len();
+    let mut k = open + 2;
+    while k < n {
+        // A close at `k` would give inner `buf[open + 2..k]`; stop once that would exceed what `latex_to_unicode_inline` accepts
+        if k - (open + 2) > MAX_MATH_SOURCE_LEN {
+            return InlineClose::Unmatched;
+        }
+        if bytes.get(k) == Some(&b'\\') {
+            match bytes.get(k + 1) {
+                None => break, // trailing `\`: need the next byte to classify
+                Some(b')') => return InlineClose::Found { close: k },
+                Some(_) => k += 2, // `\\` pair or `\x` escape: skip both bytes
+            }
+        } else {
+            k += 1;
+        }
+    }
+    // End of buffer within the cap (or a trailing `\`): unclosed at EOF emits a lone `$`; otherwise hold back for more input
+    if final_flush {
+        InlineClose::Unmatched
+    } else {
+        InlineClose::NeedMore
+    }
+}
+
