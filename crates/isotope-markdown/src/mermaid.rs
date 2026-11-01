@@ -96,3 +96,35 @@ enum Shape {
     Diamond,
 }
 
+struct Node {
+    label: String,
+    shape: Shape,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Head {
+    None,
+    Arrow,
+    Circle,
+    Cross,
+    Triangle,
+    DiamondFill,
+    DiamondOpen,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum LineKind {
+    Solid,
+    Dotted,
+    Thick,
+}
+
+struct Edge {
+    from: usize,
+    to: usize,
+    label: Option<String>,
+    head_to: Head,
+    head_from: Head,
+    line: LineKind,
+}
+
