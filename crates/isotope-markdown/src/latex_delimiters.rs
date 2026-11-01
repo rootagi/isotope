@@ -520,3 +520,18 @@ fn scan_fence_close(bytes: &[u8], i: usize, ch: u8, len: usize, final_flush: boo
     }
 }
 
+/// Classification of a backslash sequence starting at `i` (where `bytes[i]` is `\`).
+enum Bs {
+    /// Replace `buf[i..i+len]` with `to`.
+    Convert { to: &'static str, len: usize },
+    /// An inline math open `\(`: the caller locates the matching `\)` and emits a whitespace-trimmed `$…$` span (see [`find_inline_close`]).
+    InlineOpen,
+    /// A display math open (`\[` or `\begin{equation[*]}`, `len` bytes).
+    /// The caller locates the matching close and emits a line-joined `$$…$$` span (see [`find_display_close`]).
+    DisplayOpen { len: usize },
+    /// Emit `buf[i..i+len]` verbatim (consumes the sequence so escape parity holds; e.g. `\\` is consumed as a pair).
+    Literal { len: usize },
+    /// Not enough input to classify; hold back from `i`.
+    NeedMore,
+}
+
