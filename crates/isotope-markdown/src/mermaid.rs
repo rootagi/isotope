@@ -39,3 +39,8 @@ const LABEL_BREAK_CHARS: [char; 4] = ['_', '-', '.', '/'];
 /// Sentinel marking the trailing column of a wide glyph (never emitted).
 const CONT: char = '\u{0}';
 const MAX_NODES: usize = 128;
+const MAX_EDGES: usize = 512;
+const MAX_GROUPS: usize = 24;
+const MAX_GROUP_DEPTH: usize = 6;
+const MAX_CANVAS_CELLS: usize = 1 << 21;
+
