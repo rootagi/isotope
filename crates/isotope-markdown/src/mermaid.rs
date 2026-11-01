@@ -590,3 +590,150 @@ const HTML_FORMAT_TAGS: &[&str] = &[
     "sup", "code", "kbd", "samp", "var", "tt", "span", "font", "q", "abbr", "cite", "pre",
 ];
 
+fn strip_html_tags(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < chars.len() {
+        if chars.get(i) == Some(&'<')
+            && let Some((name, end)) = html_tag_at(&chars, i)
+        {
+            let lower = name.to_ascii_lowercase();
+            if lower == "br" {
+                out.push(' ');
+                i = end;
+                continue;
+            }
+            if HTML_FORMAT_TAGS.contains(&lower.as_str()) {
+                i = end;
+                continue;
+            }
+        }
+        let Some(&c) = chars.get(i) else {
+            break;
+        };
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
+fn html_tag_at(chars: &[char], start: usize) -> Option<(String, usize)> {
+    let mut i = start + 1;
+    if chars.get(i) == Some(&'/') {
+        i += 1;
+    }
+    let name_start = i;
+    while chars.get(i).is_some_and(|c| c.is_ascii_alphanumeric()) {
+        i += 1;
+    }
+    if i == name_start {
+        return None;
+    }
+    let name: String = chars.get(name_start..i)?.iter().collect();
+    while chars.get(i).is_some_and(|&c| c != '>') {
+        if chars.get(i) == Some(&'<') {
+            return None;
+        }
+        i += 1;
+    }
+    if chars.get(i) == Some(&'>') {
+        Some((name, i + 1))
+    } else {
+        None
+    }
+}
+
+fn is_link_char(c: char) -> bool {
+    matches!(c, '-' | '.' | '=' | '<' | '>')
+}
+
+fn parse_link(
+    chars: &[char],
+    start: usize,
+) -> Option<(Head, Head, LineKind, Option<String>, usize)> {
+    let mut i = skip_spaces(chars, start);
+    let mut left = Head::None;
+    if let Some(&c) = chars.get(i)
+        && matches!(c, 'o' | 'x')
+        && matches!(chars.get(i + 1), Some('-' | '.' | '='))
+    {
+        left = if c == 'o' { Head::Circle } else { Head::Cross };
+        i += 1;
+    }
+    let op_start = i;
+    while chars
+        .get(i)
+        .is_some_and(|c| matches!(c, '-' | '.' | '=' | '<' | '>'))
+    {
+        i += 1;
+    }
+    if i == op_start {
+        return None;
+    }
+    let op1: String = chars.get(op_start..i)?.iter().collect();
+    if left == Head::None && op1.starts_with('<') {
+        left = Head::Arrow;
+    }
+    let mut line = line_kind(&op1);
+    let mut right = if op1.contains('>') {
+        Head::Arrow
+    } else {
+        Head::None
+    };
+    if right == Head::None
+        && let Some((head, ni)) = trailing_head(chars, i)
+    {
+        right = head;
+        i = ni;
+    }
+
+    if chars.get(i) == Some(&'|') {
+        i += 1;
+        let l_start = i;
+        while chars.get(i).is_some_and(|&c| c != '|') {
+            i += 1;
+        }
+        let label = clean_label(&chars.get(l_start..i)?.iter().collect::<String>());
+        if chars.get(i) == Some(&'|') {
+            i += 1;
+        }
+        return Some((left, right, line, non_empty(label), i));
+    }
+
+    if right == Head::None {
+        let text_start = skip_spaces(chars, i);
+        let mut j = text_start;
+        while j < chars.len() && chars.get(j).is_some_and(|&c| !is_link_char(c)) {
+            j += 1;
+        }
+        if j < chars.len()
+            && j > text_start
+            && chars
+                .get(j)
+                .is_some_and(|c| matches!(c, '-' | '.' | '=' | '>'))
+        {
+            let text: String = chars.get(text_start..j)?.iter().collect();
+            let op2_start = j;
+            while j < chars.len() && chars.get(j).copied().is_some_and(is_link_char) {
+                j += 1;
+            }
+            let op2: String = chars.get(op2_start..j)?.iter().collect();
+            right = if op2.contains('>') {
+                Head::Arrow
+            } else if let Some((head, nj)) = trailing_head(chars, j) {
+                j = nj;
+                head
+            } else {
+                Head::None
+            };
+            if line == LineKind::Solid {
+                line = line_kind(&op2);
+            }
+            return Some((left, right, line, non_empty(clean_label(&text)), j));
+        }
+    }
+
+    Some((left, right, line, None, i))
+}
+
