@@ -619,3 +619,14 @@ fn find_inline_close(bytes: &[u8], open: usize, final_flush: bool) -> InlineClos
     }
 }
 
+/// Outcome of scanning a display span (opened by `\[`, `$$`, or `\begin{equation[*]}`) for its close.
+enum DisplayClose {
+    /// Close token found; `close` is its byte index, `close_len` its length.
+    Found { close: usize, close_len: usize },
+    /// No usable close: past the look-ahead cap, aborted at a blank line or a blockquote marker, or unclosed at end of stream.
+    /// The caller emits the canonical `$$` opener alone (the old position-for-position behavior).
+    Unmatched,
+    /// Buffer ends without a decision and more input may still arrive; the caller holds back from the opener.
+    NeedMore,
+}
+
