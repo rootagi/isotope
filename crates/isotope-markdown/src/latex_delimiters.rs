@@ -748,3 +748,9 @@ fn push_joined_lines(out: &mut String, text: &str) {
     }
 }
 
+enum EnvScan {
+    Convert(usize),
+    No,
+    NeedMore,
+}
+
