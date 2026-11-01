@@ -26,3 +26,8 @@ pub(crate) struct MermaidArt {
 }
 
 const MAX_LABEL: usize = 28;
+const PAD: usize = 1;
+const GAP_X: usize = 3;
+const GAP_Y: usize = 2;
+/// Node labels wrap to at most this many display columns per line, and at most this many lines (overflow is truncated with an ellipsis).
+const WRAP_WIDTH: usize = 24;
