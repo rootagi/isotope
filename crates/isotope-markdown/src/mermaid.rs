@@ -128,3 +128,61 @@ struct Edge {
     line: LineKind,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Dir {
+    Down,
+    Up,
+    Right,
+    Left,
+}
+
+struct Group {
+    id: String,
+    label: String,
+    parent: Option<usize>,
+}
+
+struct Graph {
+    nodes: Vec<Node>,
+    edges: Vec<Edge>,
+    index: HashMap<String, usize>,
+    groups: Vec<Group>,
+    node_group: Vec<Option<usize>>,
+    cur_group: Option<usize>,
+    over_cap: bool,
+    dir: Dir,
+}
+
+impl Graph {
+    fn node_index(&mut self, id: &str, label: Option<&str>, shape: Shape) -> Option<usize> {
+        if let Some(&i) = self.index.get(id) {
+            if let Some(label) = label
+                && let Some(node) = self.nodes.get_mut(i)
+            {
+                node.label = label.to_string();
+                node.shape = shape;
+            }
+            return Some(i);
+        }
+        if self.nodes.len() >= MAX_NODES {
+            self.over_cap = true;
+            return None;
+        }
+        let label = label.unwrap_or(id).to_string();
+        self.index.insert(id.to_string(), self.nodes.len());
+        self.nodes.push(Node { label, shape });
+        self.node_group.push(self.cur_group);
+        Some(self.nodes.len() - 1)
+    }
+
+    fn node_label(&mut self, id: &str, label: &str) -> Option<usize> {
+        if let Some(&i) = self.index.get(id) {
+            if let Some(node) = self.nodes.get_mut(i) {
+                node.label = label.to_string();
+            }
+            return Some(i);
+        }
+        self.node_index(id, Some(label), Shape::Round)
+    }
+}
+
