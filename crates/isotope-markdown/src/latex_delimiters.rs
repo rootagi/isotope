@@ -727,3 +727,24 @@ fn emit_display_span(out: &mut String, interior: &str) {
     out.push_str("$$");
 }
 
+/// Push `text` onto `out`; multi-line text has each line trimmed and the non-empty ones joined with single spaces.
+/// Single-line text is pushed verbatim.
+fn push_joined_lines(out: &mut String, text: &str) {
+    if !text.contains('\n') {
+        out.push_str(text);
+        return;
+    }
+    let mut first = true;
+    for line in text.lines() {
+        let trimmed = line.trim_matches([' ', '\t', '\r']);
+        if trimmed.is_empty() {
+            continue;
+        }
+        if !first {
+            out.push(' ');
+        }
+        out.push_str(trimmed);
+        first = false;
+    }
+}
+
