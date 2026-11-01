@@ -754,3 +754,29 @@ enum EnvScan {
     NeedMore,
 }
 
+/// Match `\begin{equation}` / `\end{equation}` (and starred variants) at `i`.
+fn match_env(buf: &str, i: usize, final_flush: bool) -> EnvScan {
+    let Some(rest) = buf.get(i..) else {
+        return EnvScan::No;
+    };
+    let mut best: Option<usize> = None;
+    let mut could_extend = false;
+    for tok in ENV_TOKENS {
+        if rest.len() >= tok.len() {
+            if rest.starts_with(tok) {
+                best = Some(best.map_or(tok.len(), |b: usize| b.max(tok.len())));
+            }
+        } else if tok.starts_with(rest) {
+            could_extend = true;
+        }
+    }
+    if let Some(len) = best {
+        // `\begin{equation}` is not a prefix of `\begin{equation*}` (char 16 is `}` vs `*`), so the longest full match is unambiguous
+        return EnvScan::Convert(len);
+    }
+    if could_extend && !final_flush {
+        return EnvScan::NeedMore;
+    }
+    EnvScan::No
+}
+
