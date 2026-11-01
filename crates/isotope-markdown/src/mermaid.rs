@@ -316,3 +316,81 @@ fn flush_statement(cur: &mut String, out: &mut Vec<String>) {
     cur.clear();
 }
 
+fn parse_statement(st: &str, graph: &mut Graph) {
+    let chars: Vec<char> = st.chars().collect();
+    let mut i = 0;
+
+    let Some((mut prev, ni)) = parse_node_group(&chars, i, graph) else {
+        return;
+    };
+    i = ni;
+
+    loop {
+        i = skip_spaces(&chars, i);
+        if i >= chars.len() {
+            break;
+        }
+        let Some((left, right, line, label, ni)) = parse_link(&chars, i) else {
+            break;
+        };
+        i = skip_spaces(&chars, ni);
+        let Some((next, ni)) = parse_node_group(&chars, i, graph) else {
+            break;
+        };
+        i = ni;
+        for &f in &prev {
+            for &t in &next {
+                if graph.edges.len() >= MAX_EDGES {
+                    graph.over_cap = true;
+                    return;
+                }
+                let (from, to, head_to, head_from) = if left == Head::Arrow && right != Head::Arrow
+                {
+                    (t, f, Head::Arrow, right)
+                } else {
+                    (f, t, right, left)
+                };
+                graph.edges.push(Edge {
+                    from,
+                    to,
+                    label: label.clone(),
+                    head_to,
+                    head_from,
+                    line,
+                });
+            }
+        }
+        prev = next;
+    }
+}
+
+fn parse_node_group(
+    chars: &[char],
+    start: usize,
+    graph: &mut Graph,
+) -> Option<(Vec<usize>, usize)> {
+    let (first, mut i) = parse_node(chars, start, graph)?;
+    let mut group = vec![first];
+    loop {
+        let j = skip_spaces(chars, i);
+        if chars.get(j) != Some(&'&') {
+            break;
+        }
+        let (next, k) = parse_node(chars, j + 1, graph)?;
+        group.push(next);
+        i = k;
+    }
+    Some((group, i))
+}
+
+fn skip_spaces(chars: &[char], mut i: usize) -> usize {
+    while chars.get(i).is_some_and(|&c| c == ' ' || c == '\t') {
+        i += 1;
+    }
+    i
+}
+
+fn is_id_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
