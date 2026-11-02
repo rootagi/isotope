@@ -1769,3 +1769,74 @@ fn thick_char(c: char) -> char {
     }
 }
 
+fn flip_glyph_v(c: char) -> char {
+    match c {
+        '┌' => '└',
+        '└' => '┌',
+        '┐' => '┘',
+        '┘' => '┐',
+        '┏' => '┗',
+        '┗' => '┏',
+        '┓' => '┛',
+        '┛' => '┓',
+        '╭' => '╰',
+        '╰' => '╭',
+        '╮' => '╯',
+        '╯' => '╮',
+        '┬' => '┴',
+        '┴' => '┬',
+        '┳' => '┻',
+        '┻' => '┳',
+        '▼' => '▲',
+        '▲' => '▼',
+        '▽' => '△',
+        '△' => '▽',
+        other => other,
+    }
+}
+
+fn flip_glyph_h(c: char) -> char {
+    match c {
+        '┌' => '┐',
+        '┐' => '┌',
+        '└' => '┘',
+        '┘' => '└',
+        '┏' => '┓',
+        '┓' => '┏',
+        '┗' => '┛',
+        '┛' => '┗',
+        '╭' => '╮',
+        '╮' => '╭',
+        '╰' => '╯',
+        '╯' => '╰',
+        '├' => '┤',
+        '┤' => '├',
+        '┣' => '┫',
+        '┫' => '┣',
+        '▶' => '◄',
+        '◄' => '▶',
+        '▷' => '◁',
+        '◁' => '▷',
+        other => other,
+    }
+}
+
+struct Placed {
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+    cx: usize,
+    cy: usize,
+    rank: usize,
+}
+
+struct NodeSizes {
+    box_w: Vec<usize>,
+    box_h: Vec<usize>,
+    lay_w: Vec<usize>,
+    lay_h: Vec<usize>,
+    extra_h: Vec<usize>,
+    self_label_w: Vec<usize>,
+}
+
