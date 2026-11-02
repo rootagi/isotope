@@ -37,3 +37,29 @@ type HlLine = Vec<(SyntectStyle, String)>;
 /// If live bodies ever exceed the budget the memo degrades to recomputing each pass, never to unbounded memory or wrong output.
 const CLOSED_MEMO_CAP_BYTES: usize = 256 * 1024;
 
+/// Streaming syntect caches for fenced code blocks in the unfrozen tail (see module docs).
+/// Holds incremental state for the single still-open trailing block, plus a memo for closed blocks the tail re-parses every pass.
+/// Owns all the low-level syntect state so the parser/renderer don't have to.
+pub(crate) struct OpenCodeHighlighter {
+    /// Language/info token of the block currently cached.
+    /// A change means a different syntax (and colors), so the cache must be rebuilt.
+    fence_info: String,
+    /// Block start offset within the tail.
+    /// A change means we are looking at a different block, so the cache must be rebuilt.
+    start_in_tail: usize,
+    /// Bytes highlighted up to and including the last committed `\n`.
+    committed_len: usize,
+    /// Highlighted, newline-terminated lines (one entry per committed line).
+    committed_lines: Vec<HlLine>,
+    /// syntect parse state AFTER the last committed (newline-terminated) line.
+    parse_state: ParseState,
+    /// syntect highlight state AFTER the last committed line.
+    highlight_state: HighlightState,
+    /// Memo for **closed** fences still in the unfrozen tail (`fence_info -> body -> highlighted lines`).
+    /// Nested maps keep the hot lookup allocation-free.
+    /// Invalidation is inherited from `self` (the streaming renderer drops this struct on any theme/style/width reset).
+    closed_memo: HashMap<String, HashMap<String, Vec<HlLine>>>,
+    /// Total body bytes currently memoized, for the `CLOSED_MEMO_CAP_BYTES` budget check.
+    closed_memo_bytes: usize,
+}
+
