@@ -3372,3 +3372,43 @@ fn dfs_dag(
 }
 
 const SEQ_GAP: usize = 5;
+const SEQ_OPS: &[(&str, bool, SeqHead)] = &[
+    ("-->>", true, SeqHead::Arrow),
+    ("->>", false, SeqHead::Arrow),
+    ("--x", true, SeqHead::Cross),
+    ("-x", false, SeqHead::Cross),
+    ("--)", true, SeqHead::Arrow),
+    ("-)", false, SeqHead::Arrow),
+    ("-->", true, SeqHead::Arrow),
+    ("->", false, SeqHead::Arrow),
+];
+
+#[derive(Clone, Copy, PartialEq)]
+enum SeqHead {
+    Arrow,
+    Cross,
+}
+
+enum NoteAnchor {
+    Over(usize, usize),
+    Left(usize),
+    Right(usize),
+}
+
+enum SeqItem {
+    Message {
+        from: usize,
+        to: usize,
+        text: Option<String>,
+        dashed: bool,
+        head: SeqHead,
+    },
+    Note {
+        anchor: NoteAnchor,
+        text: String,
+    },
+    Divider {
+        text: String,
+    },
+}
+
