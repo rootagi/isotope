@@ -737,3 +737,105 @@ fn parse_link(
     Some((left, right, line, None, i))
 }
 
+fn line_kind(op: &str) -> LineKind {
+    if op.contains('=') {
+        LineKind::Thick
+    } else if op.contains('.') {
+        LineKind::Dotted
+    } else {
+        LineKind::Solid
+    }
+}
+
+fn trailing_head(chars: &[char], i: usize) -> Option<(Head, usize)> {
+    let head = match chars.get(i) {
+        Some('o') => Head::Circle,
+        Some('x') => Head::Cross,
+        _ => return None,
+    };
+    match chars.get(i + 1) {
+        None | Some(' ') | Some('\t') | Some('|') | Some('&') | Some(';') => Some((head, i + 1)),
+        _ => None,
+    }
+}
+
+fn non_empty(s: String) -> Option<String> {
+    if s.is_empty() { None } else { Some(s) }
+}
+
+fn parse_state(src: &str) -> Option<Graph> {
+    let mut statements: Vec<String> = Vec::new();
+    for raw_line in src.lines() {
+        split_statements(raw_line, &mut statements);
+    }
+    let header = statements.first()?;
+    if !header
+        .split_whitespace()
+        .next()?
+        .to_ascii_lowercase()
+        .starts_with("statediagram")
+    {
+        return None;
+    }
+
+    let mut graph = Graph {
+        nodes: Vec::new(),
+        edges: Vec::new(),
+        index: HashMap::new(),
+        groups: Vec::new(),
+        node_group: Vec::new(),
+        cur_group: None,
+        over_cap: false,
+        dir: Dir::Down,
+    };
+
+    let mut in_note = false;
+    for st in statements.iter().skip(1) {
+        if in_note {
+            if st.eq_ignore_ascii_case("end note") {
+                in_note = false;
+            }
+            continue;
+        }
+        let first = st.split_whitespace().next().unwrap_or("");
+        match first.to_ascii_lowercase().as_str() {
+            "direction" => {
+                graph.dir = match st
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("")
+                    .to_ascii_uppercase()
+                    .as_str()
+                {
+                    "LR" => Dir::Right,
+                    "RL" => Dir::Left,
+                    "BT" => Dir::Up,
+                    _ => Dir::Down,
+                };
+            }
+            "note" => {
+                if !st.contains(':') {
+                    in_note = true;
+                }
+            }
+            "state" => parse_state_decl(st, &mut graph)?,
+            "classdef" | "class" | "hide" | "scale" | "}" | "--" => {}
+            _ => {
+                if st.contains("-->") {
+                    parse_transition(st, &mut graph)?;
+                } else {
+                    parse_state_desc(st, &mut graph)?;
+                }
+            }
+        }
+        if graph.over_cap {
+            return None;
+        }
+    }
+
+    if graph.nodes.is_empty() {
+        return None;
+    }
+    Some(graph)
+}
+
