@@ -1108,3 +1108,104 @@ fn parse_class(src: &str) -> Option<(Graph, Vec<ClassInfo>)> {
     Some((graph, infos))
 }
 
+fn sync_infos(graph: &Graph, infos: &mut Vec<ClassInfo>) {
+    while infos.len() < graph.nodes.len() {
+        infos.push(ClassInfo::default());
+    }
+}
+
+fn push_member(info: &mut ClassInfo, raw: &str) {
+    if let Some(ann) = raw.strip_prefix("<<") {
+        if let Some((ann, _)) = ann.split_once(">>") {
+            info.annotation = Some(ann.trim().to_string());
+        }
+        return;
+    }
+    let member = decode_html_entities(&display_generics(raw.trim()));
+    let list = if member.contains('(') {
+        &mut info.methods
+    } else {
+        &mut info.attrs
+    };
+    if list.len() < MAX_MEMBERS {
+        list.push(member);
+    } else if list.len() == MAX_MEMBERS {
+        list.push("…".to_string());
+    }
+}
+
+fn parse_class_relation(
+    st: &str,
+) -> Option<(String, String, Head, Head, LineKind, Option<String>)> {
+    let chars: Vec<char> = st.chars().collect();
+    let mut found: Option<(usize, &str, Head, Head, LineKind)> = None;
+    'outer: for pos in 0..chars.len() {
+        for &(op, hf, ht, line) in CLASS_OPS {
+            if st
+                .get(char_byte(st, pos)..)
+                .is_some_and(|s| s.starts_with(op))
+            {
+                if op.starts_with('o')
+                    && pos > 0
+                    && pos
+                        .checked_sub(1)
+                        .and_then(|j| chars.get(j))
+                        .copied()
+                        .is_some_and(is_id_char)
+                {
+                    continue;
+                }
+                if op.ends_with('o')
+                    && chars
+                        .get(pos + op.chars().count())
+                        .is_some_and(|&c| is_id_char(c))
+                {
+                    continue;
+                }
+                found = Some((pos, op, hf, ht, line));
+                break 'outer;
+            }
+        }
+    }
+    let (pos, op, head_from, head_to, line) = found?;
+    let lhs = st.get(..char_byte(st, pos))?.trim();
+    let rhs = st.get(char_byte(st, pos) + op.len()..)?.trim();
+
+    let (lhs, card_from) = strip_cardinality_suffix(lhs);
+    let (rhs, card_to) = strip_cardinality_prefix(rhs);
+    let (to_id, rel_label) = match rhs.split_once(':') {
+        Some((t, l)) => (t.trim(), non_empty(decode_html_entities(l.trim()))),
+        None => (rhs.trim(), None),
+    };
+    if lhs.is_empty()
+        || to_id.is_empty()
+        || lhs.contains(char::is_whitespace)
+        || to_id.contains(char::is_whitespace)
+    {
+        return None;
+    }
+    let label = non_empty(
+        [card_from, rel_label.unwrap_or_default(), card_to]
+            .iter()
+            .filter(|s| !s.is_empty())
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" "),
+    );
+    Some((
+        lhs.to_string(),
+        to_id.to_string(),
+        head_from,
+        head_to,
+        line,
+        label,
+    ))
+}
+
+fn char_byte(s: &str, char_pos: usize) -> usize {
+    s.char_indices()
+        .nth(char_pos)
+        .map(|(b, _)| b)
+        .unwrap_or(s.len())
+}
+
