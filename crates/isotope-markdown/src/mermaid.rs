@@ -3919,3 +3919,127 @@ fn draw_seq_text(canvas: &mut Canvas, text: &str, x: usize, y: usize, cls: Cls) 
     }
 }
 
+const TOO_WIDE_HINT: &str =
+    "This diagram is too wide to display here \u{2014} open the image to view it in full.";
+
+fn fallback(
+    src: &str,
+    styles: &MermaidStyles,
+    max_width: Option<usize>,
+    too_wide: bool,
+) -> MermaidArt {
+    let header = first_word(src);
+    let title = format!(" mermaid: {header} ");
+    let limit = max_width.map(|m| m.saturating_sub(4).max(8));
+    let body: Vec<String> = src
+        .lines()
+        .map(|l| l.trim_end())
+        .skip_while(|l| l.is_empty())
+        .flat_map(|l| chunk_line(l, limit))
+        .collect();
+    let content_w = body
+        .iter()
+        .map(|l| l.width())
+        .chain(std::iter::once(title.width()))
+        .max()
+        .unwrap_or(0);
+    let inner = content_w + 2;
+
+    let mut styled = Vec::new();
+    let mut plain = Vec::new();
+
+    let mut top = String::from("╭");
+    top.push_str(&title);
+    for _ in 0..inner.saturating_sub(title.width()) {
+        top.push('─');
+    }
+    top.push('╮');
+    styled.push(Line::from(vec![
+        Span::styled("╭".to_string(), styles.border),
+        Span::styled(title.clone(), styles.title),
+        Span::styled(
+            format!("{}╮", "─".repeat(inner.saturating_sub(title.width()))),
+            styles.border,
+        ),
+    ]));
+    plain.push(top);
+
+    for line in &body {
+        let pad = content_w.saturating_sub(line.width());
+        styled.push(Line::from(vec![
+            Span::styled("│ ".to_string(), styles.border),
+            Span::styled(line.clone(), styles.node_text),
+            Span::styled(format!("{} │", " ".repeat(pad)), styles.border),
+        ]));
+        plain.push(format!("│ {}{} │", line, " ".repeat(pad)));
+    }
+
+    let bottom = format!("╰{}╯", "─".repeat(inner));
+    styled.push(Line::from(Span::styled(bottom.clone(), styles.border)));
+    plain.push(bottom);
+
+    if too_wide {
+        let hint_style = styles.border.add_modifier(Modifier::ITALIC);
+        for chunk in wrap_words(TOO_WIDE_HINT, max_width) {
+            styled.push(Line::from(Span::styled(chunk.clone(), hint_style)));
+            plain.push(chunk);
+        }
+    }
+
+    MermaidArt {
+        styled_lines: styled,
+        plain_lines: plain,
+    }
+}
+
+fn chunk_line(line: &str, limit: Option<usize>) -> Vec<String> {
+    let Some(limit) = limit else {
+        return vec![line.to_string()];
+    };
+    if line.width() <= limit {
+        return vec![line.to_string()];
+    }
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut cur_w = 0usize;
+    for c in line.chars() {
+        let cw = char_width(c).max(1);
+        if cur_w + cw > limit && !cur.is_empty() {
+            out.push(std::mem::take(&mut cur));
+            cur_w = 0;
+        }
+        cur.push(c);
+        cur_w += cw;
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+fn wrap_words(text: &str, limit: Option<usize>) -> Vec<String> {
+    let Some(limit) = limit else {
+        return vec![text.to_string()];
+    };
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for word in text.split(' ').filter(|w| !w.is_empty()) {
+        if cur.is_empty() {
+            cur.push_str(word);
+        } else if cur.width() + 1 + word.width() <= limit {
+            cur.push(' ');
+            cur.push_str(word);
+        } else {
+            lines.push(std::mem::take(&mut cur));
+            cur.push_str(word);
+        }
+    }
+    if !cur.is_empty() {
+        lines.push(cur);
+    }
+    lines
+        .into_iter()
+        .flat_map(|l| chunk_line(&l, Some(limit)))
+        .collect()
+}
+
