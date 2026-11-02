@@ -2279,3 +2279,356 @@ fn draw_frame(canvas: &mut Canvas, p: &Placed, title: &str, sub: &Canvas) {
     canvas.blit(sub, ox, oy);
 }
 
+fn bus_spans_td(
+    graph: &Graph,
+    ranks: &[usize],
+    centers: &[usize],
+    r: usize,
+    exact: bool,
+) -> Vec<(usize, usize, usize, usize, usize)> {
+    graph
+        .edges
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| {
+            let (Some(&cf), Some(&ct), Some(&rf), Some(&rt)) = (
+                centers.get(e.from),
+                centers.get(e.to),
+                ranks.get(e.from),
+                ranks.get(e.to),
+            ) else {
+                return false;
+            };
+            let jogs = if exact { cf != ct } else { cf.abs_diff(ct) > 1 };
+            e.from != e.to && rf == r && rt == r + 1 && jogs
+        })
+        .filter_map(|(i, e)| {
+            let cf = *centers.get(e.from)?;
+            let ct = *centers.get(e.to)?;
+            let a = cf.min(ct);
+            let b = cf.max(ct);
+            Some((a, b, e.from, e.to, i))
+        })
+        .collect()
+}
+
+fn lane_spans(
+    graph: &Graph,
+    ranks: &[usize],
+    placed: &[Placed],
+    vertical: bool,
+) -> Vec<(usize, usize, usize, usize, usize)> {
+    graph
+        .edges
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| {
+            e.from != e.to
+                && ranks
+                    .get(e.to)
+                    .zip(ranks.get(e.from))
+                    .is_some_and(|(&rt, &rf)| rt != rf + 1)
+        })
+        .filter_map(|(i, e)| {
+            let (pf, pt) = (placed.get(e.from)?, placed.get(e.to)?);
+            let (a, b) = if vertical {
+                (pf.cy.min(pt.cy), pf.cy.max(pt.cy))
+            } else {
+                (pf.cx.min(pt.cx), pf.cx.max(pt.cx))
+            };
+            Some((a, b, e.from, e.to, i))
+        })
+        .collect()
+}
+
+fn place_td(
+    ranks: &[usize],
+    max_rank: usize,
+    by_rank: &[Vec<usize>],
+    sizes: &NodeSizes,
+    graph: &Graph,
+    placed: &mut [Placed],
+) -> RoutePlan {
+    let centers = assign_positions(by_rank, &sizes.lay_w, GAP_X, &graph.edges, ranks);
+
+    let mut edge_bus = vec![0usize; graph.edges.len()];
+    let mut bus_tracks = vec![0usize; max_rank + 1];
+    for (r, tracks) in bus_tracks.iter_mut().enumerate().take(max_rank) {
+        let spans = bus_spans_td(graph, ranks, &centers, r, false);
+        if spans.is_empty() {
+            continue;
+        }
+        let (assigned, count) = assign_tracks(&spans);
+        for (idx, slot) in assigned {
+            if let Some(bus) = edge_bus.get_mut(idx) {
+                *bus = slot;
+            }
+        }
+        *tracks = count;
+    }
+
+    let rank_h: Vec<usize> = by_rank
+        .iter()
+        .map(|row| {
+            row.iter()
+                .filter_map(|&i| {
+                    Some(sizes.box_h.get(i).copied()? + sizes.extra_h.get(i).copied()?)
+                })
+                .max()
+                .unwrap_or(3)
+        })
+        .collect();
+    let mut rank_y = vec![0usize; max_rank + 1];
+    for r in 1..=max_rank {
+        let Some(prev) = r.checked_sub(1) else {
+            continue;
+        };
+        let Some(&prev_bus) = bus_tracks.get(prev) else {
+            continue;
+        };
+        let Some(&prev_y) = rank_y.get(prev) else {
+            continue;
+        };
+        let Some(&prev_h) = rank_h.get(prev) else {
+            continue;
+        };
+        let gap = GAP_Y.max(prev_bus + 1);
+        if let Some(y) = rank_y.get_mut(r) {
+            *y = prev_y + prev_h + gap;
+        }
+    }
+    let canvas_h =
+        rank_y.get(max_rank).copied().unwrap_or(0) + rank_h.get(max_rank).copied().unwrap_or(0);
+    let band_end: Vec<usize> = (0..=max_rank)
+        .filter_map(|r| Some(rank_y.get(r).copied()? + rank_h.get(r).copied()?))
+        .collect();
+
+    let mut diagram_w = 1;
+    for (r, row) in by_rank.iter().enumerate() {
+        for &idx in row {
+            let Some(&w) = sizes.box_w.get(idx) else {
+                continue;
+            };
+            let Some(&h) = sizes.box_h.get(idx) else {
+                continue;
+            };
+            let Some(&cx) = centers.get(idx) else {
+                continue;
+            };
+            let extra = sizes.extra_h.get(idx).copied().unwrap_or(0);
+            let Some(&ry) = rank_y.get(r) else {
+                continue;
+            };
+            let Some(&rh) = rank_h.get(r) else {
+                continue;
+            };
+            let x = cx.saturating_sub(w / 2);
+            let y = ry + (rh - h - extra) / 2;
+            if let Some(slot) = placed.get_mut(idx) {
+                *slot = Placed {
+                    x,
+                    y,
+                    w,
+                    h,
+                    cx,
+                    cy: y + h / 2,
+                    rank: r,
+                };
+            }
+            diagram_w = diagram_w.max(x + w);
+            if extra > 0
+                && let Some(&sl) = sizes.self_label_w.get(idx)
+                && sl > 0
+            {
+                diagram_w = diagram_w.max(x + w + 2 + sl);
+            }
+        }
+    }
+
+    let mut content_w = diagram_w;
+    for e in &graph.edges {
+        if e.from == e.to {
+            continue;
+        }
+        if let Some(label) = &e.label {
+            let lw = label.width().min(MAX_LABEL);
+            let adjacent = ranks
+                .get(e.to)
+                .zip(ranks.get(e.from))
+                .is_some_and(|(&rt, &rf)| rt == rf + 1);
+            if adjacent {
+                if let Some(p) = placed.get(e.to) {
+                    content_w = content_w.max(p.cx + 2 + lw);
+                }
+            } else {
+                content_w = content_w.max(diagram_w + lw + 1);
+            }
+        }
+    }
+
+    let mut edge_lane = vec![0usize; graph.edges.len()];
+    let lanes = lane_spans(graph, ranks, placed, true);
+    let (canvas_w, lane_base) = if lanes.is_empty() {
+        (content_w, 0)
+    } else {
+        let (assigned, count) = assign_tracks(&lanes);
+        for (idx, slot) in assigned {
+            if let Some(lane) = edge_lane.get_mut(idx) {
+                *lane = slot;
+            }
+        }
+        (content_w + 1 + count, content_w + 1)
+    };
+
+    RoutePlan {
+        canvas: (canvas_w, canvas_h),
+        band_end,
+        edge_bus,
+        lane_base,
+        edge_lane,
+    }
+}
+
+fn place_lr(
+    ranks: &[usize],
+    max_rank: usize,
+    by_rank: &[Vec<usize>],
+    sizes: &NodeSizes,
+    graph: &Graph,
+    placed: &mut [Placed],
+) -> RoutePlan {
+    let col_w: Vec<usize> = by_rank
+        .iter()
+        .map(|row| {
+            row.iter()
+                .filter_map(|&i| sizes.box_w.get(i).copied())
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+
+    let max_label = graph
+        .edges
+        .iter()
+        .filter(|e| {
+            e.from == e.to
+                || ranks
+                    .get(e.to)
+                    .zip(ranks.get(e.from))
+                    .is_some_and(|(&rt, &rf)| rt == rf + 1)
+        })
+        .filter_map(|e| e.label.as_ref().map(|l| l.width().min(MAX_LABEL)))
+        .max()
+        .unwrap_or(0);
+    let base_gap = (GAP_X + 1).max(max_label + 3);
+
+    let centers = assign_positions(by_rank, &sizes.lay_h, 1, &graph.edges, ranks);
+
+    let mut edge_bus = vec![0usize; graph.edges.len()];
+    let mut bus_tracks = vec![0usize; max_rank + 1];
+    for (r, tracks) in bus_tracks.iter_mut().enumerate().take(max_rank) {
+        let spans = bus_spans_td(graph, ranks, &centers, r, true);
+        if spans.is_empty() {
+            continue;
+        }
+        let (assigned, count) = assign_tracks(&spans);
+        for (idx, slot) in assigned {
+            if let Some(bus) = edge_bus.get_mut(idx) {
+                *bus = slot;
+            }
+        }
+        *tracks = count;
+    }
+
+    let mut rank_x = vec![0usize; max_rank + 1];
+    for r in 1..=max_rank {
+        let Some(prev) = r.checked_sub(1) else {
+            continue;
+        };
+        let Some(&prev_bus) = bus_tracks.get(prev) else {
+            continue;
+        };
+        let Some(&prev_x) = rank_x.get(prev) else {
+            continue;
+        };
+        let Some(&prev_w) = col_w.get(prev) else {
+            continue;
+        };
+        let gap = base_gap.max(prev_bus + 1);
+        if let Some(x) = rank_x.get_mut(r) {
+            *x = prev_x + prev_w + gap;
+        }
+    }
+    let extra_right = by_rank
+        .get(max_rank)
+        .into_iter()
+        .flatten()
+        .filter(|&&i| {
+            sizes.extra_h.get(i).copied().unwrap_or(0) > 0
+                && sizes.self_label_w.get(i).copied().unwrap_or(0) > 0
+        })
+        .filter_map(|&i| sizes.self_label_w.get(i).map(|&sl| 2 + sl))
+        .max()
+        .unwrap_or(0);
+    let canvas_w = rank_x.get(max_rank).copied().unwrap_or(0)
+        + col_w.get(max_rank).copied().unwrap_or(0)
+        + extra_right;
+    let band_end: Vec<usize> = (0..=max_rank)
+        .filter_map(|r| Some(rank_x.get(r).copied()? + col_w.get(r).copied()?))
+        .collect();
+
+    let mut diagram_h = 1;
+    for (r, row) in by_rank.iter().enumerate() {
+        let Some(&x) = rank_x.get(r) else {
+            continue;
+        };
+        for &idx in row {
+            let Some(&w) = sizes.box_w.get(idx) else {
+                continue;
+            };
+            let Some(&h) = sizes.box_h.get(idx) else {
+                continue;
+            };
+            let Some(&cy) = centers.get(idx) else {
+                continue;
+            };
+            let extra = sizes.extra_h.get(idx).copied().unwrap_or(0);
+            let y = cy.saturating_sub((h + extra) / 2);
+            if let Some(slot) = placed.get_mut(idx) {
+                *slot = Placed {
+                    x,
+                    y,
+                    w,
+                    h,
+                    cx: x + w / 2,
+                    cy: y + h / 2,
+                    rank: r,
+                };
+            }
+            diagram_h = diagram_h.max(y + h + extra);
+        }
+    }
+
+    let mut edge_lane = vec![0usize; graph.edges.len()];
+    let lanes = lane_spans(graph, ranks, placed, false);
+    let (canvas_h, lane_base) = if lanes.is_empty() {
+        (diagram_h, 0)
+    } else {
+        let (assigned, count) = assign_tracks(&lanes);
+        for (idx, slot) in assigned {
+            if let Some(lane) = edge_lane.get_mut(idx) {
+                *lane = slot;
+            }
+        }
+        (diagram_h + 1 + count, diagram_h + 1)
+    };
+
+    RoutePlan {
+        canvas: (canvas_w, canvas_h),
+        band_end,
+        edge_bus,
+        lane_base,
+        edge_lane,
+    }
+}
+
