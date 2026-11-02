@@ -3150,3 +3150,112 @@ fn head_glyph(head: Head, arrow: char) -> char {
     }
 }
 
+fn route_self(canvas: &mut Canvas, p: &Placed, edge: &Edge) {
+    let bottom = p.y + p.h - 1;
+    let exit_x = p.cx + 1;
+    let ret_x = p.x + p.w - 2;
+    if ret_x <= exit_x || bottom + 2 >= canvas.h {
+        return;
+    }
+    let (v, h, bl, br) = match edge.line {
+        LineKind::Dotted => ('╎', '╌', '╰', '╯'),
+        LineKind::Thick => ('┃', '━', '┗', '┛'),
+        LineKind::Solid => ('│', '─', '╰', '╯'),
+    };
+    canvas.junction(exit_x, bottom, D);
+    canvas.set(exit_x, bottom + 1, v, Cls::Edge);
+    canvas.set(exit_x, bottom + 2, bl, Cls::Edge);
+    for x in (exit_x + 1)..ret_x {
+        canvas.set(x, bottom + 2, h, Cls::Edge);
+    }
+    canvas.set(ret_x, bottom + 2, br, Cls::Edge);
+    canvas.set(ret_x, bottom + 1, head_glyph(edge.head_to, '▲'), Cls::Edge);
+    if let Some(label) = &edge.label {
+        place_label(canvas, label, bottom + 1, p.x + p.w + 1);
+    }
+}
+
+fn route_back(canvas: &mut Canvas, from: &Placed, to: &Placed, edge: &Edge, lane_x: usize) {
+    let sx = from.x + from.w - 1;
+    let sy = from.cy;
+    let tx = to.x + to.w - 1;
+    let tyc = to.cy;
+
+    canvas.junction(sx, sy, R);
+    canvas.seg_h(sy, sx, lane_x);
+    canvas.seg_v(lane_x, sy, tyc);
+    canvas.seg_h(tyc, tx + 1, lane_x);
+
+    if edge.head_to == Head::None {
+        canvas.add_bits(tx + 1, tyc, R);
+    } else {
+        canvas.set(tx + 1, tyc, head_glyph(edge.head_to, '◄'), Cls::Edge);
+    }
+    if edge.head_from != Head::None {
+        canvas.set(sx, sy, head_glyph(edge.head_from, '◄'), Cls::Edge);
+    }
+
+    if let Some(label) = &edge.label {
+        place_label(
+            canvas,
+            label,
+            tyc.saturating_sub(1),
+            lane_x.saturating_sub(label.width() + 1),
+        );
+    }
+}
+
+fn route_forward_lr(canvas: &mut Canvas, from: &Placed, to: &Placed, edge: &Edge, bus: usize) {
+    let rx = from.x + from.w - 1;
+    let ry = from.cy;
+    let ly = to.cy;
+    let head_col = to.x - 1;
+
+    canvas.junction(rx, ry, R);
+    canvas.seg_h(ry, rx, bus);
+    if ry == ly {
+        canvas.seg_h(ry, bus, head_col);
+    } else {
+        canvas.seg_v(bus, ry, ly);
+        canvas.seg_h(ly, bus, head_col);
+    }
+
+    if edge.head_to == Head::None {
+        canvas.add_bits(head_col, ly, R);
+    } else {
+        canvas.set(head_col, ly, head_glyph(edge.head_to, '▶'), Cls::Edge);
+    }
+    if edge.head_from != Head::None {
+        canvas.set(rx, ry, head_glyph(edge.head_from, '◄'), Cls::Edge);
+    }
+
+    if let Some(label) = &edge.label {
+        place_label(canvas, label, ly.saturating_sub(1), bus + 1);
+    }
+}
+
+fn route_back_lr(canvas: &mut Canvas, from: &Placed, to: &Placed, edge: &Edge, lane_y: usize) {
+    let sx = from.cx;
+    let sy = from.y + from.h - 1;
+    let tx = to.cx;
+    let ty = to.y + to.h - 1;
+
+    canvas.junction(sx, sy, D);
+    canvas.seg_v(sx, sy, lane_y);
+    canvas.seg_h(lane_y, sx, tx);
+    canvas.seg_v(tx, lane_y, ty + 1);
+
+    if edge.head_to == Head::None {
+        canvas.add_bits(tx, ty + 1, D);
+    } else {
+        canvas.set(tx, ty + 1, head_glyph(edge.head_to, '▲'), Cls::Edge);
+    }
+    if edge.head_from != Head::None {
+        canvas.set(sx, sy, head_glyph(edge.head_from, '▲'), Cls::Edge);
+    }
+
+    if let Some(label) = &edge.label {
+        place_label(canvas, label, lane_y.saturating_sub(1), (sx + tx) / 2);
+    }
+}
+
