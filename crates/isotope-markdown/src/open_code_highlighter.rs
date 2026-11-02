@@ -63,3 +63,181 @@ pub(crate) struct OpenCodeHighlighter {
     closed_memo_bytes: usize,
 }
 
+impl OpenCodeHighlighter {
+    /// Create an empty cache.
+    /// The `parse_state`/`highlight_state` are seeded with the plain-text syntax as placeholders.
+    /// The empty `fence_info` sentinel makes the first [`highlight`](Self::highlight) call take the rebuild branch and install the correct syntax.
+    pub(crate) fn new(syn: &Syntect) -> Self {
+        let highlighter = Highlighter::new(&syn.theme);
+        Self {
+            fence_info: String::new(),
+            start_in_tail: 0,
+            committed_len: 0,
+            committed_lines: Vec::new(),
+            // Seeded invalid; rebuilt on first highlight (see doc above).
+            parse_state: ParseState::new(syn.syntax_set.find_syntax_plain_text()),
+            highlight_state: HighlightState::new(&highlighter, ScopeStack::new()),
+            closed_memo: HashMap::new(),
+            closed_memo_bytes: 0,
+        }
+    }
+
+    /// Highlight a fenced block body from the streaming tail, routing to the right cache.
+    /// A body reaching the EOF of the tail (block still streaming) takes the incremental open-block path; the rest take the closed-fence memo.
+    /// This is the single entry point, so the parser carries no cache policy.
+    pub(crate) fn highlight_block(
+        &mut self,
+        syn: &Syntect,
+        fence_info: &str,
+        start_in_tail: usize,
+        body_reaches_eof: bool,
+        text: &str,
+    ) -> Option<Vec<HlLine>> {
+        if body_reaches_eof {
+            self.highlight(syn, fence_info, start_in_tail, text)
+        } else {
+            self.highlight_closed(syn, fence_info, text)
+        }
+    }
+
+    /// Batch-highlight a **closed** fence body, memoized on `(fence_info, body)`.
+    /// The memo makes syntect run once per distinct body.
+    /// Theme stability follows [`highlight`](Self::highlight): the streaming renderer drops this struct on any style change.
+    fn highlight_closed(
+        &mut self,
+        syn: &Syntect,
+        fence_info: &str,
+        text: &str,
+    ) -> Option<Vec<HlLine>> {
+        if let Some(hit) = self.closed_memo.get(fence_info).and_then(|m| m.get(text)) {
+            // The hit clone is the same accepted O(lines)/pass residual as the open-block return below (see TODO on `highlight`)
+            return Some(hit.clone());
+        }
+        let lines = syntax_highlight_raw(Some(syn), fence_info, text)?;
+        if self.closed_memo_bytes.saturating_add(text.len()) > CLOSED_MEMO_CAP_BYTES {
+            self.closed_memo.clear();
+            self.closed_memo_bytes = 0;
+        }
+        let prev = self
+            .closed_memo
+            .entry(fence_info.to_owned())
+            .or_default()
+            .insert(text.to_owned(), lines.clone());
+        debug_assert!(prev.is_none(), "miss-checked key cannot already exist");
+        self.closed_memo_bytes += text.len();
+        Some(lines)
+    }
+
+    /// Test-only view of memoized closed-fence body bytes.
+    #[cfg(test)]
+    pub(crate) fn closed_memo_bytes(&self) -> usize {
+        self.closed_memo_bytes
+    }
+
+    /// Highlight the open block body `text` (the full body so far, append-only), reusing persisted syntect state where possible.
+    /// The caller MUST therefore pass a [`Syntect`] whose `theme` is stable for the lifetime of a given open block.
+    /// A theme swap must go through a cache reset (the streaming renderer does this in `set_style`).
+    fn highlight(
+        &mut self,
+        syn: &Syntect,
+        fence_info: &str,
+        start_in_tail: usize,
+        text: &str,
+    ) -> Option<Vec<HlLine>> {
+        // Rebuild from scratch when anything that would change the output from the very first line changes
+        // That is the language (different syntax/colors), the block position (a different block), or a non-append-only edit to the body
+        let needs_rebuild = fence_info != self.fence_info
+            || start_in_tail != self.start_in_tail
+            || !self.committed_prefix_matches(text);
+        if needs_rebuild {
+            // `syntax` is only needed to (re)seed the parser, so it is resolved here rather than on the warm path where it would be wasted work
+            let syntax = syn.find_syntax_for_fence_info(fence_info)?;
+            let highlighter = Highlighter::new(&syn.theme);
+            fence_info.clone_into(&mut self.fence_info);
+            self.start_in_tail = start_in_tail;
+            self.committed_len = 0;
+            self.committed_lines.clear();
+            self.parse_state = ParseState::new(syntax);
+            self.highlight_state = HighlightState::new(&highlighter, ScopeStack::new());
+        }
+
+        // Nothing new since the last committed `\n`: return the cached lines without constructing a `Highlighter`
+        if self.committed_len == text.len() {
+            return Some(self.committed_lines.clone());
+        }
+
+        // Walk only the not-yet-committed remainder.
+        let highlighter = Highlighter::new(&syn.theme);
+        let mut tentative: Option<HlLine> = None;
+        let Some(rest) = text.get(self.committed_len..) else {
+            return Some(self.committed_lines.clone());
+        };
+        for line in LinesWithEndings::from(rest) {
+            if line.ends_with('\n') {
+                // The line is final: highlight it once and permanently advance the persisted state
+                // On a (practically unreachable) parse error, invalidate the cache so the next pass rebuilds from scratch
+                // That avoids resuming from a now-inconsistent `parse_state` and matches the stateless batch fallback
+                let ops = match self.parse_state.parse_line(line, &syn.syntax_set) {
+                    Ok(ops) => ops,
+                    Err(_) => {
+                        self.fence_info.clear();
+                        return None;
+                    }
+                };
+                let highlighted =
+                    HighlightIterator::new(&mut self.highlight_state, &ops, line, &highlighter)
+                        .map(|(s, t)| (s, t.to_string()))
+                        .collect();
+                self.committed_lines.push(highlighted);
+                self.committed_len += line.len();
+            } else {
+                // The trailing line has no `\n` yet: it is still streaming and may be extended by the next push
+                // Highlight it on CLONES so the committed state stays anchored at the last `\n`
+                let mut parse_state = self.parse_state.clone();
+                let mut highlight_state = self.highlight_state.clone();
+                let ops = match parse_state.parse_line(line, &syn.syntax_set) {
+                    Ok(ops) => ops,
+                    Err(_) => {
+                        self.fence_info.clear();
+                        return None;
+                    }
+                };
+                tentative = Some(
+                    HighlightIterator::new(&mut highlight_state, &ops, line, &highlighter)
+                        .map(|(s, t)| (s, t.to_string()))
+                        .collect(),
+                );
+            }
+        }
+
+        // TODO: this clone keeps the open-block RETURN at O(lines)/pass = O(lines^2)/stream
+        // It only copies precomputed style spans; the expensive syntect parse/highlight CPU is already O(N) total
+        // The surrounding tail render and url_scan are likewise O(N)/pass, so this is tracked as an accepted residual, not a regression
+        let mut out = self.committed_lines.clone();
+        if let Some(last) = tentative {
+            out.push(last);
+        }
+        Some(out)
+    }
+
+    /// Whether the committed prefix is still a prefix of `text` (append-only safety check).
+    /// Allocation-free: walks the stored styled segments, whose texts concatenate back to the original first `committed_len` bytes.
+    fn committed_prefix_matches(&self, text: &str) -> bool {
+        if self.committed_len > text.len() {
+            return false;
+        }
+        let bytes = text.as_bytes();
+        let mut pos = 0;
+        for line in &self.committed_lines {
+            for (_, piece) in line {
+                let end = pos + piece.len();
+                if bytes.get(pos..end) != Some(piece.as_bytes()) {
+                    return false;
+                }
+                pos = end;
+            }
+        }
+        pos == self.committed_len
+    }
+}
+
