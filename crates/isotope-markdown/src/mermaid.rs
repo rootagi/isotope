@@ -3259,3 +3259,116 @@ fn route_back_lr(canvas: &mut Canvas, from: &Placed, to: &Placed, edge: &Edge, l
     }
 }
 
+fn place_label(canvas: &mut Canvas, label: &str, row: usize, start_x: usize) {
+    if row >= canvas.h {
+        return;
+    }
+    let text = fit_label(label, MAX_LABEL);
+    let mut x = start_x;
+    for c in text.chars() {
+        let cw = char_width(c).max(1);
+        if x + cw > canvas.w {
+            break;
+        }
+        let blocked = (0..cw).any(|k| {
+            let i = canvas.idx(x + k, row);
+            canvas.ch.get(i).is_some_and(|&c| c != ' ')
+                || canvas.mask.get(i).is_some_and(|&m| m != 0)
+                || canvas.occupied.get(i) == Some(&true)
+        });
+        if blocked {
+            break;
+        }
+        canvas.set(x, row, c, Cls::EdgeLabel);
+        for k in 1..cw {
+            canvas.set(x + k, row, CONT, Cls::EdgeLabel);
+        }
+        x += cw;
+    }
+}
+
+fn compute_ranks(graph: &Graph) -> Vec<usize> {
+    let n = graph.nodes.len();
+    let mut children: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut indeg = vec![0usize; n];
+    for e in &graph.edges {
+        if e.from != e.to {
+            if let Some(ch) = children.get_mut(e.from) {
+                ch.push(e.to);
+            }
+            if let Some(d) = indeg.get_mut(e.to) {
+                *d += 1;
+            }
+        }
+    }
+
+    let mut color = vec![0u8; n];
+    let mut dag: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut order: Vec<usize> = Vec::with_capacity(n);
+
+    let roots: Vec<usize> = (0..n).filter(|&i| indeg.get(i) == Some(&0)).collect();
+    for start in roots.iter().copied().chain(0..n) {
+        if color.get(start) == Some(&0) {
+            dfs_dag(start, &children, &mut color, &mut dag, &mut order);
+        }
+    }
+
+    let mut rank = vec![0usize; n];
+    for &u in order.iter().rev() {
+        let Some(vs) = dag.get(u) else {
+            continue;
+        };
+        for &v in vs {
+            let Some(&ru) = rank.get(u) else {
+                continue;
+            };
+            if let Some(rv) = rank.get_mut(v) {
+                *rv = (*rv).max(ru + 1);
+            }
+        }
+    }
+    rank
+}
+
+fn dfs_dag(
+    start: usize,
+    children: &[Vec<usize>],
+    color: &mut [u8],
+    dag: &mut [Vec<usize>],
+    order: &mut Vec<usize>,
+) {
+    let mut stack: Vec<(usize, usize)> = vec![(start, 0)];
+    if let Some(c) = color.get_mut(start) {
+        *c = 1;
+    }
+    while let Some(frame) = stack.last_mut() {
+        let u = frame.0;
+        let kids = children.get(u).map(|c| c.as_slice()).unwrap_or(&[]);
+        if frame.1 < kids.len() {
+            let Some(&v) = kids.get(frame.1) else {
+                break;
+            };
+            frame.1 += 1;
+            if color.get(v) == Some(&1) {
+                continue;
+            }
+            if let Some(d) = dag.get_mut(u) {
+                d.push(v);
+            }
+            if color.get(v) == Some(&0) {
+                if let Some(c) = color.get_mut(v) {
+                    *c = 1;
+                }
+                stack.push((v, 0));
+            }
+        } else {
+            if let Some(c) = color.get_mut(u) {
+                *c = 2;
+            }
+            order.push(u);
+            stack.pop();
+        }
+    }
+}
+
+const SEQ_GAP: usize = 5;
