@@ -1717,3 +1717,55 @@ impl Canvas {
     }
 }
 
+fn style_for(cls: Cls, styles: &MermaidStyles) -> Style {
+    match cls {
+        Cls::Empty => Style::default(),
+        Cls::Border => styles.border,
+        Cls::Text => styles.node_text,
+        Cls::Edge => styles.edge,
+        Cls::EdgeLabel => styles.edge_label,
+    }
+}
+
+fn mask_char(mask: u8) -> char {
+    match mask {
+        0 => ' ',
+        m if m == U || m == D || m == U | D => '│',
+        m if m == L || m == R || m == L | R => '─',
+        m if m == D | R => '┌',
+        m if m == D | L => '┐',
+        m if m == U | R => '└',
+        m if m == U | L => '┘',
+        m if m == U | D | R => '├',
+        m if m == U | D | L => '┤',
+        m if m == D | L | R => '┬',
+        m if m == U | L | R => '┴',
+        _ => '┼',
+    }
+}
+
+fn dotted_char(c: char) -> char {
+    match c {
+        '─' => '╌',
+        '│' => '╎',
+        other => other,
+    }
+}
+
+fn thick_char(c: char) -> char {
+    match c {
+        '─' => '━',
+        '│' => '┃',
+        '┌' => '┏',
+        '┐' => '┓',
+        '└' => '┗',
+        '┘' => '┛',
+        '├' => '┣',
+        '┤' => '┫',
+        '┬' => '┳',
+        '┴' => '┻',
+        '┼' => '╋',
+        other => other,
+    }
+}
+
