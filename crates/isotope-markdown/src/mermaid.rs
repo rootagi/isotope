@@ -1341,3 +1341,49 @@ fn parse_er(src: &str) -> Option<(Graph, Vec<ClassInfo>)> {
     Some((graph, infos))
 }
 
+fn er_entity(graph: &mut Graph, infos: &mut Vec<ClassInfo>, token: &str) -> Option<usize> {
+    let idx = if let Some(open) = token.find('[') {
+        let id = token.get(..open)?;
+        let label = clean_label(token.get(open + 1..)?.trim_end_matches(']'));
+        if id.is_empty() || label.is_empty() {
+            return None;
+        }
+        graph.node_label(id, &label)?
+    } else {
+        graph.node_index(token, None, Shape::Rect)?
+    };
+    sync_infos(graph, infos);
+    Some(idx)
+}
+
+fn split_er_relationship(st: &str) -> Option<(&str, Option<&str>)> {
+    let (rel, label) = match st.split_once(':') {
+        Some((r, l)) => (r, Some(l.trim())),
+        None => (st, None),
+    };
+    let has_op = rel.split_whitespace().any(|t| parse_er_op(t).is_some());
+    if has_op { Some((rel, label)) } else { None }
+}
+
+fn parse_er_op(tok: &str) -> Option<(&'static str, &'static str, LineKind)> {
+    if !tok.is_ascii() || tok.len() != 6 {
+        return None;
+    }
+    let line = match tok.get(2..4)? {
+        "--" => LineKind::Solid,
+        ".." => LineKind::Dotted,
+        _ => return None,
+    };
+    Some((er_card(tok.get(..2)?)?, er_card(tok.get(4..6)?)?, line))
+}
+
+fn er_card(tok: &str) -> Option<&'static str> {
+    match tok {
+        "|o" | "o|" => Some("0..1"),
+        "||" => Some("1"),
+        "}o" | "o{" => Some("0..*"),
+        "}|" | "|{" => Some("1..*"),
+        _ => None,
+    }
+}
+
