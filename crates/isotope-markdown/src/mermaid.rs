@@ -3031,3 +3031,122 @@ fn wrap_label(label: &str, width: usize, max_lines: usize) -> Vec<String> {
     lines
 }
 
+fn fit_label(label: &str, inner: usize) -> String {
+    if label.width() <= inner {
+        return label.to_string();
+    }
+    let mut out = String::new();
+    let mut used = 0usize;
+    for c in label.chars() {
+        let cw = char_width(c);
+        if used + cw + 1 > inner {
+            break;
+        }
+        out.push(c);
+        used += cw;
+    }
+    out.push('…');
+    out
+}
+
+fn draw_box(canvas: &mut Canvas, p: &Placed, lines: &[String], shape: Shape) {
+    let (x, y, w, h) = (p.x, p.y, p.w, p.h);
+    let right = x + w - 1;
+    let bottom = y + h - 1;
+
+    let (tl, tr, bl, br) = match shape {
+        Shape::Round | Shape::Diamond => ('╭', '╮', '╰', '╯'),
+        Shape::Rect => ('┌', '┐', '└', '┘'),
+    };
+    canvas.set(x, y, tl, Cls::Border);
+    canvas.set(right, y, tr, Cls::Border);
+    canvas.set(x, bottom, bl, Cls::Border);
+    canvas.set(right, bottom, br, Cls::Border);
+
+    for cx in (x + 1)..right {
+        canvas.add_bits(cx, y, L | R);
+        canvas.add_bits(cx, bottom, L | R);
+    }
+    for cy in (y + 1)..bottom {
+        canvas.add_bits(x, cy, U | D);
+        canvas.add_bits(right, cy, U | D);
+    }
+
+    for cy in y..=bottom {
+        for cx in x..=right {
+            let i = canvas.idx(cx, cy);
+            if let Some(occ) = canvas.occupied.get_mut(i) {
+                *occ = true;
+            }
+        }
+    }
+
+    let inner = w.saturating_sub(2 * PAD + 2).max(1);
+    for (li, line) in lines.iter().enumerate() {
+        let row = y + 1 + li;
+        let text = fit_label(line, inner);
+        let tw = text.width();
+        let text_x = x + 1 + PAD + inner.saturating_sub(tw) / 2;
+        let mut cur = text_x;
+        for c in text.chars() {
+            let cw = char_width(c).max(1);
+            canvas.set(cur, row, c, Cls::Text);
+            // Wide glyphs (CJK, emoji) own a second column; mark it as a continuation so the line builder doesn't emit a stray space
+            for k in 1..cw {
+                canvas.set(cur + k, row, CONT, Cls::Text);
+            }
+            cur += cw;
+        }
+    }
+}
+
+fn route_forward(canvas: &mut Canvas, from: &Placed, to: &Placed, edge: &Edge, bus: usize) {
+    let tx = to.cx;
+    let bx = if from.cx.abs_diff(tx) <= 1 {
+        tx
+    } else {
+        from.cx
+    };
+    let by = from.y + from.h - 1;
+    let head_row = to.y - 1;
+
+    canvas.junction(bx, by, D);
+    canvas.seg_v(bx, by, bus);
+    if bx == tx {
+        canvas.seg_v(bx, bus, head_row);
+    } else {
+        canvas.seg_h(bus, bx, tx);
+        canvas.seg_v(tx, bus, head_row);
+    }
+
+    if edge.head_to == Head::None {
+        canvas.add_bits(tx, head_row, U);
+    } else {
+        canvas.set(tx, head_row, head_glyph(edge.head_to, '▼'), Cls::Edge);
+    }
+    if edge.head_from != Head::None {
+        canvas.set(bx, by, head_glyph(edge.head_from, '▲'), Cls::Edge);
+    }
+
+    if let Some(label) = &edge.label {
+        place_label(canvas, label, head_row, tx + 1);
+    }
+}
+
+fn head_glyph(head: Head, arrow: char) -> char {
+    match head {
+        Head::Circle => 'o',
+        Head::Cross => '×',
+        Head::DiamondFill => '◆',
+        Head::DiamondOpen => '◇',
+        Head::Triangle => match arrow {
+            '▼' => '▽',
+            '▲' => '△',
+            '◄' => '◁',
+            '▶' => '▷',
+            other => other,
+        },
+        _ => arrow,
+    }
+}
+
