@@ -2632,3 +2632,145 @@ fn place_lr(
     }
 }
 
+struct RoutePlan {
+    canvas: (usize, usize),
+    band_end: Vec<usize>,
+    edge_bus: Vec<usize>,
+    lane_base: usize,
+    edge_lane: Vec<usize>,
+}
+
+fn assign_tracks(spans: &[(usize, usize, usize, usize, usize)]) -> (Vec<(usize, usize)>, usize) {
+    let mut sorted = spans.to_vec();
+    sorted.sort_unstable();
+    let mut tracks: Vec<Vec<(usize, usize, usize, usize)>> = Vec::new();
+    let mut out = Vec::with_capacity(sorted.len());
+    for &(s, e, f, t, idx) in &sorted {
+        let compatible = |members: &Vec<(usize, usize, usize, usize)>| {
+            members
+                .iter()
+                .all(|&(s2, e2, f2, t2)| e2 + 2 <= s || e + 2 <= s2 || f2 == f || t2 == t)
+        };
+        let slot = match tracks.iter().position(compatible) {
+            Some(x) => x,
+            None => {
+                tracks.push(Vec::new());
+                tracks.len() - 1
+            }
+        };
+        if let Some(track) = tracks.get_mut(slot) {
+            track.push((s, e, f, t));
+        }
+        out.push((idx, slot));
+    }
+    (out, tracks.len())
+}
+
+/// Reorder nodes within each rank to minimize edge crossings (Sugiyama-style barycenter sweeps).
+/// Alternate down/up passes sort each rank by the mean position of its forward neighbours.
+/// The pass keeps the ordering with the fewest crossings between adjacent ranks.
+fn order_ranks(by_rank: &mut [Vec<usize>], edges: &[Edge], ranks: &[usize]) {
+    let n = ranks.len();
+    if by_rank.len() < 2 || n < 3 {
+        return;
+    }
+    let mut parents: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut children: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for e in edges {
+        if e.from != e.to
+            && ranks
+                .get(e.to)
+                .zip(ranks.get(e.from))
+                .is_some_and(|(&rt, &rf)| rt > rf)
+        {
+            if let Some(p) = parents.get_mut(e.to) {
+                p.push(e.from);
+            }
+            if let Some(c) = children.get_mut(e.from) {
+                c.push(e.to);
+            }
+        }
+    }
+
+    let mut pos = vec![0usize; n];
+    let set_pos = |by_rank: &[Vec<usize>], pos: &mut Vec<usize>| {
+        for row in by_rank {
+            for (i, &v) in row.iter().enumerate() {
+                if let Some(slot) = pos.get_mut(v) {
+                    *slot = i;
+                }
+            }
+        }
+    };
+    set_pos(by_rank, &mut pos);
+
+    let mut best: Vec<Vec<usize>> = by_rank.to_vec();
+    let mut best_crossings = count_crossings(edges, ranks, &pos);
+    if best_crossings == 0 {
+        return;
+    }
+
+    for it in 0..8 {
+        if it % 2 == 0 {
+            for row in by_rank.iter_mut().skip(1) {
+                sort_by_barycenter(row, &parents, &pos);
+                for (i, &v) in row.iter().enumerate() {
+                    if let Some(slot) = pos.get_mut(v) {
+                        *slot = i;
+                    }
+                }
+            }
+        } else {
+            let Some(prefix) = by_rank
+                .len()
+                .checked_sub(1)
+                .and_then(|last| by_rank.get_mut(..last))
+            else {
+                continue;
+            };
+            for row in prefix.iter_mut().rev() {
+                sort_by_barycenter(row, &children, &pos);
+                for (i, &v) in row.iter().enumerate() {
+                    if let Some(slot) = pos.get_mut(v) {
+                        *slot = i;
+                    }
+                }
+            }
+        }
+        let crossings = count_crossings(edges, ranks, &pos);
+        if crossings < best_crossings {
+            best_crossings = crossings;
+            best = by_rank.to_vec();
+        }
+        if best_crossings == 0 {
+            break;
+        }
+    }
+
+    for (row, b) in by_rank.iter_mut().zip(best) {
+        *row = b;
+    }
+}
+
+fn sort_by_barycenter(row: &mut [usize], neigh: &[Vec<usize>], pos: &[usize]) {
+    let mut keyed: Vec<(f64, usize)> = row
+        .iter()
+        .map(|&v| {
+            let key = match neigh.get(v) {
+                Some(ns) if !ns.is_empty() => {
+                    ns.iter()
+                        .filter_map(|&u| pos.get(u).map(|&p| p as f64))
+                        .sum::<f64>()
+                        / ns.len() as f64
+                }
+                _ => pos.get(v).copied().unwrap_or(0) as f64,
+            };
+            (key, v)
+        })
+        .collect();
+    keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (slot, (_, v)) in row.iter_mut().zip(keyed) {
+        *slot = v;
+    }
+}
+
