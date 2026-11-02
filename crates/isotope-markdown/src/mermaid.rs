@@ -1440,3 +1440,16 @@ fn render_class(
 
 const U: u8 = 1;
 const D: u8 = 2;
+const L: u8 = 4;
+const R: u8 = 8;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Cls {
+    Empty,
+    Border,
+    Text,
+    Edge,
+    EdgeLabel,
+}
+
+const STY_DOT: u8 = 1;
