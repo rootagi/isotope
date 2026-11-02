@@ -952,3 +952,159 @@ fn parse_state_desc(st: &str, graph: &mut Graph) -> Option<()> {
     Some(())
 }
 
+const MAX_MEMBERS: usize = 8;
+const CLASS_OPS: &[(&str, Head, Head, LineKind)] = &[
+    ("<|--", Head::Triangle, Head::None, LineKind::Solid),
+    ("--|>", Head::None, Head::Triangle, LineKind::Solid),
+    ("<|..", Head::Triangle, Head::None, LineKind::Dotted),
+    ("..|>", Head::None, Head::Triangle, LineKind::Dotted),
+    ("*--", Head::DiamondFill, Head::None, LineKind::Solid),
+    ("--*", Head::None, Head::DiamondFill, LineKind::Solid),
+    ("o--", Head::DiamondOpen, Head::None, LineKind::Solid),
+    ("--o", Head::None, Head::DiamondOpen, LineKind::Solid),
+    ("<--", Head::Arrow, Head::None, LineKind::Solid),
+    ("-->", Head::None, Head::Arrow, LineKind::Solid),
+    ("<..", Head::Arrow, Head::None, LineKind::Dotted),
+    ("..>", Head::None, Head::Arrow, LineKind::Dotted),
+    ("--", Head::None, Head::None, LineKind::Solid),
+    ("..", Head::None, Head::None, LineKind::Dotted),
+];
+
+#[derive(Default, Clone)]
+struct ClassInfo {
+    annotation: Option<String>,
+    attrs: Vec<String>,
+    methods: Vec<String>,
+}
+
+fn parse_class(src: &str) -> Option<(Graph, Vec<ClassInfo>)> {
+    let mut statements: Vec<String> = Vec::new();
+    for raw_line in src.lines() {
+        split_statements(raw_line, &mut statements);
+    }
+    let header = statements.first()?;
+    if !header
+        .split_whitespace()
+        .next()?
+        .to_ascii_lowercase()
+        .starts_with("classdiagram")
+    {
+        return None;
+    }
+
+    let mut graph = Graph {
+        nodes: Vec::new(),
+        edges: Vec::new(),
+        index: HashMap::new(),
+        groups: Vec::new(),
+        node_group: Vec::new(),
+        cur_group: None,
+        over_cap: false,
+        dir: Dir::Down,
+    };
+    let mut infos: Vec<ClassInfo> = Vec::new();
+    let mut cur_class: Option<usize> = None;
+
+    for st in statements.iter().skip(1) {
+        if let Some(ci) = cur_class {
+            if st == "}" {
+                cur_class = None;
+            } else if let Some(info) = infos.get_mut(ci) {
+                push_member(info, st);
+            }
+            continue;
+        }
+        let first = st.split_whitespace().next().unwrap_or("");
+        match first.to_ascii_lowercase().as_str() {
+            "direction" => {
+                graph.dir = match st
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("")
+                    .to_ascii_uppercase()
+                    .as_str()
+                {
+                    "LR" => Dir::Right,
+                    "RL" => Dir::Left,
+                    "BT" => Dir::Up,
+                    _ => Dir::Down,
+                };
+                continue;
+            }
+            "note" | "callback" | "click" | "link" | "style" | "cssclass" | "classdef"
+            | "namespace" | "}" => continue,
+            "class" => {
+                let Some(rest) = st.get("class".len()..) else {
+                    continue;
+                };
+                let rest = rest.trim();
+                let (name, open) = match rest.strip_suffix('{') {
+                    Some(n) => (n.trim(), true),
+                    None => (rest, false),
+                };
+                if name.is_empty() || name.contains(char::is_whitespace) {
+                    return None;
+                }
+                let idx = graph.node_index(name, None, Shape::Rect)?;
+                sync_infos(&graph, &mut infos);
+                if open {
+                    cur_class = Some(idx);
+                }
+                continue;
+            }
+            _ => {}
+        }
+        if let Some(ann) = st.strip_prefix("<<") {
+            let (ann, rest) = ann.split_once(">>")?;
+            let name = rest.trim();
+            if name.is_empty() || name.contains(char::is_whitespace) {
+                return None;
+            }
+            let idx = graph.node_index(name, None, Shape::Rect)?;
+            sync_infos(&graph, &mut infos);
+            if let Some(info) = infos.get_mut(idx) {
+                info.annotation = Some(ann.trim().to_string());
+            }
+            continue;
+        }
+        if let Some((from, to, head_from, head_to, line, label)) = parse_class_relation(st) {
+            let f = graph.node_index(&from, None, Shape::Rect)?;
+            sync_infos(&graph, &mut infos);
+            let t = graph.node_index(&to, None, Shape::Rect)?;
+            sync_infos(&graph, &mut infos);
+            if graph.edges.len() >= MAX_EDGES {
+                return None;
+            }
+            graph.edges.push(Edge {
+                from: f,
+                to: t,
+                label,
+                head_to,
+                head_from,
+                line,
+            });
+            continue;
+        }
+        if let Some((id, member)) = st.split_once(':') {
+            let id = id.trim();
+            let member = member.trim();
+            if id.is_empty() || id.contains(char::is_whitespace) || member.is_empty() {
+                return None;
+            }
+            let idx = graph.node_index(id, None, Shape::Rect)?;
+            sync_infos(&graph, &mut infos);
+            if let Some(info) = infos.get_mut(idx) {
+                push_member(info, member);
+            }
+            continue;
+        }
+        return None;
+    }
+
+    if graph.nodes.is_empty() {
+        return None;
+    }
+    sync_infos(&graph, &mut infos);
+    Some((graph, infos))
+}
+
