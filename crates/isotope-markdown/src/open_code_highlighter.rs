@@ -29,3 +29,6 @@ use syntect::util::LinesWithEndings;
 
 use crate::syntax::{Syntect, syntax_highlight_raw};
 
+/// Per-line highlight output: styled `(style, text)` segments for one line.
+type HlLine = Vec<(SyntectStyle, String)>;
+
