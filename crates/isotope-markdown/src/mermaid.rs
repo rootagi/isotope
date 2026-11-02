@@ -1840,3 +1840,225 @@ struct NodeSizes {
     self_label_w: Vec<usize>,
 }
 
+fn layout_flowchart(
+    graph: &Graph,
+    styles: &MermaidStyles,
+    max_width: Option<usize>,
+) -> Result<MermaidArt, Oversize> {
+    let extras: Vec<NodeExtra> = (0..graph.nodes.len()).map(|_| NodeExtra::Plain).collect();
+    let mut canvas = layout_canvas(graph, &extras, max_width)?;
+    match graph.dir {
+        Dir::Up => canvas.flip_vertical(),
+        Dir::Left => canvas.flip_horizontal(),
+        _ => {}
+    }
+    let (styled_lines, plain_lines) = canvas.to_lines(styles);
+    Ok(MermaidArt {
+        styled_lines,
+        plain_lines,
+    })
+}
+
+enum NodeExtra {
+    Plain,
+    Frame(Canvas),
+    Compartments(Vec<Vec<String>>),
+}
+
+fn layout_canvas(
+    graph: &Graph,
+    extras: &[NodeExtra],
+    max_width: Option<usize>,
+) -> Result<Canvas, Oversize> {
+    let n = graph.nodes.len();
+    if n == 0 {
+        return Err(Oversize::Cells);
+    }
+
+    let ranks = compute_ranks(graph);
+    let max_rank = *ranks.iter().max().unwrap_or(&0);
+
+    let mut by_rank: Vec<Vec<usize>> = vec![Vec::new(); max_rank + 1];
+    for (idx, &r) in ranks.iter().enumerate() {
+        if let Some(row) = by_rank.get_mut(r) {
+            row.push(idx);
+        }
+    }
+    order_ranks(&mut by_rank, &graph.edges, &ranks);
+
+    let wrapped: Vec<Vec<String>> = graph
+        .nodes
+        .iter()
+        .map(|node| wrap_label(&node.label, WRAP_WIDTH, MAX_LINES))
+        .collect();
+    let mut box_w: Vec<usize> = extras
+        .iter()
+        .zip(graph.nodes.iter())
+        .zip(wrapped.iter())
+        .map(|((extra, node), wrap)| match extra {
+            NodeExtra::Frame(sub) => {
+                let title_w = fit_label(&node.label, WRAP_WIDTH).width();
+                (sub.w + 2).max(title_w + 4)
+            }
+            NodeExtra::Compartments(sections) => {
+                sections
+                    .iter()
+                    .flatten()
+                    .map(|l| l.width())
+                    .max()
+                    .unwrap_or(1)
+                    .max(1)
+                    + 2 * PAD
+                    + 2
+            }
+            NodeExtra::Plain => {
+                wrap.iter().map(|l| l.width()).max().unwrap_or(1).max(1) + 2 * PAD + 2
+            }
+        })
+        .collect();
+    let box_h: Vec<usize> = extras
+        .iter()
+        .zip(wrapped.iter())
+        .map(|(extra, wrap)| match extra {
+            NodeExtra::Frame(sub) => sub.h + 2,
+            NodeExtra::Compartments(sections) => {
+                let filled = sections.iter().filter(|s| !s.is_empty()).count();
+                sections.iter().map(|s| s.len()).sum::<usize>() + filled.saturating_sub(1) + 2
+            }
+            NodeExtra::Plain => wrap.len() + 2,
+        })
+        .collect();
+
+    let mut extra_h = vec![0usize; n];
+    let mut self_label_w = vec![0usize; n];
+    for e in &graph.edges {
+        if e.from == e.to {
+            if let Some(h) = extra_h.get_mut(e.from) {
+                *h = 2;
+            }
+            if let Some(l) = &e.label
+                && let Some(w) = self_label_w.get_mut(e.from)
+            {
+                *w = (*w).max(l.width().min(MAX_LABEL));
+            }
+        }
+    }
+    for (w, &h) in box_w.iter_mut().zip(&extra_h) {
+        if h > 0 {
+            *w = (*w).max(7);
+        }
+    }
+    let lay_w: Vec<usize> = box_w
+        .iter()
+        .zip(&self_label_w)
+        .map(|(&w, &sl)| w + if sl > 0 { 2 * (sl + 3) } else { 0 })
+        .collect();
+    let lay_h: Vec<usize> = box_h.iter().zip(&extra_h).map(|(&h, &e)| h + e).collect();
+    let sizes = NodeSizes {
+        box_w,
+        box_h,
+        lay_w,
+        lay_h,
+        extra_h,
+        self_label_w,
+    };
+
+    let mut placed: Vec<Placed> = (0..n)
+        .map(|_| Placed {
+            x: 0,
+            y: 0,
+            w: 0,
+            h: 0,
+            cx: 0,
+            cy: 0,
+            rank: 0,
+        })
+        .collect();
+
+    // BT/RL reuse the TD/LR layout, then flip the finished canvas (so text stays readable) into the bottom-up / right-to-left orientation
+    let vertical = matches!(graph.dir, Dir::Down | Dir::Up);
+    let plan = if vertical {
+        place_td(&ranks, max_rank, &by_rank, &sizes, graph, &mut placed)
+    } else {
+        place_lr(&ranks, max_rank, &by_rank, &sizes, graph, &mut placed)
+    };
+    let (canvas_w, canvas_h) = plan.canvas;
+
+    if let Some(mw) = max_width
+        && canvas_w > mw
+    {
+        return Err(Oversize::Width);
+    }
+    if canvas_w.saturating_mul(canvas_h) > MAX_CANVAS_CELLS {
+        return Err(Oversize::Cells);
+    }
+
+    let mut canvas = Canvas::new(canvas_w, canvas_h);
+    for (idx, extra) in extras.iter().enumerate() {
+        let Some(p) = placed.get(idx) else {
+            continue;
+        };
+        match extra {
+            NodeExtra::Frame(sub) => {
+                let Some(node) = graph.nodes.get(idx) else {
+                    continue;
+                };
+                draw_frame(&mut canvas, p, &node.label, sub)
+            }
+            NodeExtra::Compartments(sections) => draw_class_box(&mut canvas, p, sections),
+            NodeExtra::Plain => {
+                let Some(wrap) = wrapped.get(idx) else {
+                    continue;
+                };
+                let Some(node) = graph.nodes.get(idx) else {
+                    continue;
+                };
+                draw_box(&mut canvas, p, wrap, node.shape)
+            }
+        }
+    }
+    for (i, edge) in graph.edges.iter().enumerate() {
+        canvas.cur_style = match edge.line {
+            LineKind::Solid => STY_SOLID,
+            LineKind::Dotted => STY_DOT,
+            LineKind::Thick => STY_THICK,
+        };
+        if edge.from == edge.to {
+            if let Some(p) = placed.get(edge.from) {
+                route_self(&mut canvas, p, edge);
+            }
+            continue;
+        }
+        let (Some(from), Some(to)) = (placed.get(edge.from), placed.get(edge.to)) else {
+            continue;
+        };
+        let adjacent = to.rank == from.rank + 1;
+        let Some(&band) = plan.band_end.get(from.rank) else {
+            continue;
+        };
+        let Some(&edge_bus) = plan.edge_bus.get(i) else {
+            continue;
+        };
+        let Some(&edge_lane) = plan.edge_lane.get(i) else {
+            continue;
+        };
+        let bus = band + edge_bus;
+        let lane = plan.lane_base + edge_lane;
+        match (vertical, adjacent) {
+            (true, true) => route_forward(&mut canvas, from, to, edge, bus),
+            (true, false) => route_back(&mut canvas, from, to, edge, lane),
+            (false, true) => route_forward_lr(&mut canvas, from, to, edge, bus),
+            (false, false) => route_back_lr(&mut canvas, from, to, edge, lane),
+        }
+    }
+
+    canvas.finalize_mask();
+    Ok(canvas)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Item {
+    Node(usize),
+    Group(usize),
+}
+
