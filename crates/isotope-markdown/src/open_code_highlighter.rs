@@ -32,3 +32,8 @@ use crate::syntax::{Syntect, syntax_highlight_raw};
 /// Per-line highlight output: styled `(style, text)` segments for one line.
 type HlLine = Vec<(SyntectStyle, String)>;
 
+/// Byte budget for memoized closed-fence bodies; cleared wholesale on overflow.
+/// Sized in body bytes (not entries) because pulldown can split a list-indented fence into per-line `Event::Text` fragments.
+/// If live bodies ever exceed the budget the memo degrades to recomputing each pass, never to unbounded memory or wrong output.
+const CLOSED_MEMO_CAP_BYTES: usize = 256 * 1024;
+
