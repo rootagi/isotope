@@ -2062,3 +2062,220 @@ enum Item {
     Group(usize),
 }
 
+fn render_grouped(
+    graph: &Graph,
+    styles: &MermaidStyles,
+    max_width: Option<usize>,
+) -> Result<MermaidArt, Oversize> {
+    let mut proxy: HashMap<usize, usize> = HashMap::new();
+    for (gi, g) in graph.groups.iter().enumerate() {
+        if let Some(&ni) = graph.index.get(&g.id) {
+            proxy.insert(ni, gi);
+        }
+    }
+
+    let group_chain = |g: Option<usize>| -> Vec<usize> {
+        let mut chain = Vec::new();
+        let mut cur = g;
+        while let Some(gi) = cur {
+            chain.push(gi);
+            cur = graph.groups.get(gi).and_then(|g| g.parent);
+        }
+        chain.reverse();
+        chain
+    };
+    let endpoint = |n: usize| -> (Item, Vec<usize>) {
+        match proxy.get(&n) {
+            Some(&gi) => (
+                Item::Group(gi),
+                group_chain(graph.groups.get(gi).and_then(|g| g.parent)),
+            ),
+            None => (
+                Item::Node(n),
+                group_chain(graph.node_group.get(n).copied().flatten()),
+            ),
+        }
+    };
+
+    let mut scope_edges: HashMap<Option<usize>, Vec<(Item, Item, usize)>> = HashMap::new();
+    let mut referenced: Vec<bool> = vec![false; graph.groups.len()];
+    for (ei, e) in graph.edges.iter().enumerate() {
+        let (item_f, chain_f) = endpoint(e.from);
+        let (item_t, chain_t) = endpoint(e.to);
+        let k = chain_f
+            .iter()
+            .zip(&chain_t)
+            .take_while(|(a, b)| a == b)
+            .count();
+        let scope = k.checked_sub(1).and_then(|j| chain_f.get(j)).copied();
+        let f = chain_f.get(k).copied().map(Item::Group).unwrap_or(item_f);
+        let t = chain_t.get(k).copied().map(Item::Group).unwrap_or(item_t);
+        if let Item::Group(gi) = f
+            && let Some(flag) = referenced.get_mut(gi)
+        {
+            *flag = true;
+        }
+        if let Item::Group(gi) = t
+            && let Some(flag) = referenced.get_mut(gi)
+        {
+            *flag = true;
+        }
+        scope_edges.entry(scope).or_default().push((f, t, ei));
+    }
+
+    let mut direct_nodes: HashMap<Option<usize>, Vec<usize>> = HashMap::new();
+    for (ni, g) in graph.node_group.iter().enumerate() {
+        if !proxy.contains_key(&ni) {
+            direct_nodes.entry(*g).or_default().push(ni);
+        }
+    }
+    let mut keep = vec![false; graph.groups.len()];
+    for gi in (0..graph.groups.len()).rev() {
+        let has_nodes = direct_nodes.get(&Some(gi)).is_some_and(|v| !v.is_empty());
+        let has_children = (0..graph.groups.len()).any(|c| {
+            graph.groups.get(c).is_some_and(|g| g.parent == Some(gi)) && keep.get(c) == Some(&true)
+        });
+        if let Some(slot) = keep.get_mut(gi) {
+            *slot = has_nodes || has_children || referenced.get(gi) == Some(&true);
+        }
+    }
+
+    let mut canvas = build_scope(graph, None, &scope_edges, &direct_nodes, &keep, max_width)?;
+    match graph.dir {
+        Dir::Up => canvas.flip_vertical(),
+        Dir::Left => canvas.flip_horizontal(),
+        _ => {}
+    }
+    let (styled_lines, plain_lines) = canvas.to_lines(styles);
+    Ok(MermaidArt {
+        styled_lines,
+        plain_lines,
+    })
+}
+
+fn build_scope(
+    graph: &Graph,
+    scope: Option<usize>,
+    scope_edges: &HashMap<Option<usize>, Vec<(Item, Item, usize)>>,
+    direct_nodes: &HashMap<Option<usize>, Vec<usize>>,
+    keep: &[bool],
+    max_width: Option<usize>,
+) -> Result<Canvas, Oversize> {
+    let mut items: Vec<Item> = Vec::new();
+    if let Some(nodes) = direct_nodes.get(&scope) {
+        items.extend(nodes.iter().map(|&n| Item::Node(n)));
+    }
+    let child_groups: Vec<usize> = (0..graph.groups.len())
+        .filter(|&gi| {
+            graph.groups.get(gi).is_some_and(|g| g.parent == scope) && keep.get(gi) == Some(&true)
+        })
+        .collect();
+    items.extend(child_groups.iter().map(|&gi| Item::Group(gi)));
+
+    if items.is_empty() {
+        return Ok(Canvas::new(1, 1));
+    }
+
+    let mut index_of: HashMap<Item, usize> = HashMap::new();
+    let mut nodes: Vec<Node> = Vec::new();
+    let mut extras: Vec<NodeExtra> = Vec::new();
+    for item in &items {
+        index_of.insert(*item, nodes.len());
+        match item {
+            Item::Node(ni) => {
+                let Some(node) = graph.nodes.get(*ni) else {
+                    continue;
+                };
+                nodes.push(Node {
+                    label: node.label.clone(),
+                    shape: node.shape,
+                });
+                extras.push(NodeExtra::Plain);
+            }
+            Item::Group(gi) => {
+                let sub = build_scope(graph, Some(*gi), scope_edges, direct_nodes, keep, None)?;
+                let Some(group) = graph.groups.get(*gi) else {
+                    continue;
+                };
+                nodes.push(Node {
+                    label: group.label.clone(),
+                    shape: Shape::Rect,
+                });
+                extras.push(NodeExtra::Frame(sub));
+            }
+        }
+    }
+
+    let mut edges: Vec<Edge> = Vec::new();
+    if let Some(list) = scope_edges.get(&scope) {
+        for (f, t, ei) in list {
+            let (Some(&fi), Some(&ti)) = (index_of.get(f), index_of.get(t)) else {
+                continue;
+            };
+            let Some(e) = graph.edges.get(*ei) else {
+                continue;
+            };
+            edges.push(Edge {
+                from: fi,
+                to: ti,
+                label: e.label.clone(),
+                head_to: e.head_to,
+                head_from: e.head_from,
+                line: e.line,
+            });
+        }
+    }
+
+    let synth = Graph {
+        nodes,
+        edges,
+        index: HashMap::new(),
+        groups: Vec::new(),
+        node_group: Vec::new(),
+        cur_group: None,
+        over_cap: false,
+        dir: graph.dir,
+    };
+    layout_canvas(&synth, &extras, max_width)
+}
+
+fn draw_class_box(canvas: &mut Canvas, p: &Placed, sections: &[Vec<String>]) {
+    draw_box(canvas, p, &[], Shape::Rect);
+    let inner = p.w.saturating_sub(2 * PAD + 2).max(1);
+    let mut row = p.y + 1;
+    let mut first = true;
+    for (si, section) in sections.iter().enumerate() {
+        if section.is_empty() {
+            continue;
+        }
+        if !first {
+            canvas.set(p.x, row, '├', Cls::Border);
+            for x in (p.x + 1)..(p.x + p.w - 1) {
+                canvas.set(x, row, '─', Cls::Border);
+            }
+            canvas.set(p.x + p.w - 1, row, '┤', Cls::Border);
+            row += 1;
+        }
+        first = false;
+        for line in section {
+            let text = fit_label(line, inner);
+            let tx = if si == 0 {
+                p.x + 1 + PAD + inner.saturating_sub(text.width()) / 2
+            } else {
+                p.x + 1 + PAD
+            };
+            draw_seq_text(canvas, &text, tx, row, Cls::Text);
+            row += 1;
+        }
+    }
+}
+
+fn draw_frame(canvas: &mut Canvas, p: &Placed, title: &str, sub: &Canvas) {
+    draw_box(canvas, p, &[], Shape::Rect);
+    let t = fit_label(title, p.w.saturating_sub(4));
+    draw_seq_text(canvas, &format!(" {t} "), p.x + 1, p.y, Cls::Text);
+    let ox = p.x + 1 + (p.w - 2 - sub.w) / 2;
+    let oy = p.y + 1 + (p.h - 2 - sub.h) / 2;
+    canvas.blit(sub, ox, oy);
+}
+
