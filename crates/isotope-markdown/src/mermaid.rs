@@ -1209,3 +1209,135 @@ fn char_byte(s: &str, char_pos: usize) -> usize {
         .unwrap_or(s.len())
 }
 
+fn strip_cardinality_suffix(s: &str) -> (&str, String) {
+    let t = s.trim_end();
+    if let Some(rest) = t.strip_suffix('"')
+        && let Some(q) = rest.rfind('"')
+    {
+        let Some(left) = rest.get(..q) else {
+            return (t, String::new());
+        };
+        let Some(right) = rest.get(q + 1..) else {
+            return (t, String::new());
+        };
+        return (left.trim_end(), right.to_string());
+    }
+    (t, String::new())
+}
+
+fn strip_cardinality_prefix(s: &str) -> (&str, String) {
+    let t = s.trim_start();
+    if let Some(rest) = t.strip_prefix('"')
+        && let Some(q) = rest.find('"')
+    {
+        let Some(right) = rest.get(q + 1..) else {
+            return (t, String::new());
+        };
+        let Some(left) = rest.get(..q) else {
+            return (t, String::new());
+        };
+        return (right.trim_start(), left.to_string());
+    }
+    (t, String::new())
+}
+
+fn display_generics(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut open = false;
+    for c in s.chars() {
+        if c == '~' {
+            out.push(if open { '>' } else { '<' });
+            open = !open;
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn parse_er(src: &str) -> Option<(Graph, Vec<ClassInfo>)> {
+    let mut statements: Vec<String> = Vec::new();
+    for raw_line in src.lines() {
+        split_statements(raw_line, &mut statements);
+    }
+    let header = statements.first()?;
+    if !header
+        .split_whitespace()
+        .next()?
+        .eq_ignore_ascii_case("erdiagram")
+    {
+        return None;
+    }
+
+    let mut graph = Graph {
+        nodes: Vec::new(),
+        edges: Vec::new(),
+        index: HashMap::new(),
+        groups: Vec::new(),
+        node_group: Vec::new(),
+        cur_group: None,
+        over_cap: false,
+        dir: Dir::Down,
+    };
+    let mut infos: Vec<ClassInfo> = Vec::new();
+    let mut cur_entity: Option<usize> = None;
+
+    for st in statements.iter().skip(1) {
+        if let Some(ei) = cur_entity {
+            if st == "}" {
+                cur_entity = None;
+            } else if let Some(info) = infos.get_mut(ei) {
+                push_er_attribute(info, st);
+            }
+            continue;
+        }
+        if let Some((rel, label_part)) = split_er_relationship(st) {
+            let tokens: Vec<&str> = rel.split_whitespace().collect();
+            let [lhs, op, rhs] = tokens.as_slice() else {
+                return None;
+            };
+            let (card_l, card_r, line) = parse_er_op(op)?;
+            let f = er_entity(&mut graph, &mut infos, lhs)?;
+            let t = er_entity(&mut graph, &mut infos, rhs)?;
+            if graph.edges.len() >= MAX_EDGES {
+                return None;
+            }
+            let rel_label = label_part.map(clean_label).unwrap_or_default();
+            let label = non_empty(
+                [card_l.to_string(), rel_label, card_r.to_string()]
+                    .iter()
+                    .filter(|s| !s.is_empty())
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            );
+            graph.edges.push(Edge {
+                from: f,
+                to: t,
+                label,
+                head_to: Head::None,
+                head_from: Head::None,
+                line,
+            });
+            continue;
+        }
+        let (decl, open) = match st.strip_suffix('{') {
+            Some(d) => (d.trim(), true),
+            None => (st.as_str(), false),
+        };
+        if decl.is_empty() || decl.split_whitespace().count() != 1 {
+            return None;
+        }
+        let idx = er_entity(&mut graph, &mut infos, decl)?;
+        if open {
+            cur_entity = Some(idx);
+        }
+    }
+
+    if graph.nodes.is_empty() {
+        return None;
+    }
+    sync_infos(&graph, &mut infos);
+    Some((graph, infos))
+}
+
