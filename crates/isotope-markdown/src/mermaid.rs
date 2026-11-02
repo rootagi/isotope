@@ -1453,3 +1453,267 @@ enum Cls {
 }
 
 const STY_DOT: u8 = 1;
+const STY_THICK: u8 = 2;
+const STY_SOLID: u8 = 4;
+
+struct Canvas {
+    w: usize,
+    h: usize,
+    ch: Vec<char>,
+    cls: Vec<Cls>,
+    mask: Vec<u8>,
+    style: Vec<u8>,
+    occupied: Vec<bool>,
+    cur_style: u8,
+}
+
+impl Canvas {
+    fn new(w: usize, h: usize) -> Self {
+        let n = w * h;
+        Self {
+            w,
+            h,
+            ch: vec![' '; n],
+            cls: vec![Cls::Empty; n],
+            mask: vec![0; n],
+            style: vec![0; n],
+            occupied: vec![false; n],
+            cur_style: STY_SOLID,
+        }
+    }
+
+    fn idx(&self, x: usize, y: usize) -> usize {
+        y * self.w + x
+    }
+
+    fn set(&mut self, x: usize, y: usize, c: char, cls: Cls) {
+        if x >= self.w || y >= self.h {
+            return;
+        }
+        let i = self.idx(x, y);
+        if let Some(ch) = self.ch.get_mut(i) {
+            *ch = c;
+        }
+        if let Some(cl) = self.cls.get_mut(i) {
+            *cl = cls;
+        }
+    }
+
+    fn add_bits(&mut self, x: usize, y: usize, bits: u8) {
+        if x >= self.w || y >= self.h {
+            return;
+        }
+        let i = self.idx(x, y);
+        if self.occupied.get(i) == Some(&true) {
+            return;
+        }
+        if let Some(mask) = self.mask.get_mut(i) {
+            *mask |= bits;
+        }
+        if let Some(style) = self.style.get_mut(i) {
+            *style |= self.cur_style;
+        }
+        if let Some(cls) = self.cls.get_mut(i)
+            && *cls != Cls::Border
+        {
+            *cls = Cls::Edge;
+        }
+    }
+
+    fn blit(&mut self, sub: &Canvas, ox: usize, oy: usize) {
+        for sy in 0..sub.h {
+            for sx in 0..sub.w {
+                let (x, y) = (ox + sx, oy + sy);
+                if x >= self.w || y >= self.h {
+                    continue;
+                }
+                let si = sub.idx(sx, sy);
+                let di = self.idx(x, y);
+                let Some(&ch) = sub.ch.get(si) else {
+                    continue;
+                };
+                let Some(&cls) = sub.cls.get(si) else {
+                    continue;
+                };
+                let Some(&style) = sub.style.get(si) else {
+                    continue;
+                };
+                if let Some(dch) = self.ch.get_mut(di) {
+                    *dch = ch;
+                }
+                if let Some(dcl) = self.cls.get_mut(di) {
+                    *dcl = cls;
+                }
+                if let Some(dst) = self.style.get_mut(di) {
+                    *dst = style;
+                }
+                if let Some(occ) = self.occupied.get_mut(di) {
+                    *occ = true;
+                }
+            }
+        }
+    }
+
+    fn junction(&mut self, x: usize, y: usize, bits: u8) {
+        if x >= self.w || y >= self.h {
+            return;
+        }
+        let i = self.idx(x, y);
+        if let Some(mask) = self.mask.get_mut(i) {
+            *mask |= bits;
+        }
+        if let Some(cls) = self.cls.get_mut(i)
+            && *cls != Cls::Border
+        {
+            *cls = Cls::Edge;
+        }
+    }
+
+    fn seg_v(&mut self, x: usize, y0: usize, y1: usize) {
+        let (a, b) = (y0.min(y1), y0.max(y1));
+        for y in a..=b {
+            let mut bits = 0;
+            if y > a {
+                bits |= U;
+            }
+            if y < b {
+                bits |= D;
+            }
+            self.add_bits(x, y, bits);
+        }
+    }
+
+    fn seg_h(&mut self, y: usize, x0: usize, x1: usize) {
+        let (a, b) = (x0.min(x1), x0.max(x1));
+        for x in a..=b {
+            let mut bits = 0;
+            if x > a {
+                bits |= L;
+            }
+            if x < b {
+                bits |= R;
+            }
+            self.add_bits(x, y, bits);
+        }
+    }
+
+    fn finalize_mask(&mut self) {
+        for i in 0..self.ch.len() {
+            let Some(&mask) = self.mask.get(i) else {
+                continue;
+            };
+            if mask != 0 && self.ch.get(i) == Some(&' ') {
+                let c = mask_char(mask);
+                let drawn = match self.style.get(i).copied() {
+                    Some(STY_DOT) => dotted_char(c),
+                    Some(STY_THICK) => thick_char(c),
+                    _ => c,
+                };
+                if let Some(ch) = self.ch.get_mut(i) {
+                    *ch = drawn;
+                }
+            }
+        }
+    }
+
+    /// Mirror top-to-bottom for `BT` (rows reorder; within-row text is unaffected, so labels stay readable).
+    /// Box-drawing glyphs flip too.
+    fn flip_vertical(&mut self) {
+        for y in 0..self.h / 2 {
+            let y2 = self.h - 1 - y;
+            for x in 0..self.w {
+                let (i, j) = (self.idx(x, y), self.idx(x, y2));
+                self.ch.swap(i, j);
+                self.cls.swap(i, j);
+            }
+        }
+        for c in self.ch.iter_mut() {
+            *c = flip_glyph_v(*c);
+        }
+    }
+
+    /// Mirror left-to-right for `RL`.
+    /// Mirroring reverses each row, so after flipping glyphs we reverse each text/label run back to reading order.
+    fn flip_horizontal(&mut self) {
+        for y in 0..self.h {
+            for x in 0..self.w / 2 {
+                let x2 = self.w - 1 - x;
+                let (i, j) = (self.idx(x, y), self.idx(x2, y));
+                self.ch.swap(i, j);
+                self.cls.swap(i, j);
+            }
+        }
+        for c in self.ch.iter_mut() {
+            *c = flip_glyph_h(*c);
+        }
+        for y in 0..self.h {
+            let mut x = 0;
+            while x < self.w {
+                let Some(&cls) = self.cls.get(self.idx(x, y)) else {
+                    break;
+                };
+                if cls == Cls::Text || cls == Cls::EdgeLabel {
+                    let start = self.idx(x, y);
+                    while x < self.w && self.cls.get(self.idx(x, y)) == Some(&cls) {
+                        x += 1;
+                    }
+                    let end = self.idx(x, y);
+                    if let Some(run) = self.ch.get_mut(start..end) {
+                        run.reverse();
+                    }
+                } else {
+                    x += 1;
+                }
+            }
+        }
+    }
+
+    fn to_lines(&self, styles: &MermaidStyles) -> (Vec<Line<'static>>, Vec<String>) {
+        let mut styled = Vec::with_capacity(self.h);
+        let mut plain = Vec::with_capacity(self.h);
+        for y in 0..self.h {
+            let mut last = self.w;
+            for x in (0..self.w).rev() {
+                let Some(&c) = self.ch.get(self.idx(x, y)) else {
+                    continue;
+                };
+                if c != ' ' && c != CONT {
+                    last = x + 1;
+                    break;
+                }
+            }
+            let mut spans: Vec<Span<'static>> = Vec::new();
+            let mut plain_row = String::new();
+            let mut run = String::new();
+            let mut run_cls = Cls::Empty;
+            for x in 0..last {
+                let i = self.idx(x, y);
+                let Some(&c) = self.ch.get(i) else {
+                    continue;
+                };
+                if c == CONT {
+                    continue;
+                }
+                let Some(&cls) = self.cls.get(i) else {
+                    continue;
+                };
+                plain_row.push(c);
+                if cls != run_cls && !run.is_empty() {
+                    spans.push(Span::styled(
+                        std::mem::take(&mut run),
+                        style_for(run_cls, styles),
+                    ));
+                }
+                run_cls = cls;
+                run.push(c);
+            }
+            if !run.is_empty() {
+                spans.push(Span::styled(run, style_for(run_cls, styles)));
+            }
+            styled.push(Line::from(spans));
+            plain.push(plain_row.trim_end().to_string());
+        }
+        (styled, plain)
+    }
+}
+
