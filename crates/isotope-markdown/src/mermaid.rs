@@ -3412,3 +3412,173 @@ enum SeqItem {
     },
 }
 
+struct Sequence {
+    labels: Vec<String>,
+    index: HashMap<String, usize>,
+    items: Vec<SeqItem>,
+}
+
+impl Sequence {
+    fn participant(&mut self, id: &str, label: Option<&str>) -> Option<usize> {
+        if let Some(&i) = self.index.get(id) {
+            if let Some(label) = label
+                && let Some(slot) = self.labels.get_mut(i)
+            {
+                *slot = label.to_string();
+            }
+            return Some(i);
+        }
+        if self.labels.len() >= MAX_NODES {
+            return None;
+        }
+        self.index.insert(id.to_string(), self.labels.len());
+        self.labels.push(label.unwrap_or(id).to_string());
+        Some(self.labels.len() - 1)
+    }
+}
+
+fn parse_sequence(src: &str) -> Option<Sequence> {
+    let mut statements: Vec<String> = Vec::new();
+    for raw_line in src.lines() {
+        split_statements(raw_line, &mut statements);
+    }
+    let header = statements.first()?;
+    if !header
+        .split_whitespace()
+        .next()?
+        .eq_ignore_ascii_case("sequencediagram")
+    {
+        return None;
+    }
+
+    let mut seq = Sequence {
+        labels: Vec::new(),
+        index: HashMap::new(),
+        items: Vec::new(),
+    };
+    let mut autonumber = false;
+    let mut msg_count = 0usize;
+    let mut blocks: Vec<bool> = Vec::new();
+
+    for st in statements.iter().skip(1) {
+        let first = st.split_whitespace().next().unwrap_or("");
+        match first.to_ascii_lowercase().as_str() {
+            "participant" | "actor" => {
+                let Some(rest) = st.get(first.len()..) else {
+                    continue;
+                };
+                let rest = rest.trim();
+                if rest.is_empty() {
+                    return None;
+                }
+                let (id, label) = match rest.split_once(" as ") {
+                    Some((id, label)) => (id.trim(), Some(clean_label(label))),
+                    None => (rest, None),
+                };
+                seq.participant(id, label.as_deref())?;
+            }
+            "autonumber" => autonumber = true,
+            "activate" | "deactivate" | "create" | "destroy" | "title" | "acctitle"
+            | "accdescr" | "links" | "link" | "properties" => {}
+            "note" => {
+                let Some(rest) = st.get(first.len()..) else {
+                    continue;
+                };
+                let rest = rest.trim();
+                let (text_part, anchor) = parse_note_anchor(rest, &mut seq)?;
+                if seq.items.len() >= MAX_EDGES {
+                    return None;
+                }
+                seq.items.push(SeqItem::Note {
+                    anchor,
+                    text: text_part,
+                });
+            }
+            "loop" | "alt" | "opt" | "par" | "critical" | "break" | "else" | "and" | "option" => {
+                if matches!(
+                    first.to_ascii_lowercase().as_str(),
+                    "else" | "and" | "option"
+                ) {
+                    if blocks.last() != Some(&true) {
+                        continue;
+                    }
+                } else {
+                    blocks.push(true);
+                }
+                if seq.items.len() >= MAX_EDGES {
+                    return None;
+                }
+                seq.items.push(SeqItem::Divider {
+                    text: decode_html_entities(st),
+                });
+            }
+            "rect" | "box" => blocks.push(false),
+            "end" => {
+                if blocks.pop() == Some(true) {
+                    if seq.items.len() >= MAX_EDGES {
+                        return None;
+                    }
+                    seq.items.push(SeqItem::Divider {
+                        text: "end".to_string(),
+                    });
+                }
+            }
+            _ => {
+                let (from, to, mut text, dashed, head) = parse_seq_message(st, &mut seq)?;
+                if autonumber {
+                    msg_count += 1;
+                    text = Some(match text {
+                        Some(t) => format!("{msg_count}. {t}"),
+                        None => format!("{msg_count}."),
+                    });
+                }
+                if seq.items.len() >= MAX_EDGES {
+                    return None;
+                }
+                seq.items.push(SeqItem::Message {
+                    from,
+                    to,
+                    text,
+                    dashed,
+                    head,
+                });
+            }
+        }
+    }
+
+    if seq.labels.is_empty() {
+        return None;
+    }
+    Some(seq)
+}
+
+fn parse_note_anchor(rest: &str, seq: &mut Sequence) -> Option<(String, NoteAnchor)> {
+    let lower = rest.to_ascii_lowercase();
+    let suffix = |r: &str| rest.len().checked_sub(r.len()).and_then(|s| rest.get(s..));
+    let (ids_and_text, kind) = if let Some(r) = lower.strip_prefix("over ") {
+        (suffix(r)?, 0u8)
+    } else if let Some(r) = lower.strip_prefix("left of ") {
+        (suffix(r)?, 1)
+    } else if let Some(r) = lower.strip_prefix("right of ") {
+        (suffix(r)?, 2)
+    } else {
+        return None;
+    };
+    let (ids, text) = ids_and_text.split_once(':')?;
+    let text = decode_html_entities(text.trim());
+    let mut parts = ids.split(',').map(str::trim).filter(|s| !s.is_empty());
+    let a = seq.participant(parts.next()?, None)?;
+    let anchor = match kind {
+        0 => {
+            let b = match parts.next() {
+                Some(id) => seq.participant(id, None)?,
+                None => a,
+            };
+            NoteAnchor::Over(a.min(b), a.max(b))
+        }
+        1 => NoteAnchor::Left(a),
+        _ => NoteAnchor::Right(a),
+    };
+    Some((text, anchor))
+}
+
