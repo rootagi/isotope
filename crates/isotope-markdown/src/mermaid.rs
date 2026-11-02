@@ -1387,3 +1387,56 @@ fn er_card(tok: &str) -> Option<&'static str> {
     }
 }
 
+fn push_er_attribute(info: &mut ClassInfo, raw: &str) {
+    let mut parts: Vec<&str> = Vec::new();
+    for tok in raw.split_whitespace() {
+        if tok.starts_with('"') {
+            break;
+        }
+        parts.push(tok);
+    }
+    if parts.is_empty() {
+        return;
+    }
+    let line = decode_html_entities(&parts.join(" "));
+    if info.attrs.len() < MAX_MEMBERS {
+        info.attrs.push(line);
+    } else if info.attrs.len() == MAX_MEMBERS {
+        info.attrs.push("…".to_string());
+    }
+}
+
+fn render_class(
+    graph: &Graph,
+    infos: &[ClassInfo],
+    styles: &MermaidStyles,
+    max_width: Option<usize>,
+) -> Result<MermaidArt, Oversize> {
+    let extras: Vec<NodeExtra> = graph
+        .nodes
+        .iter()
+        .zip(infos)
+        .map(|(node, info)| {
+            let mut title = Vec::new();
+            if let Some(a) = &info.annotation {
+                title.push(format!("«{a}»"));
+            }
+            title.push(display_generics(&node.label));
+            NodeExtra::Compartments(vec![title, info.attrs.clone(), info.methods.clone()])
+        })
+        .collect();
+    let mut canvas = layout_canvas(graph, &extras, max_width)?;
+    match graph.dir {
+        Dir::Up => canvas.flip_vertical(),
+        Dir::Left => canvas.flip_horizontal(),
+        _ => {}
+    }
+    let (styled_lines, plain_lines) = canvas.to_lines(styles);
+    Ok(MermaidArt {
+        styled_lines,
+        plain_lines,
+    })
+}
+
+const U: u8 = 1;
+const D: u8 = 2;
