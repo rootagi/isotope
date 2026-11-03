@@ -44,3 +44,25 @@ pub struct CodeBlockSpan {
     pub source_byte_range: Range<usize>,
 }
 
+/// Output from rendering markdown to ratatui Lines.
+///
+/// Contains all the information needed to display rendered markdown and support copy operations back to source text.
+#[derive(Debug, Clone, Default)]
+pub struct MarkdownRenderOutput {
+    /// Rendered lines ready for display.
+    pub lines: Vec<Line<'static>>,
+
+    /// Maps each rendered line index to its source line number.
+    /// `line_source_map[rendered_line_idx]` is the source line number (0-indexed).
+    pub line_source_map: Vec<usize>,
+
+    /// Maps a cell range on a rendered line to a URL.
+    /// Links that wrap across lines produce multiple entries with the same `id` and `url`.
+    pub hyperlinks: Vec<HyperlinkTarget>,
+
+    /// Fenced code blocks discovered during rendering, in document order.
+    /// One entry per closed fenced block; see [`CodeBlockSpan`].
+    pub code_blocks: Vec<CodeBlockSpan>,
+    pub tables: Vec<TableCopyMeta>,
+}
+
