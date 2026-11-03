@@ -120,3 +120,61 @@ impl<'a> MarkdownRenderView<'a> {
     }
 }
 
+/// Map parse-time code-block metadata onto the rendered output.
+/// The renderer emits exactly one output line per body source line and never maps a non-body line into that range.
+/// Rescanning from byte 0 for every meta would be O(metas·text_len), quadratic in the number of fences on the streaming hot path.
+pub(crate) fn build_code_block_spans(
+    text: &str,
+    line_source_map: &[usize],
+    metas: Vec<CodeBlockMeta>,
+) -> Vec<CodeBlockSpan> {
+    if metas.is_empty() {
+        return Vec::new();
+    }
+
+    let bytes = text.as_bytes();
+    // Monotonic newline cursor. Each query advances from the previous position (metas ascend by body offset), so the whole pass is O(text_len).
+    // '\n' is single-byte ASCII, so byte counting is UTF-8-safe at any offset
+    let mut cursor_pos = 0usize;
+    let mut cursor_newlines = 0usize;
+    let mut newlines_before = |pos: usize| -> usize {
+        let pos = pos.min(bytes.len());
+        debug_assert!(
+            pos >= cursor_pos,
+            "metas must be processed in ascending body order",
+        );
+        while cursor_pos < pos {
+            if bytes.get(cursor_pos) == Some(&b'\n') {
+                cursor_newlines += 1;
+            }
+            cursor_pos += 1;
+        }
+        cursor_newlines
+    };
+
+    metas
+        .into_iter()
+        .map(|meta| {
+            let range = meta.body_source_range;
+            let src_first = newlines_before(range.start);
+            let output_line_range = if range.end <= range.start {
+                // Empty body: no rendered body lines. Anchor an empty range at the first output line that does not precede the body.
+                let start = line_source_map.partition_point(|&src| src < src_first);
+                start..start
+            } else {
+                // `range.end - 1` is the last body byte; its source line is the inclusive last body source line, robust to a trailing newline
+                let src_last = newlines_before(range.end - 1);
+                let start = line_source_map.partition_point(|&src| src < src_first);
+                let end = line_source_map.partition_point(|&src| src <= src_last);
+                start..end
+            };
+            CodeBlockSpan {
+                info: meta.info,
+                body: meta.body,
+                output_line_range,
+                source_byte_range: range,
+            }
+        })
+        .collect()
+}
+
