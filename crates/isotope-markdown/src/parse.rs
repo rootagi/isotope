@@ -95,3 +95,42 @@ fn anstyle_to_ratatui_color(color: anstyle::Color) -> ratatui::style::Color {
     }
 }
 
+/// Find a substring within a haystack, optionally searching outside or using rfind.
+fn find_substring(
+    haystack: &str,
+    needle: &CowStr,
+    allow_outside: bool,
+    rfind: bool,
+) -> Option<Range<usize>> {
+    if needle.is_empty() || haystack.is_empty() || needle.len() > haystack.len() {
+        return None;
+    }
+    if !allow_outside {
+        if let CowStr::Borrowed(needle) = needle {
+            let (hp, np) = (haystack.as_ptr(), needle.as_ptr());
+            unsafe {
+                let (he, ne) = (hp.add(haystack.len()), np.add(needle.len()));
+                if np >= hp && ne <= he {
+                    let offset = np.offset_from(hp) as usize;
+                    let range = offset..(offset + needle.len());
+                    if cfg!(debug_assertions) {
+                        assert_eq!(
+                            haystack.as_bytes().get(range.clone()),
+                            Some(needle.as_bytes())
+                        );
+                    }
+                    return Some(range);
+                }
+            }
+        }
+        None
+    } else {
+        if rfind {
+            haystack.rfind(needle.as_ref())
+        } else {
+            haystack.find(needle.as_ref())
+        }
+        .map(|pos| pos..(pos + needle.len()))
+    }
+}
+
