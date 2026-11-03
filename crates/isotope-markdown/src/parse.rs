@@ -2132,3 +2132,21 @@ pub struct ParsedMarkdown<'a, 'b> {
     pub(crate) next_link_id: u32,
 }
 
+impl<'a, 'b> ParsedMarkdown<'a, 'b> {
+    pub fn new(
+        text: &'a str,
+        ms: MarkdownStyle,
+        buffers: &'b mut MarkdownBuffers,
+        last_checkpoint: Option<(CheckpointKind, usize)>,
+        next_link_id: u32,
+    ) -> Self {
+        Self {
+            text,
+            ms,
+            buffers,
+            last_checkpoint,
+            next_link_id,
+        }
+    }
+}
+
