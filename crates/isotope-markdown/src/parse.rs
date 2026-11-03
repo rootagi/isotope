@@ -31,3 +31,41 @@ trait StyleInto<T> {
     fn style_into(self) -> T;
 }
 
+impl StyleInto<ratatui::style::Style> for Style {
+    fn style_into(self) -> ratatui::style::Style {
+        use ratatui::style::{Modifier, Style as RStyle};
+
+        let mut style = RStyle::default();
+
+        if let Some(fg) = self.get_fg_color() {
+            style = style.fg(anstyle_to_ratatui_color(fg));
+        }
+        if let Some(bg) = self.get_bg_color() {
+            style = style.bg(anstyle_to_ratatui_color(bg));
+        }
+
+        let effects = self.get_effects();
+        let mut modifiers = Modifier::empty();
+        if effects.contains(anstyle::Effects::BOLD) {
+            modifiers |= Modifier::BOLD;
+        }
+        if effects.contains(anstyle::Effects::DIMMED) {
+            modifiers |= Modifier::DIM;
+        }
+        if effects.contains(anstyle::Effects::ITALIC) {
+            modifiers |= Modifier::ITALIC;
+        }
+        if effects.contains(anstyle::Effects::UNDERLINE) {
+            modifiers |= Modifier::UNDERLINED;
+        }
+        if effects.contains(anstyle::Effects::STRIKETHROUGH) {
+            modifiers |= Modifier::CROSSED_OUT;
+        }
+        if effects.contains(anstyle::Effects::HIDDEN) {
+            modifiers |= Modifier::HIDDEN;
+        }
+
+        style.add_modifier(modifiers)
+    }
+}
+
