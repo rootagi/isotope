@@ -148,3 +148,11 @@ fn decode_html_entity(entity: &str) -> Option<String> {
     Some(decoded.into_owned())
 }
 
+/// Check if there's a blank line after the given position.
+fn has_blank_line_after(text: &str, pos: usize) -> bool {
+    text.as_bytes()
+        .get(pos..)
+        .and_then(|s| s.iter().copied().find(|&c| c != b' ' && c != b'\t'))
+        == Some(b'\n')
+}
+
