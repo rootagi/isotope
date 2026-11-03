@@ -2150,3 +2150,99 @@ impl<'a, 'b> ParsedMarkdown<'a, 'b> {
     }
 }
 
+#[cfg(test)]
+mod wrap_cell_joins_tests {
+    use super::cell_wrap_joins;
+    use crate::buffers::CellJoin;
+    use crate::parse::MarkdownParser;
+
+    fn reconstruct(lines: &[String], joins: &[CellJoin]) -> String {
+        let mut out = String::new();
+        for (i, line) in lines.iter().enumerate() {
+            if i > 0
+                && let Some(CellJoin::Gap(s)) = joins.get(i - 1)
+            {
+                out.push_str(s);
+            }
+            out.push_str(line.trim());
+        }
+        out
+    }
+
+    #[test]
+    fn zebraone_space_before_slash_is_gap() {
+        let src = "ZebraOne / BravoCat / Quick Fox";
+        let mut saw_slash_wrap = false;
+        for width in 8..src.len() {
+            let (lines, joins) = MarkdownParser::wrap_cell_text_joins(src, width);
+            if lines.len() <= 1 {
+                continue;
+            }
+            assert_eq!(joins.len(), lines.len() - 1, "width={width}");
+            assert_eq!(
+                reconstruct(&lines, &joins),
+                src,
+                "width={width} lines={lines:?} joins={joins:?}"
+            );
+            for (i, join) in joins.iter().enumerate() {
+                if lines
+                    .get(i + 1)
+                    .is_some_and(|l| l.trim_start().starts_with('/'))
+                {
+                    assert!(
+                        matches!(join, CellJoin::Gap(g) if g.contains(' ')),
+                        "width={width} join before slash line must keep the space, \
+                         join={join:?} lines={lines:?}"
+                    );
+                    saw_slash_wrap = true;
+                }
+            }
+        }
+        assert!(
+            saw_slash_wrap,
+            "expected some width to wrap onto a slash-leading line"
+        );
+    }
+
+    #[test]
+    fn foo_bar_punct_wrap_is_tight() {
+        let src = "foo/bar";
+        let (lines, joins) = MarkdownParser::wrap_cell_text_joins(src, 4);
+        assert!(lines.len() > 1, "expected punct wrap, got {lines:?}");
+        assert_eq!(joins.len(), lines.len().saturating_sub(1));
+        assert_eq!(reconstruct(&lines, &joins), src);
+        assert!(
+            joins.iter().all(|j| matches!(j, CellJoin::Tight)),
+            "punct wrap must be Tight, joins={joins:?} lines={lines:?}"
+        );
+    }
+
+    #[test]
+    fn hard_split_url_is_all_tight() {
+        let src = "https://github.com/long/org/repo/pull/9";
+        let (lines, joins) = MarkdownParser::wrap_cell_text_joins(src, 20);
+        assert!(lines.len() > 1, "expected hard split, got {lines:?}");
+        assert_eq!(joins.len(), lines.len().saturating_sub(1));
+        assert_eq!(reconstruct(&lines, &joins), src);
+        assert!(
+            joins.iter().all(|j| matches!(j, CellJoin::Tight)),
+            "hard-split must be Tight, joins={joins:?} lines={lines:?}"
+        );
+        assert_eq!(cell_wrap_joins(src, &lines), joins);
+    }
+
+    #[test]
+    fn likes_long_walks_gap_is_space() {
+        let src = "likes long walks";
+        let (lines, joins) = MarkdownParser::wrap_cell_text_joins(src, 8);
+        assert!(lines.len() > 1, "expected prose wrap, got {lines:?}");
+        assert_eq!(joins.len(), lines.len().saturating_sub(1));
+        assert_eq!(reconstruct(&lines, &joins), src);
+        assert!(
+            joins
+                .iter()
+                .all(|j| matches!(j, CellJoin::Gap(g) if g == " ")),
+            "prose joins must be Gap(\" \"), joins={joins:?} lines={lines:?}"
+        );
+    }
+}
