@@ -156,3 +156,18 @@ fn has_blank_line_after(text: &str, pos: usize) -> bool {
         == Some(b'\n')
 }
 
+/// Transient state for the fenced code block currently being parsed.
+/// Fenced blocks never nest (an inner fence closes the outer), so a single `Option` suffices.
+/// Finalized in the `TagEnd::CodeBlock` arm, where the body range and the block range together decide whether the fence was closed.
+struct PendingCodeBlock {
+    info: String,
+    /// Body byte range in the raw source.
+    /// Initialized to an empty range just past the opening fence line, then widened to the merged body text range as text events arrive.
+    /// `body_seen` distinguishes the empty-body case.
+    body_range: Range<usize>,
+    /// De-prefixed body content, the clean diagram/code source.
+    /// pulldown's merged text gives the logical code with container markers (blockquote `>`, list indent) stripped and CRLF normalized to `\n`.
+    body_text: String,
+    body_seen: bool,
+}
+
