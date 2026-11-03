@@ -389,3 +389,59 @@ pub(crate) fn cell_word_separator<'a>(
     }))
 }
 
+fn cell_wrap_joins(source: &str, lines: &[String]) -> Vec<CellJoin> {
+    let want = lines.len().saturating_sub(1);
+    if want == 0 {
+        return Vec::new();
+    }
+    let mut joins = Vec::with_capacity(want);
+    let mut cursor = 0usize;
+    let mut prev_end: Option<usize> = None;
+    for line in lines {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            if prev_end.is_some() {
+                joins.push(CellJoin::Tight);
+            }
+            continue;
+        }
+        let Some(rest) = source.get(cursor..) else {
+            if prev_end.is_some() {
+                joins.push(CellJoin::Tight);
+            }
+            continue;
+        };
+        let Some(off) = rest.find(trimmed) else {
+            if prev_end.is_some() {
+                joins.push(CellJoin::Tight);
+            }
+            continue;
+        };
+        let start = cursor + off;
+        let end = start + trimmed.len();
+        if let Some(prev) = prev_end {
+            if prev <= start
+                && start <= source.len()
+                && source.is_char_boundary(prev)
+                && source.is_char_boundary(start)
+            {
+                if start > prev {
+                    match source.get(prev..start) {
+                        Some(gap) => joins.push(CellJoin::Gap(gap.to_string())),
+                        None => joins.push(CellJoin::Tight),
+                    }
+                } else {
+                    joins.push(CellJoin::Tight);
+                }
+            } else {
+                joins.push(CellJoin::Tight);
+            }
+        }
+        prev_end = Some(end);
+        cursor = end;
+    }
+    joins.resize(want, CellJoin::Tight);
+    joins.truncate(want);
+    joins
+}
+
