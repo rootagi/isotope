@@ -93,3 +93,23 @@ impl MarkdownRenderOutput {
     }
 }
 
+/// Borrowed view of rendered markdown output.
+///
+/// This is a zero-copy reference to rendered content, used by the streaming renderer to avoid cloning frozen content on every render.
+#[derive(Debug, Clone, Copy)]
+pub struct MarkdownRenderView<'a> {
+    /// Rendered lines ready for display.
+    pub lines: &'a [Line<'static>],
+
+    /// Maps each rendered line index to its source line number.
+    pub line_source_map: &'a [usize],
+
+    /// Hyperlink targets extracted from the rendered markdown.
+    pub hyperlinks: &'a [HyperlinkTarget],
+
+    /// Fenced code blocks discovered during rendering, in document order.
+    /// One entry per closed fenced block; see [`CodeBlockSpan`].
+    pub code_blocks: &'a [CodeBlockSpan],
+    pub tables: &'a [TableCopyMeta],
+}
+
