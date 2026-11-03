@@ -134,3 +134,17 @@ fn find_substring(
     }
 }
 
+/// Decode a single HTML character entity reference (`entity` includes the leading `&` and trailing `;`) into its replacement string.
+/// Substituting raw control bytes would let untrusted markdown inject terminal escape sequences, so the raw source is left literal instead.
+fn decode_html_entity(entity: &str) -> Option<String> {
+    let decoded = html_escape::decode_html_entities(entity);
+    // Unchanged output means `html_escape` did not recognize the reference.
+    if decoded.as_ref() == entity {
+        return None;
+    }
+    if decoded.chars().any(char::is_control) {
+        return None;
+    }
+    Some(decoded.into_owned())
+}
+
