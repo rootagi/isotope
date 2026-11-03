@@ -2121,3 +2121,14 @@ impl<'a, 'b, 'syn, 'oc> MarkdownParser<'a, 'b, 'syn, 'oc> {
     }
 }
 
+/// Parsed markdown ready for rendering.
+/// Created by `MarkdownParser::parse()`.
+/// Transient parsing state has been dropped at this point.
+pub struct ParsedMarkdown<'a, 'b> {
+    pub(crate) text: &'a str,
+    pub(crate) ms: MarkdownStyle,
+    pub(crate) buffers: &'b mut MarkdownBuffers,
+    pub(crate) last_checkpoint: Option<(CheckpointKind, usize)>,
+    pub(crate) next_link_id: u32,
+}
+
