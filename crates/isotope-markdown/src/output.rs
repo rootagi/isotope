@@ -66,3 +66,30 @@ pub struct MarkdownRenderOutput {
     pub tables: Vec<TableCopyMeta>,
 }
 
+impl MarkdownRenderOutput {
+    /// Create a new empty output.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Clear all content, keeping allocated capacity.
+    pub fn clear(&mut self) {
+        self.lines.clear();
+        self.line_source_map.clear();
+        self.hyperlinks.clear();
+        self.code_blocks.clear();
+        self.tables.clear();
+    }
+
+    /// Get a borrowed view of this output.
+    pub fn as_view(&self) -> MarkdownRenderView<'_> {
+        MarkdownRenderView {
+            lines: &self.lines,
+            line_source_map: &self.line_source_map,
+            hyperlinks: &self.hyperlinks,
+            code_blocks: &self.code_blocks,
+            tables: &self.tables,
+        }
+    }
+}
+
