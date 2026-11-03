@@ -26,3 +26,8 @@ use crate::style::{MarkdownStyle, TableBorders};
 use crate::syntax::{Syntect, syntax_highlight_raw};
 use crate::url_scan;
 
+/// Trait for converting anstyle to ratatui style.
+trait StyleInto<T> {
+    fn style_into(self) -> T;
+}
+
