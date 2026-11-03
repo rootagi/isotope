@@ -171,3 +171,38 @@ struct PendingCodeBlock {
     body_seen: bool,
 }
 
+/// Markdown parser that processes events and populates buffers.
+///
+/// After calling `parse()`, the transient state (tag_stack, table_state, depth) is dropped and a `ParsedMarkdown` is returned for rendering.
+pub struct MarkdownParser<'a, 'b, 'syn, 'oc> {
+    text: &'a str,
+    ms: MarkdownStyle,
+    buffers: &'b mut MarkdownBuffers,
+    syntect: Option<&'syn Syntect>,
+    /// Incremental highlighter for the trailing still-open fenced code block.
+    /// Only set by the streaming tail re-render.
+    /// For batch renders it is `None` and code blocks go through the from-scratch [`syntax_highlight_raw`].
+    open_code: Option<&'oc mut OpenCodeHighlighter>,
+    // Transient state (dropped after parse)
+    tag_stack: Vec<Tag<'a>>,
+    table_state: Option<TableState>,
+    depth: usize,
+    /// Current blockquote nesting depth (0 = not in any blockquote).
+    /// Used to determine which `>` on a line belongs to the current level.
+    bq_depth: usize,
+    last_checkpoint: Option<(CheckpointKind, usize)>,
+    /// Maximum width for rendered tables (in display columns).
+    /// When `Some(w)`, column widths are shrunk proportionally so the table fits within `w` columns.
+    /// When `None`, columns use natural widths.
+    max_table_width: Option<usize>,
+    /// Monotonically increasing counter for assigning stable link IDs.
+    /// Persisted across `rerender_tail` calls via the streaming renderer.
+    link_id_counter: u32,
+    /// When `true` (default), CommonMark soft breaks inside a paragraph collapse to a single space.
+    /// When `false`, the source newline is preserved so each source line keeps its own visual line.
+    /// The line-numbered plan preview needs that, since its rendered lines must map 1:1 to file lines.
+    collapse_soft_breaks: bool,
+    /// In-progress fenced code block, set between its start and end events.
+    pending_code_block: Option<PendingCodeBlock>,
+}
+
