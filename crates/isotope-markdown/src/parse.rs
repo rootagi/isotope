@@ -445,3 +445,18 @@ fn cell_wrap_joins(source: &str, lines: &[String]) -> Vec<CellJoin> {
     joins
 }
 
+/// Output of [`MarkdownParser::format_table`]: the rendered lines of a single table.
+#[derive(Default)]
+struct FormattedTable {
+    /// Plain-text lines (for ANSI rendering).
+    lines: Vec<String>,
+    /// Styled lines (for ratatui rendering).
+    styled_lines: Vec<Line<'static>>,
+    /// Per-line source offset within the table (0 = header, 1 = separator, 2+ = body rows).
+    line_source_offsets: Vec<usize>,
+    /// Hyperlinks (in table-local line coordinates) for links inside cells.
+    hyperlinks: Vec<TableHyperlink>,
+    cell_copies: Vec<TableCellCopy>,
+    n_cols: usize,
+}
+
