@@ -113,3 +113,10 @@ pub struct MarkdownRenderView<'a> {
     pub tables: &'a [TableCopyMeta],
 }
 
+impl<'a> MarkdownRenderView<'a> {
+    /// Get the number of lines.
+    pub fn line_count(&self) -> usize {
+        self.lines.len()
+    }
+}
+
