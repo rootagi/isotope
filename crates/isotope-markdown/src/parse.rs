@@ -206,3 +206,18 @@ pub struct MarkdownParser<'a, 'b, 'syn, 'oc> {
     pending_code_block: Option<PendingCodeBlock>,
 }
 
+/// Custom word separator for table cells.
+/// Only `,` and `.` between digits suppress the break; these are number formatting.
+fn is_br_tag(html: &str) -> bool {
+    let Some(inner) = html
+        .trim()
+        .strip_prefix('<')
+        .and_then(|s| s.strip_suffix('>'))
+    else {
+        return false;
+    };
+    let tag = inner.trim();
+    let tag = tag.strip_suffix('/').map_or(tag, str::trim);
+    tag.eq_ignore_ascii_case("br")
+}
+
