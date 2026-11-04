@@ -112,3 +112,8 @@ fn render_replace_ansi(highlighted: &[Vec<(SyntectStyle, String)>]) -> String {
     out
 }
 
+/// Stylize trait for ANSI rendering.
+trait Stylize {
+    fn astyle(&self, style: Style) -> StyledStr<'_>;
+}
+
