@@ -123,3 +123,8 @@ impl Stylize for str {
     }
 }
 
+struct StyledStr<'a> {
+    text: &'a str,
+    style: Style,
+}
+
