@@ -12,3 +12,103 @@ pub struct TableBorders {
     chars: [char; 11],
 }
 
+impl TableBorders {
+    const H: usize = 0;
+    const V: usize = 1;
+    const TL: usize = 2;
+    const TR: usize = 3;
+    const BL: usize = 4;
+    const BR: usize = 5;
+    const T_T: usize = 6;
+    const T_B: usize = 7;
+    const T_L: usize = 8;
+    const T_R: usize = 9;
+    const X: usize = 10;
+
+    pub const BOX: Self = Self {
+        chars: ['─', '│', '┌', '┐', '└', '┘', '┬', '┴', '├', '┤', '┼'],
+    };
+
+    pub const ASCII: Self = Self {
+        chars: ['-', '|', '+', '+', '+', '+', '+', '+', '+', '+', '+'],
+    };
+
+    pub const DOUBLE: Self = Self {
+        chars: ['═', '║', '╔', '╗', '╚', '╝', '╦', '╩', '╠', '╣', '╬'],
+    };
+
+    pub const fn new(chars: [char; 11]) -> Self {
+        Self { chars }
+    }
+
+    // Short names (used in table formatting)
+    pub const fn h(&self) -> char {
+        self.chars[Self::H]
+    }
+    pub const fn v(&self) -> char {
+        self.chars[Self::V]
+    }
+    pub const fn c_tl(&self) -> char {
+        self.chars[Self::TL]
+    }
+    pub const fn c_tr(&self) -> char {
+        self.chars[Self::TR]
+    }
+    pub const fn c_bl(&self) -> char {
+        self.chars[Self::BL]
+    }
+    pub const fn c_br(&self) -> char {
+        self.chars[Self::BR]
+    }
+    pub const fn t_t(&self) -> char {
+        self.chars[Self::T_T]
+    }
+    pub const fn t_b(&self) -> char {
+        self.chars[Self::T_B]
+    }
+    pub const fn t_l(&self) -> char {
+        self.chars[Self::T_L]
+    }
+    pub const fn t_r(&self) -> char {
+        self.chars[Self::T_R]
+    }
+    pub const fn x(&self) -> char {
+        self.chars[Self::X]
+    }
+
+    // Long names (for readability)
+    pub const fn horizontal(&self) -> char {
+        self.chars[Self::H]
+    }
+    pub const fn vertical(&self) -> char {
+        self.chars[Self::V]
+    }
+    pub const fn top_left(&self) -> char {
+        self.chars[Self::TL]
+    }
+    pub const fn top_right(&self) -> char {
+        self.chars[Self::TR]
+    }
+    pub const fn bottom_left(&self) -> char {
+        self.chars[Self::BL]
+    }
+    pub const fn bottom_right(&self) -> char {
+        self.chars[Self::BR]
+    }
+    pub const fn t_top(&self) -> char {
+        self.chars[Self::T_T]
+    }
+    pub const fn t_bottom(&self) -> char {
+        self.chars[Self::T_B]
+    }
+    pub const fn t_left(&self) -> char {
+        self.chars[Self::T_L]
+    }
+    pub const fn t_right(&self) -> char {
+        self.chars[Self::T_R]
+    }
+    pub const fn cross(&self) -> char {
+        self.chars[Self::X]
+    }
+}
+
