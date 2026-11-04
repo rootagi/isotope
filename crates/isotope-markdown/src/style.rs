@@ -112,3 +112,9 @@ impl TableBorders {
     }
 }
 
+impl Default for TableBorders {
+    fn default() -> Self {
+        Self::BOX
+    }
+}
+
