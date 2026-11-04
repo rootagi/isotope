@@ -128,3 +128,13 @@ struct StyledStr<'a> {
     style: Style,
 }
 
+impl<'a> std::fmt::Display for StyledStr<'a> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.style.is_plain() {
+            write!(f, "{}", self.text)
+        } else {
+            write!(f, "{}{}\x1b[0m", self.style, self.text)
+        }
+    }
+}
+
