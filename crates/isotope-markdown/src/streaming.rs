@@ -35,3 +35,16 @@ use crate::{
     MarkdownStyle, Syntect, render_markdown_ratatui_with_link_id,
 };
 
+/// Tracks the frozen state for truncation.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct FrozenState {
+    /// Number of frozen lines (= number of frozen line_source_map entries).
+    pub(crate) lines_len: usize,
+    /// Number of frozen source bytes.
+    pub(crate) source_bytes: usize,
+    /// Next link ID, advanced ONLY when a checkpoint advances the frozen boundary (i.e. when frozen lines and their hyperlinks become permanent).
+    /// IDs assigned to url_scan hits in the unfrozen tail are regenerated on every `rerender_tail` call.
+    /// They only become stable once the line they live on becomes frozen.
+    pub(crate) next_link_id: u32,
+}
+
