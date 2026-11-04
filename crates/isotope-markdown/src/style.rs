@@ -6,3 +6,9 @@ use anstyle::{Effects, Style};
 
 use crate::colors::adapt_style;
 
+/// Table border characters for rendering tables in pretty mode.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct TableBorders {
+    chars: [char; 11],
+}
+
