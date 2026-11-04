@@ -48,3 +48,57 @@ pub(crate) struct FrozenState {
     pub(crate) next_link_id: u32,
 }
 
+/// Count trailing blank lines in text.
+/// A trailing blank line is a line containing only whitespace followed by end-of-text, or consecutive newlines at the end.
+/// "\n\n" at the end = 1 blank line (one full blank line between blocks); "\n\n\n" at the end = 2 blank lines; "text\n" at the end = 0 (just a line ending, no blank line).
+#[cfg(test)]
+fn count_trailing_blank_lines(text: &str) -> usize {
+    if text.is_empty() {
+        return 0;
+    }
+
+    let bytes = text.as_bytes();
+    let mut count = 0;
+    let mut pos = bytes.len();
+
+    // Work backwards through the text
+    while pos > 0 {
+        pos -= 1;
+
+        match bytes.get(pos).copied() {
+            Some(b'\n') => {
+                // Found a newline: check if the line before it is blank
+                // Scan backwards to find start of this line
+                let line_end = pos;
+                let mut line_start = pos;
+                while line_start > 0 && bytes.get(line_start - 1) != Some(&b'\n') {
+                    line_start -= 1;
+                }
+
+                // Check if the line is blank (only whitespace)
+                let Some(line_content) = bytes.get(line_start..line_end) else {
+                    break;
+                };
+                let is_blank = line_content.iter().all(|&b| b == b' ' || b == b'\t');
+
+                if is_blank {
+                    count += 1;
+                    pos = line_start;
+                } else {
+                    // Found a non-blank line, stop counting
+                    break;
+                }
+            }
+            Some(b' ' | b'\t') => {
+                // Trailing whitespace, continue scanning
+            }
+            Some(_) | None => {
+                // Non-whitespace character, or past the buffer: stop
+                break;
+            }
+        }
+    }
+
+    count
+}
+
