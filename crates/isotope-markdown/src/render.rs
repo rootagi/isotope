@@ -65,3 +65,29 @@ impl StyleInto<ratatui::style::Style> for Style {
     }
 }
 
+fn anstyle_to_ratatui_color(color: anstyle::Color) -> ratatui::style::Color {
+    use ratatui::style::Color;
+    match color {
+        anstyle::Color::Ansi(ansi) => match ansi {
+            anstyle::AnsiColor::Black => Color::Black,
+            anstyle::AnsiColor::Red => Color::Red,
+            anstyle::AnsiColor::Green => Color::Green,
+            anstyle::AnsiColor::Yellow => Color::Yellow,
+            anstyle::AnsiColor::Blue => Color::Blue,
+            anstyle::AnsiColor::Magenta => Color::Magenta,
+            anstyle::AnsiColor::Cyan => Color::Cyan,
+            anstyle::AnsiColor::White => Color::Gray,
+            anstyle::AnsiColor::BrightBlack => Color::DarkGray,
+            anstyle::AnsiColor::BrightRed => Color::LightRed,
+            anstyle::AnsiColor::BrightGreen => Color::LightGreen,
+            anstyle::AnsiColor::BrightYellow => Color::LightYellow,
+            anstyle::AnsiColor::BrightBlue => Color::LightBlue,
+            anstyle::AnsiColor::BrightMagenta => Color::LightMagenta,
+            anstyle::AnsiColor::BrightCyan => Color::LightCyan,
+            anstyle::AnsiColor::BrightWhite => Color::White,
+        },
+        anstyle::Color::Ansi256(idx) => Color::Indexed(idx.index()),
+        anstyle::Color::Rgb(rgb) => Color::Rgb(rgb.0, rgb.1, rgb.2),
+    }
+}
+
