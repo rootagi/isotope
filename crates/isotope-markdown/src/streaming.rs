@@ -153,3 +153,21 @@ impl std::fmt::Debug for StreamingMarkdownRenderer {
     }
 }
 
+impl Clone for StreamingMarkdownRenderer {
+    fn clone(&self) -> Self {
+        // Create a fresh renderer and push all source text
+        // This recreates the frozen state correctly.
+        // We must propagate `max_table_width` BEFORE pushing/rendering so the clone produces identical output to the original
+        let mut new = Self::new(self.style, self.pretty);
+        new.set_max_table_width(self.max_table_width);
+        new.set_collapse_soft_breaks(self.collapse_soft_breaks);
+        // `self.source` is already normalized, so append it verbatim rather than re-running the normalizer
+        // A re-run could hold back a trailing ambiguous suffix and make the clone's source diverge
+        // Copy the normalizer state separately so any held-back bytes survive the clone
+        new.push_normalized(&self.source);
+        new.render(None);
+        new.normalizer = self.normalizer.clone();
+        new
+    }
+}
+
