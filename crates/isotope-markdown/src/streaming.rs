@@ -141,3 +141,15 @@ pub struct StreamingMarkdownRenderer {
     normalizer: LatexDelimiterNormalizer,
 }
 
+impl std::fmt::Debug for StreamingMarkdownRenderer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StreamingMarkdownRenderer")
+            .field("source_len", &self.source.len())
+            .field("frozen_lines", &self.frozen.lines_len)
+            .field("frozen_bytes", &self.frozen.source_bytes)
+            .field("output_lines", &self.output.lines.len())
+            .field("pretty", &self.pretty)
+            .finish()
+    }
+}
+
