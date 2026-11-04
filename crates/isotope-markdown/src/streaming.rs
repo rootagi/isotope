@@ -102,3 +102,42 @@ fn count_trailing_blank_lines(text: &str) -> usize {
     count
 }
 
+/// Incremental markdown renderer that efficiently handles streaming input.
+///
+/// Maintains frozen (stable) content and only re-renders the unfrozen tail, reducing render time for long streaming content.
+pub struct StreamingMarkdownRenderer {
+    /// Accumulated source text (all chunks concatenated).
+    source: String,
+
+    /// Single output buffer: frozen content at start, tail appended after.
+    output: MarkdownRenderOutput,
+
+    /// Frozen state: where to truncate before re-rendering tail.
+    pub(crate) frozen: FrozenState,
+
+    /// Reusable buffers for highlighting and rendering (avoids allocation per render).
+    buffers: MarkdownBuffers,
+
+    /// Rendering style.
+    style: MarkdownStyle,
+
+    /// Whether to use pretty mode (hide markdown syntax).
+    pretty: bool,
+
+    /// Maximum width for rendered tables (in display columns).
+    max_table_width: Option<usize>,
+
+    /// Whether CommonMark soft breaks collapse to a space (default `true`).
+    /// Set `false` for source-faithful rendering (plan preview).
+    collapse_soft_breaks: bool,
+
+    /// Incremental highlighter for the trailing still-open fenced code block.
+    /// Cleared (so it rebuilds) on any state reset that would change output: theme/style, pretty mode, table width, soft-break mode, or `clear()`.
+    open_code: Option<OpenCodeHighlighter>,
+
+    /// Streaming LaTeX delimiter normalizer.
+    /// Rewrites `\(…\)` / `\[…\]` / `\begin{equation}` into the canonical `$` / `$$` forms before text is appended to `source`.
+    /// Held-back ambiguous bytes (a partial delimiter at a chunk boundary) are flushed by `finish()`.
+    normalizer: LatexDelimiterNormalizer,
+}
+
