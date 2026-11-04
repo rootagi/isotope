@@ -91,3 +91,24 @@ fn anstyle_to_ratatui_color(color: anstyle::Color) -> ratatui::style::Color {
     }
 }
 
+/// Render raw highlighted spans to an ANSI string.
+fn render_replace_ansi(highlighted: &[Vec<(SyntectStyle, String)>]) -> String {
+    let mut out = String::new();
+    for line_spans in highlighted {
+        for (style, text) in line_spans {
+            if text.is_empty() {
+                continue;
+            }
+            let full_style = anstyle_syntect::to_anstyle(*style);
+            let fg_only = full_style.bg_color(None);
+            let adapted = adapt_style(fg_only);
+            if adapted != Style::new() {
+                write!(out, "{adapted}{text}\x1b[0m").ok();
+            } else {
+                out.push_str(text);
+            }
+        }
+    }
+    out
+}
+
