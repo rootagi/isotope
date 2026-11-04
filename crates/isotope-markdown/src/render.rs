@@ -117,3 +117,9 @@ trait Stylize {
     fn astyle(&self, style: Style) -> StyledStr<'_>;
 }
 
+impl Stylize for str {
+    fn astyle(&self, style: Style) -> StyledStr<'_> {
+        StyledStr { text: self, style }
+    }
+}
+
