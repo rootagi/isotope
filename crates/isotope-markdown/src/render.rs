@@ -22,3 +22,8 @@ use crate::parse::ParsedMarkdown;
 use crate::source_map::SourceMap;
 use crate::style::{all_hidden, merge_styles};
 
+/// Trait for converting anstyle to ratatui style.
+trait StyleInto<T> {
+    fn style_into(self) -> T;
+}
+
