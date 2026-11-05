@@ -118,3 +118,40 @@ impl Default for TableBorders {
     }
 }
 
+/// Style configuration for markdown rendering.
+///
+/// The `_inner` variants are applied to the content, while `_outer` variants are applied to the syntax markers (which are hidden in pretty mode).
+#[derive(Copy, Clone, Default, Debug, PartialEq, Eq, Hash)]
+pub struct MarkdownStyle {
+    pub heading_inner: [Style; 6],
+    pub heading_outer: [Style; 6],
+    pub strong_inner: Style,
+    pub strong_outer: Style,
+    pub emphasis_inner: Style,
+    pub emphasis_outer: Style,
+    pub strikethrough_inner: Style,
+    pub strikethrough_outer: Style,
+    pub inline_code_inner: Style,
+    pub inline_code_outer: Style,
+    pub blockquote_outer: Style,
+    pub task_checked: Style,
+    pub task_unchecked: Style,
+    pub list_item: Style,
+    pub rule: Style,
+    pub link_outer: Style,
+    pub link_text: Style,
+    pub link_url: Style,
+    pub link_title: Style,
+    pub code_outer: Style,
+    pub code_language: Style,
+    pub code_untagged: Style,
+    pub code_background: Style,
+    pub table_outer: Style,
+    /// Default foreground for plain body text (paragraphs with no formatting).
+    /// When set, the renderer applies this to text spans that would otherwise inherit the terminal's default foreground.
+    pub text: Style,
+    /// Style for rendered LaTeX math (inline `$...$`/`\(...\)` content after Unicode conversion, and display math block lines).
+    /// In raw mode the style applies to the unconverted TeX source.
+    pub math: Style,
+}
+
