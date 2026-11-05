@@ -139,3 +139,28 @@ fn parse_line_citation_fence_info(info: &str) -> Option<(&str, &str, &str)> {
     Some((start, end, path))
 }
 
+/// Syntax highlight code, returning raw styled segments per line.
+/// `fence_info` is the fenced code block *info* string (language tag or citation); see [`Syntect::highlight_lines_for_fence_info`].
+/// This function lives here (not in `parse`) so both the parser and the streaming highlighter caches depend one-way on `syntax`.
+pub(crate) fn syntax_highlight_raw(
+    syntect: Option<&Syntect>,
+    fence_info: &str,
+    text: &str,
+) -> Option<Vec<Vec<(syntect::highlighting::Style, String)>>> {
+    use syntect::util::LinesWithEndings;
+
+    let syn = syntect?;
+    let mut hl = syn.highlight_lines_for_fence_info(fence_info)?;
+    let mut lines = Vec::new();
+    for line in LinesWithEndings::from(text) {
+        let highlighted = hl.highlight_line(line, &syn.syntax_set).ok()?;
+        lines.push(
+            highlighted
+                .into_iter()
+                .map(|(s, t)| (s, t.to_string()))
+                .collect(),
+        );
+    }
+    Some(lines)
+}
+
