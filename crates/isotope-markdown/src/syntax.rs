@@ -101,3 +101,8 @@ fn syntax_set() -> SyntaxSet {
     SYNTAX_SET.get_or_init(load_syntax_set).clone()
 }
 
+fn load_syntax_set() -> SyntaxSet {
+    from_uncompressed_data(include_bytes!(concat!(env!("OUT_DIR"), "/syntaxes.bin")))
+        .expect("syntax dump")
+}
+
