@@ -110,3 +110,13 @@ fn is_swift_token(token: &str) -> bool {
     token.eq_ignore_ascii_case("swift")
 }
 
+fn patched_swift(set: &SyntaxSet) -> Option<&SyntaxReference> {
+    // Last `.swift` wins: we append the patched grammar after two-face's Swift.
+    set.syntaxes().iter().rev().find(|syntax| {
+        syntax
+            .file_extensions
+            .iter()
+            .any(|ext| ext.eq_ignore_ascii_case("swift"))
+    })
+}
+
