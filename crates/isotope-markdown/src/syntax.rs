@@ -120,3 +120,22 @@ fn patched_swift(set: &SyntaxSet) -> Option<&SyntaxReference> {
     })
 }
 
+/// The path is the segment after the **second** colon; it is then parsed with [`Path::new`].
+/// Paths with extra colons in the first two segments are not supported; use a repo-relative or forward-slash form.
+fn parse_line_citation_fence_info(info: &str) -> Option<(&str, &str, &str)> {
+    let mut it = info.splitn(3, ':');
+    let start = it.next()?;
+    let end = it.next()?;
+    let path = it.next()?;
+    if start.is_empty() || !start.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    if end.is_empty() || !end.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    if path.is_empty() {
+        return None;
+    }
+    Some((start, end, path))
+}
+
