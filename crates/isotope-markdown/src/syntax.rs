@@ -164,3 +164,13 @@ pub(crate) fn syntax_highlight_raw(
     Some(lines)
 }
 
+/// Get a shared Syntect instance for tests.
+///
+/// This loads the tokyo-night theme bundled with the crate.
+#[cfg(any(test, fuzzing))]
+#[allow(dead_code)]
+pub fn test_syntect() -> &'static Syntect {
+    static TEST_SYNTECT: OnceLock<Syntect> = OnceLock::new();
+    TEST_SYNTECT.get_or_init(|| Syntect::new(include_bytes!("../assets/tokyo-night.tmTheme")))
+}
+
