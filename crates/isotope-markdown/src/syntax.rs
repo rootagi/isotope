@@ -96,3 +96,8 @@ impl Syntect {
     }
 }
 
+fn syntax_set() -> SyntaxSet {
+    static SYNTAX_SET: OnceLock<SyntaxSet> = OnceLock::new();
+    SYNTAX_SET.get_or_init(load_syntax_set).clone()
+}
+
