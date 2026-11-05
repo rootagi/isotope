@@ -11,3 +11,13 @@ use syntect::{
     parsing::{SyntaxReference, SyntaxSet},
 };
 
+/// Syntax highlighting configuration.
+///
+/// Create one instance and pass it to the markdown renderer.
+pub struct Syntect {
+    /// The color theme for syntax highlighting.
+    pub theme: SyntectTheme,
+    /// The syntax definitions (supports 250+ languages via two-face).
+    pub syntax_set: SyntaxSet,
+}
+
