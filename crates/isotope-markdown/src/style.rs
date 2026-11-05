@@ -224,3 +224,40 @@ pub(crate) fn all_hidden(styles: impl IntoIterator<Item = Option<Style>>) -> boo
     has_any && all_are_hidden
 }
 
+/// Merge multiple styles into one for rendering.
+/// Strips HIDDEN from the final output, since it marks text to skip rather than an effect to draw.
+pub(crate) fn merge_styles(styles: impl IntoIterator<Item = Option<Style>>) -> Style {
+    let mut out = Style::new();
+    let mut prev = Style::new();
+    for style in styles {
+        if out.get_effects().contains(Effects::HIDDEN) {
+            out = prev;
+        } else {
+            prev = out;
+        }
+        let Some(style) = style else {
+            continue;
+        };
+        if !style.get_effects().is_plain() {
+            out = out.effects(out.get_effects() | style.get_effects());
+        }
+        if style.get_effects().contains(Effects::DIMMED) {
+            out = out.effects(out.get_effects().remove(Effects::BOLD));
+        }
+        if style.get_effects().contains(Effects::BOLD) {
+            out = out.effects(out.get_effects().remove(Effects::DIMMED));
+        }
+        if let Some(color) = style.get_fg_color() {
+            out = out.fg_color(Some(color));
+        }
+        if let Some(color) = style.get_bg_color() {
+            out = out.bg_color(Some(color));
+        }
+        if let Some(color) = style.get_underline_color() {
+            out = out.underline_color(Some(color));
+        }
+    }
+    out.effects(out.get_effects().remove(Effects::HIDDEN))
+}
+
+// Simple default style for testing (no colors, just effects)
