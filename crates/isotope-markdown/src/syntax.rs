@@ -21,3 +21,78 @@ pub struct Syntect {
     pub syntax_set: SyntaxSet,
 }
 
+impl Syntect {
+    /// Shared singleton Syntect instance backed by the precompiled 250+ language bundle
+    /// and embedded Tokyo Night TextMate theme.
+    pub fn default_dark() -> &'static Self {
+        static DEFAULT: OnceLock<Syntect> = OnceLock::new();
+        DEFAULT.get_or_init(|| Self::new(include_bytes!("../assets/tokyo-night.tmTheme")))
+    }
+
+    /// Create a new Syntect instance from theme bytes.
+    /// The theme bytes should be a TextMate `.tmTheme` file.
+    pub fn new(theme_bytes: &[u8]) -> Self {
+        let mut cursor = Cursor::new(theme_bytes);
+        let theme = ThemeSet::load_from_reader(&mut cursor).expect("Failed to load theme");
+        Self {
+            theme,
+            syntax_set: syntax_set(),
+        }
+    }
+
+    /// Find a syntax definition by file path extension.
+    pub fn find_syntax_by_file_path(&self, file_path: &Path) -> Option<&SyntaxReference> {
+        let ext = file_path.extension()?.to_str()?;
+        if is_swift_token(ext) {
+            return patched_swift(&self.syntax_set);
+        }
+        self.syntax_set.find_syntax_by_extension(ext)
+    }
+
+    /// Find a syntax definition by language token (e.g., "rust", "python").
+    pub fn find_syntax_by_token(&self, token: &str) -> Option<&SyntaxReference> {
+        if is_swift_token(token) {
+            return patched_swift(&self.syntax_set);
+        }
+        self.syntax_set.find_syntax_by_token(token)
+    }
+
+    /// Create a highlighter for the given file path.
+    pub fn highlight_lines_by_file_path(&self, file_path: &Path) -> Option<HighlightLines<'_>> {
+        Some(HighlightLines::new(
+            self.find_syntax_by_file_path(file_path)?,
+            &self.theme,
+        ))
+    }
+
+    /// Create a highlighter for the given language token.
+    pub fn highlight_lines_for_token(&self, token: &str) -> Option<HighlightLines<'_>> {
+        Some(HighlightLines::new(
+            self.find_syntax_by_token(token)?,
+            &self.theme,
+        ))
+    }
+
+    /// Highlighter for a fenced code block *info* string: a language token (`rust`, `python`) or a `lineStart:lineEnd:path` line-range citation.
+    /// A citation's path resolves via [`Syntect::find_syntax_by_file_path`].
+    /// When the path has no known syntax, the whole string falls back to [`Syntect::find_syntax_by_token`], so plain ` ```lang` blocks keep working.
+    pub fn highlight_lines_for_fence_info(&self, fence_info: &str) -> Option<HighlightLines<'_>> {
+        Some(HighlightLines::new(
+            self.find_syntax_for_fence_info(fence_info)?,
+            &self.theme,
+        ))
+    }
+
+    /// Resolve the [`SyntaxReference`] for a fenced code block *info* string, with the same rules as [`Syntect::highlight_lines_for_fence_info`].
+    /// This is exposed so the incremental open-code highlighter can build its resumable `ParseState`/`HighlightState` from the same syntax.
+    /// That keeps its output byte-identical to the batch `HighlightLines` path.
+    pub(crate) fn find_syntax_for_fence_info(&self, fence_info: &str) -> Option<&SyntaxReference> {
+        if let Some((_, _, path)) = parse_line_citation_fence_info(fence_info)
+            && let Some(s) = self.find_syntax_by_file_path(Path::new(path))
+        {
+            return Some(s);
+        }
+        self.find_syntax_by_token(fence_info)
+    }
+}
+
