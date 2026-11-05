@@ -106,3 +106,7 @@ fn load_syntax_set() -> SyntaxSet {
         .expect("syntax dump")
 }
 
+fn is_swift_token(token: &str) -> bool {
+    token.eq_ignore_ascii_case("swift")
+}
+
