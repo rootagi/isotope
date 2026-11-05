@@ -205,3 +205,22 @@ impl MarkdownStyle {
     }
 }
 
+/// Check if ALL active styles have HIDDEN effect.
+/// Used in pretty mode to determine if text should be skipped.
+pub(crate) fn all_hidden(styles: impl IntoIterator<Item = Option<Style>>) -> bool {
+    let mut has_any = false;
+    let mut all_are_hidden = true;
+
+    for style in styles {
+        has_any = true;
+        match style {
+            Some(s) if s.get_effects().contains(Effects::HIDDEN) => {}
+            _ => {
+                all_are_hidden = false;
+            }
+        }
+    }
+
+    has_any && all_are_hidden
+}
+
