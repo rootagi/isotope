@@ -41,3 +41,30 @@ const CASES: &[(&str, &str)] = &[
     ),
 ];
 
+#[test]
+fn syntax_backend_preserves_source_bytes() {
+    let syntect = test_syntect();
+    for &(extension, source) in CASES {
+        for (variant, text) in [
+            ("LF", source.to_owned()),
+            ("CRLF", source.replace('\n', "\r\n")),
+            ("trimmed", source.trim_end().to_owned()),
+        ] {
+            let path = format!("example.{extension}");
+            let mut highlighter = syntect
+                .highlight_lines_by_file_path(Path::new(&path))
+                .unwrap();
+            let mut reconstructed = String::new();
+            for line in syntect::util::LinesWithEndings::from(&text) {
+                for (_, segment) in highlighter
+                    .highlight_line(line, &syntect.syntax_set)
+                    .unwrap()
+                {
+                    reconstructed.push_str(segment);
+                }
+            }
+            assert_eq!(text, reconstructed, "{extension}, variant={variant}");
+        }
+    }
+}
+
