@@ -64,3 +64,32 @@ pub(crate) fn detect_plain_urls_with_offset(
     (result, current_id)
 }
 
+/// Call `f` with the byte range and destination of every plain URL or email
+/// in `text`. Emails become `mailto:`; scp remotes (`git@host:path`) are skipped.
+pub(crate) fn for_each_plain_link(text: &str, mut f: impl FnMut(Range<usize>, String)) {
+    let mut finder = LinkFinder::new();
+    finder.kinds(&[LinkKind::Url, LinkKind::Email]);
+
+    for link in finder.links(text) {
+        let start = link.start();
+        let end = link.end();
+        if start > end
+            || end > text.len()
+            || !text.is_char_boundary(start)
+            || !text.is_char_boundary(end)
+        {
+            continue;
+        }
+        let url = match link.kind() {
+            LinkKind::Email => {
+                if matches!(text.as_bytes().get(end), Some(b':' | b'/')) {
+                    continue;
+                }
+                format!("mailto:{}", link.as_str())
+            }
+            _ => link.as_str().to_string(),
+        };
+        f(start..end, url);
+    }
+}
+
