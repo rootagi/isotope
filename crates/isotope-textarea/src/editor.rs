@@ -10,3 +10,9 @@ mod keys;
 pub use keys::classify_key_event;
 pub(crate) use keys::resolve_movement;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WordStyle {
+    Small,
+    WhitespaceDelimited,
+}
+
