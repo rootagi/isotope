@@ -104,3 +104,20 @@ fn syntax_backend_streaming_matches_batch_for_open_and_closed_fences() {
     }
 }
 
+#[test]
+fn resolves_extension_to_expected_grammar() {
+    let syntect = test_syntect();
+    for (extension, name) in [
+        ("js", "JavaScript (Babel)"),
+        ("jsx", "JavaScript (Babel)"),
+        ("ps1", "PowerShell"),
+    ] {
+        assert_eq!(
+            name,
+            syntect
+                .find_syntax_by_file_path(Path::new(&format!("example.{extension}")))
+                .unwrap()
+                .name
+        );
+    }
+}
