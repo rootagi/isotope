@@ -33,3 +33,11 @@ pub enum EditCommand {
     DeleteToLineEnd,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EditCommandCategory {
+    Insert,
+    Navigation,
+    Delete,
+    Kill,
+}
+
