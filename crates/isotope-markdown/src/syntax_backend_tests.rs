@@ -68,3 +68,39 @@ fn syntax_backend_preserves_source_bytes() {
     }
 }
 
+#[test]
+fn syntax_backend_streaming_matches_batch_for_open_and_closed_fences() {
+    let syntect = test_syntect();
+    for &(extension, source) in CASES {
+        for (fence, ending) in [("open", ""), ("closed", "```\n\nDone.\n")] {
+            let text = format!("```{extension}\n{source}{ending}");
+            let expected =
+                render_markdown_ratatui_full(&text, MarkdownStyle::default(), true, Some(syntect))
+                    .0;
+            for chunk_chars in [1, 7, 31] {
+                let mut renderer = StreamingMarkdownRenderer::new(MarkdownStyle::default(), true);
+                let mut chunk = String::new();
+                for (index, character) in text.chars().enumerate() {
+                    chunk.push(character);
+                    if (index + 1) % chunk_chars == 0 {
+                        renderer.push_and_render(&chunk, Some(syntect));
+                        chunk.clear();
+                    }
+                }
+                renderer.push_and_render(&chunk, Some(syntect));
+                assert_eq!(
+                    expected.lines.as_slice(),
+                    renderer.view().lines,
+                    "streamed {extension}, fence={fence}, chunk={chunk_chars}"
+                );
+                let actual = renderer.finish(Some(syntect));
+                assert_eq!(
+                    expected.lines.as_slice(),
+                    actual.lines,
+                    "{extension}, fence={fence}, chunk={chunk_chars}"
+                );
+            }
+        }
+    }
+}
+
