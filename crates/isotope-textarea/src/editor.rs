@@ -16,3 +16,20 @@ pub enum WordStyle {
     WhitespaceDelimited,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditCommand {
+    Insert(char),
+    MoveGraphemeLeft,
+    MoveGraphemeRight,
+    MoveWordLeft(WordStyle),
+    MoveWordRight(WordStyle),
+    MoveLogicalLineStart,
+    MoveLogicalLineEnd,
+    DeleteGraphemeBackward,
+    DeleteGraphemeForward,
+    DeleteWordBackward(WordStyle),
+    DeleteWordForward(WordStyle),
+    DeleteToLineStart,
+    DeleteToLineEnd,
+}
+
