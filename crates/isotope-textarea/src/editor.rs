@@ -827,3 +827,32 @@ fn atomic_word_class(
     }
 }
 
+fn normalize_atomic_ranges(text: &str, ranges: &[Range<usize>]) -> Vec<Range<usize>> {
+    let mut normalized = ranges
+        .iter()
+        .filter_map(|range| {
+            let raw_start = range.start.min(range.end).min(text.len());
+            let raw_end = range.start.max(range.end).min(text.len());
+            if raw_start == raw_end {
+                return None;
+            }
+            let start = floor_grapheme_boundary(text, raw_start);
+            let end = ceil_grapheme_boundary(text, raw_end);
+            (start < end).then_some(start..end)
+        })
+        .collect::<Vec<_>>();
+    normalized.sort_by_key(|range| (range.start, range.end));
+
+    let mut merged: Vec<Range<usize>> = Vec::with_capacity(normalized.len());
+    for range in normalized {
+        if let Some(previous) = merged.last_mut()
+            && range.start < previous.end
+        {
+            previous.end = previous.end.max(range.end);
+        } else {
+            merged.push(range);
+        }
+    }
+    merged
+}
+
