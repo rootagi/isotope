@@ -205,3 +205,6 @@ pub struct SingleLineViewport {
     pub cursor_display_column: usize,
 }
 
+#[derive(Debug)]
+struct BufferIdentity;
+
