@@ -41,3 +41,10 @@ pub(crate) enum EditCommandCategory {
     Kill,
 }
 
+/// Which selection edge a movement collapses to before moving.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HorizontalEdge {
+    Start,
+    End,
+}
+
