@@ -938,3 +938,10 @@ fn byte_is_inside_atomic_range(byte: usize, atomic_byte_ranges: &[Range<usize>])
         .any(|range| byte >= range.start && byte < range.end)
 }
 
+fn is_grapheme_boundary(text: &str, byte: usize) -> bool {
+    byte == text.len()
+        || text
+            .grapheme_indices(true)
+            .any(|(boundary, _)| boundary == byte)
+}
+
