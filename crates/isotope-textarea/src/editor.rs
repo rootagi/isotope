@@ -244,3 +244,5 @@ impl PartialEq for EditBuffer {
     }
 }
 
+impl Eq for EditBuffer {}
+
