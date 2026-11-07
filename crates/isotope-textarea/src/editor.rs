@@ -793,3 +793,17 @@ enum WordClass {
     Atomic(usize),
 }
 
+fn word_class(grapheme: &str, style: WordStyle) -> Option<WordClass> {
+    let character = grapheme.chars().next()?;
+    if character.is_whitespace() {
+        Some(WordClass::Whitespace)
+    } else if style == WordStyle::WhitespaceDelimited
+        || character.is_alphanumeric()
+        || character == '_'
+    {
+        Some(WordClass::Word)
+    } else {
+        Some(WordClass::Punctuation)
+    }
+}
+
