@@ -154,3 +154,14 @@ pub enum PostEditCursorAffinity {
     Right,
 }
 
+#[derive(Debug, Clone)]
+pub struct EditPlan {
+    replaced_byte_range: Range<usize>,
+    replacement: String,
+    removed_text: String,
+    cursor_byte: usize,
+    cursor_affinity: PostEditCursorAffinity,
+    source_identity: Arc<BufferIdentity>,
+    source_generation: u64,
+}
+
