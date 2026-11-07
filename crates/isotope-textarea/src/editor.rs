@@ -64,3 +64,27 @@ pub(crate) enum Movement {
     LogicalLineEnd,
 }
 
+impl Movement {
+    /// The selection edge this movement collapses an active selection to.
+    pub(crate) fn collapse_edge(self) -> HorizontalEdge {
+        match self {
+            Self::Command(_, edge) => edge,
+            Self::VisualRowUp | Self::VisualRowStart | Self::LogicalLineStart => {
+                HorizontalEdge::Start
+            }
+            Self::VisualRowDown | Self::VisualRowEnd | Self::LogicalLineEnd => HorizontalEdge::End,
+        }
+    }
+
+    /// Grapheme moves stop at the collapse edge; every other movement continues from it.
+    pub(crate) fn stops_at_collapse_edge(self) -> bool {
+        matches!(
+            self,
+            Self::Command(
+                EditCommand::MoveGraphemeLeft | EditCommand::MoveGraphemeRight,
+                _
+            )
+        )
+    }
+}
+
