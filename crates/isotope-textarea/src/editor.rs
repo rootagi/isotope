@@ -887,3 +887,20 @@ fn normalize_replacement_range(
     }
 }
 
+fn normalize_cursor_for_atomic_ranges(
+    cursor_byte: usize,
+    atomic_byte_ranges: &[Range<usize>],
+) -> usize {
+    let Some(range) = atomic_byte_ranges
+        .iter()
+        .find(|range| cursor_byte > range.start && cursor_byte < range.end)
+    else {
+        return cursor_byte;
+    };
+    if cursor_byte - range.start <= range.end - cursor_byte {
+        range.start
+    } else {
+        range.end
+    }
+}
+
