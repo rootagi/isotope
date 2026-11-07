@@ -238,3 +238,9 @@ impl Clone for EditBuffer {
     }
 }
 
+impl PartialEq for EditBuffer {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text && self.cursor_byte == other.cursor_byte
+    }
+}
+
