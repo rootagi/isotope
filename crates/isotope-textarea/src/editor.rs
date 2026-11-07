@@ -904,3 +904,17 @@ fn normalize_cursor_for_atomic_ranges(
     }
 }
 
+fn previous_atomic_boundary(text: &str, byte: usize, atomic_byte_ranges: &[Range<usize>]) -> usize {
+    if let Some(range) = atomic_byte_ranges
+        .iter()
+        .find(|range| byte > range.start && byte <= range.end)
+    {
+        return range.start;
+    }
+    let boundary = previous_grapheme_boundary(text, byte);
+    atomic_byte_ranges
+        .iter()
+        .find(|range| boundary > range.start && boundary < range.end)
+        .map_or(boundary, |range| range.start)
+}
+
