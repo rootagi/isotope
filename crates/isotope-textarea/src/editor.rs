@@ -191,3 +191,11 @@ impl EditPlan {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApplyEditPlanError {
+    StalePlan,
+    InvalidRange,
+    RemovedTextMismatch,
+    InvalidCursor,
+}
+
