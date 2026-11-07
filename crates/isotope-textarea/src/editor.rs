@@ -856,3 +856,34 @@ fn normalize_atomic_ranges(text: &str, ranges: &[Range<usize>]) -> Vec<Range<usi
     merged
 }
 
+fn normalize_replacement_range(
+    text: &str,
+    range: Range<usize>,
+    atomic_byte_ranges: &[Range<usize>],
+) -> Range<usize> {
+    let raw_start = range.start.min(range.end).min(text.len());
+    let raw_end = range.start.max(range.end).min(text.len());
+    if raw_start == raw_end {
+        let cursor = normalize_external_cursor(text, raw_start);
+        let cursor = normalize_cursor_for_atomic_ranges(cursor, atomic_byte_ranges);
+        return cursor..cursor;
+    }
+
+    let mut normalized =
+        floor_grapheme_boundary(text, raw_start)..ceil_grapheme_boundary(text, raw_end);
+    loop {
+        let mut changed = false;
+        for atomic in atomic_byte_ranges {
+            if atomic.start < normalized.end && atomic.end > normalized.start {
+                let start = normalized.start.min(atomic.start);
+                let end = normalized.end.max(atomic.end);
+                changed |= start != normalized.start || end != normalized.end;
+                normalized = start..end;
+            }
+        }
+        if !changed {
+            return normalized;
+        }
+    }
+}
+
