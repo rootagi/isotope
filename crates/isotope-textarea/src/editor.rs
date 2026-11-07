@@ -227,3 +227,14 @@ impl Default for EditBuffer {
     }
 }
 
+impl Clone for EditBuffer {
+    fn clone(&self) -> Self {
+        Self {
+            text: self.text.clone(),
+            cursor_byte: self.cursor_byte,
+            identity: Arc::new(BufferIdentity),
+            generation: 0,
+        }
+    }
+}
+
