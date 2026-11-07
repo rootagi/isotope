@@ -88,3 +88,38 @@ impl Movement {
     }
 }
 
+impl EditCommand {
+    /// The selection edge this command collapses an active selection to;
+    /// `None` for non-directional commands (inserts, deletes, kills).
+    pub(crate) fn selection_collapse_edge(self) -> Option<HorizontalEdge> {
+        match self {
+            Self::MoveGraphemeLeft | Self::MoveWordLeft(_) | Self::MoveLogicalLineStart => {
+                Some(HorizontalEdge::Start)
+            }
+            Self::MoveGraphemeRight | Self::MoveWordRight(_) | Self::MoveLogicalLineEnd => {
+                Some(HorizontalEdge::End)
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn category(self) -> EditCommandCategory {
+        match self {
+            Self::Insert(_) => EditCommandCategory::Insert,
+            Self::MoveGraphemeLeft
+            | Self::MoveGraphemeRight
+            | Self::MoveWordLeft(_)
+            | Self::MoveWordRight(_)
+            | Self::MoveLogicalLineStart
+            | Self::MoveLogicalLineEnd => EditCommandCategory::Navigation,
+            Self::DeleteGraphemeBackward | Self::DeleteGraphemeForward => {
+                EditCommandCategory::Delete
+            }
+            Self::DeleteWordBackward(_)
+            | Self::DeleteWordForward(_)
+            | Self::DeleteToLineStart
+            | Self::DeleteToLineEnd => EditCommandCategory::Kill,
+        }
+    }
+}
+
