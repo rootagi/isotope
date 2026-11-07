@@ -208,3 +208,11 @@ pub struct SingleLineViewport {
 #[derive(Debug)]
 struct BufferIdentity;
 
+#[derive(Debug)]
+pub struct EditBuffer {
+    text: String,
+    cursor_byte: usize,
+    identity: Arc<BufferIdentity>,
+    generation: u64,
+}
+
