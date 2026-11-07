@@ -123,3 +123,9 @@ impl EditCommand {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EditDelta {
+    pub replaced_byte_range: Range<usize>,
+    pub inserted_byte_range: Range<usize>,
+}
+
