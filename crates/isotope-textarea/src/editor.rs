@@ -48,3 +48,19 @@ pub(crate) enum HorizontalEdge {
     End,
 }
 
+/// A cursor movement: one vocabulary behind plain move, Shift-extend, and collapse.
+/// `Command` carries its collapse edge from construction, so every movement is
+/// directional by type (no fallible extraction later).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Movement {
+    Command(EditCommand, HorizontalEdge),
+    VisualRowUp,
+    VisualRowDown,
+    VisualRowStart,
+    VisualRowEnd,
+    /// Home: logical line start, no already-at-BOL chain (unlike Ctrl+A).
+    LogicalLineStart,
+    /// End: logical line end, no already-at-EOL chain (unlike Ctrl+E).
+    LogicalLineEnd,
+}
+
