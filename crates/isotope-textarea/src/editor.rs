@@ -246,3 +246,11 @@ impl PartialEq for EditBuffer {
 
 impl Eq for EditBuffer {}
 
+impl Deref for EditBuffer {
+    type Target = str;
+
+    fn deref(&self) -> &Self::Target {
+        self.text()
+    }
+}
+
