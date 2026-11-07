@@ -199,3 +199,9 @@ pub enum ApplyEditPlanError {
     InvalidCursor,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SingleLineViewport {
+    pub visible_byte_range: Range<usize>,
+    pub cursor_display_column: usize,
+}
+
