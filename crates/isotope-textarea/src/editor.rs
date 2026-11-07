@@ -932,3 +932,9 @@ fn next_atomic_boundary(text: &str, byte: usize, atomic_byte_ranges: &[Range<usi
         .map_or(boundary, |range| range.end)
 }
 
+fn byte_is_inside_atomic_range(byte: usize, atomic_byte_ranges: &[Range<usize>]) -> bool {
+    atomic_byte_ranges
+        .iter()
+        .any(|range| byte >= range.start && byte < range.end)
+}
+
