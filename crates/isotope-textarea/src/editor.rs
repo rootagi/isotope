@@ -785,3 +785,11 @@ impl EditBuffer {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WordClass {
+    Whitespace,
+    Word,
+    Punctuation,
+    Atomic(usize),
+}
+
