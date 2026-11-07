@@ -165,3 +165,29 @@ pub struct EditPlan {
     source_generation: u64,
 }
 
+impl EditPlan {
+    pub fn replaced_byte_range(&self) -> Range<usize> {
+        self.replaced_byte_range.clone()
+    }
+
+    pub fn replacement(&self) -> &str {
+        &self.replacement
+    }
+
+    pub fn removed_text(&self) -> &str {
+        &self.removed_text
+    }
+
+    pub fn cursor_byte(&self) -> usize {
+        self.cursor_byte
+    }
+
+    pub fn cursor_affinity(&self) -> PostEditCursorAffinity {
+        self.cursor_affinity
+    }
+
+    pub fn into_removed_text(self) -> String {
+        self.removed_text
+    }
+}
+
