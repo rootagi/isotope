@@ -807,3 +807,23 @@ fn word_class(grapheme: &str, style: WordStyle) -> Option<WordClass> {
     }
 }
 
+fn atomic_word_class(
+    text: &str,
+    start: usize,
+    end: usize,
+    style: WordStyle,
+    atomic_byte_ranges: &[Range<usize>],
+) -> Option<WordClass> {
+    if let Some(index) = atomic_byte_ranges
+        .iter()
+        .position(|range| range.start == start && range.end == end)
+    {
+        match style {
+            WordStyle::Small => Some(WordClass::Atomic(index)),
+            WordStyle::WhitespaceDelimited => Some(WordClass::Word),
+        }
+    } else {
+        word_class(text.get(start..end).unwrap_or(""), style)
+    }
+}
+
