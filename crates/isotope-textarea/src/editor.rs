@@ -137,3 +137,14 @@ pub enum EditOutcome {
     TextAndCursor(EditDelta),
 }
 
+impl EditOutcome {
+    fn from_changes(delta: Option<EditDelta>, cursor_changed: bool) -> Self {
+        match (delta, cursor_changed) {
+            (None, false) => Self::Unchanged,
+            (None, true) => Self::CursorOnly,
+            (Some(delta), false) => Self::TextOnly(delta),
+            (Some(delta), true) => Self::TextAndCursor(delta),
+        }
+    }
+}
+
