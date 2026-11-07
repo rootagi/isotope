@@ -148,3 +148,9 @@ impl EditOutcome {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PostEditCursorAffinity {
+    Exact,
+    Right,
+}
+
