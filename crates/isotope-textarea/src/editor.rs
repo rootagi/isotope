@@ -129,3 +129,11 @@ pub struct EditDelta {
     pub inserted_byte_range: Range<usize>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EditOutcome {
+    Unchanged,
+    CursorOnly,
+    TextOnly(EditDelta),
+    TextAndCursor(EditDelta),
+}
+
