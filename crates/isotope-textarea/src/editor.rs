@@ -216,3 +216,14 @@ pub struct EditBuffer {
     generation: u64,
 }
 
+impl Default for EditBuffer {
+    fn default() -> Self {
+        Self {
+            text: String::new(),
+            cursor_byte: 0,
+            identity: Arc::new(BufferIdentity),
+            generation: 0,
+        }
+    }
+}
+
