@@ -918,3 +918,17 @@ fn previous_atomic_boundary(text: &str, byte: usize, atomic_byte_ranges: &[Range
         .map_or(boundary, |range| range.start)
 }
 
+fn next_atomic_boundary(text: &str, byte: usize, atomic_byte_ranges: &[Range<usize>]) -> usize {
+    if let Some(range) = atomic_byte_ranges
+        .iter()
+        .find(|range| byte >= range.start && byte < range.end)
+    {
+        return range.end;
+    }
+    let boundary = next_grapheme_boundary(text, byte);
+    atomic_byte_ranges
+        .iter()
+        .find(|range| boundary > range.start && boundary < range.end)
+        .map_or(boundary, |range| range.end)
+}
+
