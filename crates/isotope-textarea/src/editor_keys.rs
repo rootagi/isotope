@@ -195,3 +195,11 @@ fn backspace_command(modifiers: KeyModifiers) -> EditCommand {
     }
 }
 
+fn delete_command(modifiers: KeyModifiers) -> EditCommand {
+    // Delete accepts Shift in addition to a word modifier because enhanced protocols retain it.
+    if modifiers.intersects(KeyModifiers::ALT | KeyModifiers::CONTROL | KeyModifiers::SUPER) {
+        EditCommand::DeleteWordForward(WordStyle::Small)
+    } else {
+        EditCommand::DeleteGraphemeForward
+    }
+}
