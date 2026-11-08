@@ -184,3 +184,14 @@ fn shifted_char(character: char) -> char {
     }
 }
 
+fn backspace_command(modifiers: KeyModifiers) -> EditCommand {
+    // Backspace preserves exact historical chords; extra modifiers fall back to grapheme delete.
+    match modifiers {
+        KeyModifiers::ALT | KeyModifiers::CONTROL => {
+            EditCommand::DeleteWordBackward(WordStyle::Small)
+        }
+        KeyModifiers::SUPER => EditCommand::DeleteToLineStart,
+        _ => EditCommand::DeleteGraphemeBackward,
+    }
+}
+
