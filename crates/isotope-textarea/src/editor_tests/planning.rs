@@ -37,3 +37,34 @@ fn stale_edit_plan_is_rejected_without_mutation() {
     assert_eq!(buffer.cursor_byte(), 0);
 }
 
+#[test]
+fn edit_plans_are_bound_to_buffer_identity_and_generation() {
+    let source = EditBuffer::from_text("x");
+    let plan = source.plan_command(EditCommand::DeleteGraphemeBackward, &[]);
+
+    let mut same_value = EditBuffer::from_text("x");
+    assert_eq!(same_value, source);
+    assert_eq!(
+        same_value.apply_plan(&plan),
+        Err(ApplyEditPlanError::StalePlan)
+    );
+
+    let mut other = EditBuffer::from_text("x\u{301}");
+    assert_eq!(other.apply_plan(&plan), Err(ApplyEditPlanError::StalePlan));
+    assert_eq!(other.text(), "x\u{301}");
+
+    let mut cloned = source.clone();
+    assert_eq!(cloned, source);
+    assert_eq!(cloned.apply_plan(&plan), Err(ApplyEditPlanError::StalePlan));
+    assert_eq!(cloned, source);
+
+    let mut changed_text = EditBuffer::from_text("x");
+    let stale = changed_text.plan_command(EditCommand::DeleteGraphemeBackward, &[]);
+    let _ = changed_text.insert_str("y");
+    assert_eq!(
+        changed_text.apply_plan(&stale),
+        Err(ApplyEditPlanError::StalePlan)
+    );
+    assert_eq!(changed_text.text(), "xy");
+}
+
