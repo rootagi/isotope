@@ -957,3 +957,14 @@ fn floor_grapheme_boundary(text: &str, byte: usize) -> usize {
         .unwrap_or(0)
 }
 
+fn ceil_grapheme_boundary(text: &str, byte: usize) -> usize {
+    let byte = byte.min(text.len());
+    if byte == text.len() {
+        return byte;
+    }
+    text.grapheme_indices(true)
+        .map(|(index, _)| index)
+        .find(|index| *index >= byte)
+        .unwrap_or(text.len())
+}
+
