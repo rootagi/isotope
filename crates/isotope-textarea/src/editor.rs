@@ -992,3 +992,16 @@ fn previous_grapheme_boundary(text: &str, byte: usize) -> usize {
     }
 }
 
+fn next_grapheme_boundary(text: &str, byte: usize) -> usize {
+    let byte = byte.min(text.len());
+    if byte == text.len() {
+        return byte;
+    }
+    let mut cursor = GraphemeCursor::new(byte, text.len(), true);
+    match cursor.next_boundary(text, 0) {
+        Ok(Some(boundary)) => boundary,
+        Ok(None) => text.len(),
+        Err(_) => ceil_grapheme_boundary(text, byte.saturating_add(1)),
+    }
+}
+
