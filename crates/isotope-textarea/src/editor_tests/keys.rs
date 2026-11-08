@@ -284,3 +284,35 @@ fn backspace_delete_and_raw_encodings_have_modifier_parity() {
     }
 }
 
+#[test]
+fn altgr_insertion_and_ctrl_alt_h_precedence_follow_platform_encoding() {
+    let ctrl_alt = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    assert_eq!(
+        classify_key_event(&key(KeyCode::Char('h'), ctrl_alt)),
+        Some(EditCommand::DeleteWordBackward(WordStyle::Small))
+    );
+
+    for (character, modifiers) in [
+        ('q', ctrl_alt),
+        ('€', ctrl_alt | KeyModifiers::SHIFT),
+        ('h', ctrl_alt | KeyModifiers::SHIFT),
+    ] {
+        let expected = if cfg!(target_os = "windows") {
+            Some(EditCommand::Insert(character))
+        } else {
+            None
+        };
+        assert_eq!(
+            classify_key_event(&key(KeyCode::Char(character), modifiers)),
+            expected
+        );
+    }
+
+    if cfg!(target_os = "windows") {
+        let mut buffer = EditBuffer::new();
+        let command = classify_key_event(&key(KeyCode::Char('€'), ctrl_alt | KeyModifiers::SHIFT))
+            .expect("shifted AltGr must classify on Windows");
+        let _ = buffer.apply(command);
+        assert_eq!(buffer.text(), "€");
+    }
+}
