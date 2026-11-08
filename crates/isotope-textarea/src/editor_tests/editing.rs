@@ -160,3 +160,23 @@ fn invalid_cursor_bytes_normalize_to_the_nearest_grapheme_boundary() {
     assert_eq!(tied.cursor_byte(), 0);
 }
 
+#[test]
+fn range_replacement_tracks_a_cursor_before_inside_or_after_the_edit() {
+    let mut before = EditBuffer::from_parts("alpha beta", 1);
+    let outcome = before.replace_byte_range(6..10, "B");
+    assert_eq!(before.text(), "alpha B");
+    assert_eq!(before.cursor_byte(), 1);
+    assert_eq!(outcome, EditOutcome::TextOnly(delta(6..10, 6..7)));
+
+    let mut inside = EditBuffer::from_parts("alpha beta", 8);
+    let outcome = inside.replace_byte_range(6..10, "B");
+    assert_eq!(inside.cursor_byte(), 7);
+    assert_eq!(outcome, EditOutcome::TextAndCursor(delta(6..10, 6..7)));
+
+    let mut after = EditBuffer::from_parts("alpha beta", 10);
+    let outcome = after.replace_byte_range(0..5, "A");
+    assert_eq!(after.text(), "A beta");
+    assert_eq!(after.cursor_byte(), 6);
+    assert_eq!(outcome, EditOutcome::TextAndCursor(delta(0..5, 0..1)));
+}
+
