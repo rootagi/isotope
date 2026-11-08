@@ -1005,3 +1005,6 @@ fn next_grapheme_boundary(text: &str, byte: usize) -> usize {
     }
 }
 
+#[cfg(test)]
+#[path = "editor_tests/mod.rs"]
+mod tests;
