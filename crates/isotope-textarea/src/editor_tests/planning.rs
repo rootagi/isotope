@@ -27,3 +27,13 @@ fn edit_plan_exposes_removed_text_before_apply_and_delta_matches() {
     assert_eq!(plan.into_removed_text(), "hello-world");
 }
 
+#[test]
+fn stale_edit_plan_is_rejected_without_mutation() {
+    let mut buffer = EditBuffer::from_text("abc");
+    let plan = buffer.plan_command(EditCommand::DeleteGraphemeBackward, &[]);
+    let _ = buffer.set_cursor_byte(0);
+    assert_eq!(buffer.apply_plan(&plan), Err(ApplyEditPlanError::StalePlan));
+    assert_eq!(buffer.text(), "abc");
+    assert_eq!(buffer.cursor_byte(), 0);
+}
+
