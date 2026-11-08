@@ -68,3 +68,18 @@ fn edit_plans_are_bound_to_buffer_identity_and_generation() {
     assert_eq!(changed_text.text(), "xy");
 }
 
+#[test]
+fn normal_state_changes_advance_generation_without_rotating_identity() {
+    let mut buffer = EditBuffer::from_text("ab");
+    let identity = Arc::clone(&buffer.identity);
+    assert_eq!(buffer.generation, 0);
+
+    let _ = buffer.apply(EditCommand::MoveGraphemeLeft);
+    assert_eq!(buffer.generation, 1);
+    assert!(Arc::ptr_eq(&identity, &buffer.identity));
+
+    let _ = buffer.insert_str("x");
+    assert_eq!(buffer.generation, 2);
+    assert!(Arc::ptr_eq(&identity, &buffer.identity));
+}
+
