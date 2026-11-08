@@ -93,3 +93,50 @@ fn grapheme_deletion_and_replacement_never_split_clusters() {
     assert_eq!(zwj_insert.cursor_byte(), zwj.len());
 }
 
+#[test]
+fn edit_created_grapheme_merges_keep_right_cursor_affinity() {
+    let woman = "👩";
+    let tail = "👩🏽\u{200d}💻";
+    let text = format!("{woman}{tail}");
+    let mut zwj_insert = EditBuffer::from_parts(text, woman.len());
+    let outcome = zwj_insert.insert_str("\u{200d}");
+    let inserted_end = woman.len() + "\u{200d}".len();
+    assert_eq!(zwj_insert.text().graphemes(true).count(), 1);
+    assert_eq!(zwj_insert.cursor_byte(), zwj_insert.text().len());
+    assert_eq!(
+        outcome,
+        EditOutcome::TextAndCursor(delta(woman.len()..woman.len(), woman.len()..inserted_end,))
+    );
+
+    let mut flag_insert = EditBuffer::from_parts("🇺", 0);
+    let outcome = flag_insert.insert_str("🇨");
+    assert_eq!(flag_insert.text(), "🇨🇺");
+    assert_eq!(flag_insert.cursor_byte(), flag_insert.text().len());
+    assert_eq!(
+        outcome,
+        EditOutcome::TextAndCursor(delta(0..0, 0.."🇨".len()))
+    );
+
+    let mut flag_replace = EditBuffer::from_parts("x🇺", 0);
+    let outcome = flag_replace.replace_byte_range(0..1, "🇨");
+    assert_eq!(flag_replace.text(), "🇨🇺");
+    assert_eq!(flag_replace.cursor_byte(), flag_replace.text().len());
+    assert_eq!(
+        outcome,
+        EditOutcome::TextAndCursor(delta(0..1, 0.."🇨".len()))
+    );
+
+    let regional_indicator_len = "🇨".len();
+    let mut flag_delete = EditBuffer::from_parts("🇨x🇺", regional_indicator_len + "x".len());
+    let outcome = flag_delete.apply(EditCommand::DeleteGraphemeBackward);
+    assert_eq!(flag_delete.text(), "🇨🇺");
+    assert_eq!(flag_delete.cursor_byte(), flag_delete.text().len());
+    assert_eq!(
+        outcome,
+        EditOutcome::TextAndCursor(delta(
+            regional_indicator_len..(regional_indicator_len + "x".len()),
+            regional_indicator_len..regional_indicator_len,
+        ))
+    );
+}
+
