@@ -236,3 +236,43 @@ fn logical_line_commands_chain_at_line_boundaries() {
     assert_eq!(buffer.cursor_byte(), 7);
 }
 
+#[test]
+fn crlf_line_motion_and_deletion_keep_the_line_ending_atomic() {
+    let mut motion = EditBuffer::from_parts("ab\r\ncd", 1);
+    let _ = motion.apply(EditCommand::MoveLogicalLineEnd);
+    assert_eq!(motion.cursor_byte(), 2);
+    let _ = motion.apply(EditCommand::MoveLogicalLineEnd);
+    assert_eq!(motion.cursor_byte(), 6);
+    let _ = motion.set_cursor_byte(4);
+    let _ = motion.apply(EditCommand::MoveLogicalLineStart);
+    assert_eq!(motion.cursor_byte(), 0);
+
+    let mut midline = EditBuffer::from_parts("ab\r\ncd", 1);
+    let outcome = midline.apply(EditCommand::DeleteToLineEnd);
+    assert_eq!(midline.text(), "a\r\ncd");
+    assert_eq!(midline.cursor_byte(), 1);
+    assert_eq!(outcome, EditOutcome::TextOnly(delta(1..2, 1..1)));
+
+    let mut at_eol = EditBuffer::from_parts("ab\r\ncd", 2);
+    let outcome = at_eol.apply(EditCommand::DeleteToLineEnd);
+    assert_eq!(at_eol.text(), "abcd");
+    assert_eq!(at_eol.cursor_byte(), 2);
+    assert_eq!(outcome, EditOutcome::TextOnly(delta(2..4, 2..2)));
+
+    let mut on_lf = EditBuffer::from_parts("ab\r\ncd", 3);
+    let outcome = on_lf.apply(EditCommand::DeleteToLineEnd);
+    assert_eq!(on_lf.text(), "abcd");
+    assert_eq!(outcome, EditOutcome::TextOnly(delta(2..4, 2..2)));
+
+    let mut second_line = EditBuffer::from_parts("ab\r\ncd", 5);
+    let outcome = second_line.apply(EditCommand::DeleteToLineStart);
+    assert_eq!(second_line.text(), "ab\r\nd");
+    assert_eq!(second_line.cursor_byte(), 4);
+    assert_eq!(outcome, EditOutcome::TextAndCursor(delta(4..5, 4..4)));
+
+    let mut at_bol = EditBuffer::from_parts("ab\r\ncd", 4);
+    let outcome = at_bol.apply(EditCommand::DeleteToLineStart);
+    assert_eq!(at_bol.text(), "abcd");
+    assert_eq!(at_bol.cursor_byte(), 2);
+    assert_eq!(outcome, EditOutcome::TextAndCursor(delta(2..4, 2..2)));
+}
