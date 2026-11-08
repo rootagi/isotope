@@ -162,3 +162,25 @@ fn visual_row_keys_and_modified_home_end_remain_adapter_owned() {
     );
 }
 
+#[test]
+fn lifecycle_and_host_owned_keys_remain_unclassified() {
+    let events = [
+        key(KeyCode::Esc, KeyModifiers::NONE),
+        key(KeyCode::Enter, KeyModifiers::NONE),
+        key(KeyCode::Tab, KeyModifiers::NONE),
+        key(KeyCode::Char('\t'), KeyModifiers::NONE),
+        key(KeyCode::BackTab, KeyModifiers::SHIFT),
+        key(KeyCode::Up, KeyModifiers::NONE),
+        key(KeyCode::Down, KeyModifiers::NONE),
+        key(KeyCode::Char('j'), KeyModifiers::CONTROL),
+        key(KeyCode::Char('m'), KeyModifiers::CONTROL),
+        key(KeyCode::Char('v'), KeyModifiers::CONTROL),
+        key(KeyCode::Char('z'), KeyModifiers::CONTROL),
+        key(KeyCode::Char('\n'), KeyModifiers::NONE),
+    ];
+
+    for event in events {
+        assert_eq!(classify_key_event(&event), None, "{event:?}");
+    }
+}
+
