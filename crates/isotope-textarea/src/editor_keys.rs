@@ -176,3 +176,11 @@ pub fn classify_key_event(event: &KeyEvent) -> Option<EditCommand> {
     }
 }
 
+fn shifted_char(character: char) -> char {
+    if character.is_ascii_lowercase() {
+        character.to_ascii_uppercase()
+    } else {
+        character
+    }
+}
+
