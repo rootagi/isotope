@@ -140,3 +140,23 @@ fn edit_created_grapheme_merges_keep_right_cursor_affinity() {
     );
 }
 
+#[test]
+fn invalid_cursor_bytes_normalize_to_the_nearest_grapheme_boundary() {
+    let mut buffer = EditBuffer::from_parts("e\u{301}x", 1);
+    assert_eq!(buffer.cursor_byte(), 0);
+
+    let outcome = buffer.set_cursor_byte(2);
+    assert_eq!(buffer.cursor_byte(), "e\u{301}".len());
+    assert_eq!(outcome, EditOutcome::CursorOnly);
+
+    let _ = buffer.set_cursor_byte(usize::MAX);
+    assert_eq!(buffer.cursor_byte(), buffer.text().len());
+    assert!(is_extended_grapheme_boundary(
+        buffer.text(),
+        buffer.cursor_byte()
+    ));
+
+    let tied = EditBuffer::from_parts("🇨🇺", "🇨".len());
+    assert_eq!(tied.cursor_byte(), 0);
+}
+
