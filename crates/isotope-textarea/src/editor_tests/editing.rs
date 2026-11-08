@@ -180,3 +180,28 @@ fn range_replacement_tracks_a_cursor_before_inside_or_after_the_edit() {
     assert_eq!(outcome, EditOutcome::TextAndCursor(delta(0..5, 0..1)));
 }
 
+#[test]
+fn small_words_keep_textarea_punctuation_classes() {
+    let mut buffer = EditBuffer::from_parts("hello-world", 0);
+    for expected in [5, 6, 11] {
+        let _ = buffer.apply(EditCommand::MoveWordRight(WordStyle::Small));
+        assert_eq!(buffer.cursor_byte(), expected);
+    }
+    for expected in [6, 5, 0] {
+        let _ = buffer.apply(EditCommand::MoveWordLeft(WordStyle::Small));
+        assert_eq!(buffer.cursor_byte(), expected);
+    }
+
+    let mut buffer = EditBuffer::from_text("hello-world");
+    let _ = buffer.apply(EditCommand::DeleteWordBackward(WordStyle::Small));
+    assert_eq!(buffer.text(), "hello-");
+
+    let mut buffer = EditBuffer::from_parts("hello-world", 0);
+    let _ = buffer.apply(EditCommand::DeleteWordForward(WordStyle::Small));
+    assert_eq!(buffer.text(), "-world");
+
+    let mut buffer = EditBuffer::from_parts("hello-world", 0);
+    let _ = buffer.apply(EditCommand::MoveWordRight(WordStyle::WhitespaceDelimited));
+    assert_eq!(buffer.cursor_byte(), buffer.text().len());
+}
+
