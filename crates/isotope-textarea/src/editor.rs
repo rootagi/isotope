@@ -945,3 +945,15 @@ fn is_grapheme_boundary(text: &str, byte: usize) -> bool {
             .any(|(boundary, _)| boundary == byte)
 }
 
+fn floor_grapheme_boundary(text: &str, byte: usize) -> usize {
+    let byte = byte.min(text.len());
+    if byte == text.len() {
+        return byte;
+    }
+    text.grapheme_indices(true)
+        .map(|(index, _)| index)
+        .take_while(|index| *index <= byte)
+        .last()
+        .unwrap_or(0)
+}
+
