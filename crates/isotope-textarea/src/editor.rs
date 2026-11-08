@@ -968,3 +968,14 @@ fn ceil_grapheme_boundary(text: &str, byte: usize) -> usize {
         .unwrap_or(text.len())
 }
 
+fn normalize_external_cursor(text: &str, byte: usize) -> usize {
+    let byte = byte.min(text.len());
+    let before = floor_grapheme_boundary(text, byte);
+    let after = ceil_grapheme_boundary(text, byte);
+    if byte - before <= after - byte {
+        before
+    } else {
+        after
+    }
+}
+
