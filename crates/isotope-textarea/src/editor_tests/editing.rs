@@ -205,3 +205,34 @@ fn small_words_keep_textarea_punctuation_classes() {
     assert_eq!(buffer.cursor_byte(), buffer.text().len());
 }
 
+#[test]
+fn logical_line_commands_chain_at_line_boundaries() {
+    let mut buffer = EditBuffer::from_parts("one\ntwo\nthree", 6);
+    let _ = buffer.apply(EditCommand::MoveLogicalLineStart);
+    assert_eq!(buffer.cursor_byte(), 4);
+    let _ = buffer.apply(EditCommand::MoveLogicalLineEnd);
+    assert_eq!(buffer.cursor_byte(), 7);
+
+    let _ = buffer.set_cursor_byte(4);
+    let _ = buffer.apply(EditCommand::MoveLogicalLineStart);
+    assert_eq!(buffer.cursor_byte(), 0);
+
+    let _ = buffer.set_cursor_byte(3);
+    let _ = buffer.apply(EditCommand::MoveLogicalLineEnd);
+    assert_eq!(buffer.cursor_byte(), 7);
+
+    let _ = buffer.set_cursor_byte(6);
+    let _ = buffer.apply(EditCommand::DeleteToLineStart);
+    assert_eq!(buffer.text(), "one\no\nthree");
+    assert_eq!(buffer.cursor_byte(), 4);
+
+    let _ = buffer.apply(EditCommand::DeleteToLineStart);
+    assert_eq!(buffer.text(), "oneo\nthree");
+    assert_eq!(buffer.cursor_byte(), 3);
+
+    let mut buffer = EditBuffer::from_parts("one\ntwo\nthree", 7);
+    let _ = buffer.apply(EditCommand::DeleteToLineEnd);
+    assert_eq!(buffer.text(), "one\ntwothree");
+    assert_eq!(buffer.cursor_byte(), 7);
+}
+
