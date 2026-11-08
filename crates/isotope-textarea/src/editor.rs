@@ -979,3 +979,16 @@ fn normalize_external_cursor(text: &str, byte: usize) -> usize {
     }
 }
 
+fn previous_grapheme_boundary(text: &str, byte: usize) -> usize {
+    let byte = byte.min(text.len());
+    if byte == 0 {
+        return 0;
+    }
+    let mut cursor = GraphemeCursor::new(byte, text.len(), true);
+    match cursor.prev_boundary(text, 0) {
+        Ok(Some(boundary)) => boundary,
+        Ok(None) => 0,
+        Err(_) => floor_grapheme_boundary(text, byte.saturating_sub(1)),
+    }
+}
+
