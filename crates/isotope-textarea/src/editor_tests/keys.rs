@@ -184,3 +184,103 @@ fn lifecycle_and_host_owned_keys_remain_unclassified() {
     }
 }
 
+#[test]
+fn backspace_delete_and_raw_encodings_have_modifier_parity() {
+    let cases = [
+        (
+            KeyModifiers::NONE,
+            EditCommand::DeleteGraphemeBackward,
+            EditCommand::DeleteGraphemeForward,
+        ),
+        (
+            KeyModifiers::SHIFT,
+            EditCommand::DeleteGraphemeBackward,
+            EditCommand::DeleteGraphemeForward,
+        ),
+        (
+            KeyModifiers::ALT,
+            EditCommand::DeleteWordBackward(WordStyle::Small),
+            EditCommand::DeleteWordForward(WordStyle::Small),
+        ),
+        (
+            KeyModifiers::CONTROL,
+            EditCommand::DeleteWordBackward(WordStyle::Small),
+            EditCommand::DeleteWordForward(WordStyle::Small),
+        ),
+        (
+            KeyModifiers::SUPER,
+            EditCommand::DeleteToLineStart,
+            EditCommand::DeleteWordForward(WordStyle::Small),
+        ),
+        (
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+            EditCommand::DeleteGraphemeBackward,
+            EditCommand::DeleteWordForward(WordStyle::Small),
+        ),
+        (
+            KeyModifiers::ALT | KeyModifiers::SHIFT,
+            EditCommand::DeleteGraphemeBackward,
+            EditCommand::DeleteWordForward(WordStyle::Small),
+        ),
+        (
+            KeyModifiers::SUPER | KeyModifiers::SHIFT,
+            EditCommand::DeleteGraphemeBackward,
+            EditCommand::DeleteWordForward(WordStyle::Small),
+        ),
+        (
+            KeyModifiers::CONTROL | KeyModifiers::ALT,
+            EditCommand::DeleteGraphemeBackward,
+            EditCommand::DeleteWordForward(WordStyle::Small),
+        ),
+        (
+            KeyModifiers::CONTROL | KeyModifiers::SUPER,
+            EditCommand::DeleteGraphemeBackward,
+            EditCommand::DeleteWordForward(WordStyle::Small),
+        ),
+        (
+            KeyModifiers::ALT | KeyModifiers::SUPER,
+            EditCommand::DeleteGraphemeBackward,
+            EditCommand::DeleteWordForward(WordStyle::Small),
+        ),
+        (
+            KeyModifiers::META,
+            EditCommand::DeleteGraphemeBackward,
+            EditCommand::DeleteGraphemeForward,
+        ),
+        (
+            KeyModifiers::META | KeyModifiers::SHIFT,
+            EditCommand::DeleteGraphemeBackward,
+            EditCommand::DeleteGraphemeForward,
+        ),
+        (
+            KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SHIFT,
+            EditCommand::DeleteGraphemeBackward,
+            EditCommand::DeleteWordForward(WordStyle::Small),
+        ),
+    ];
+
+    for (modifiers, expected_backspace, expected_delete) in cases {
+        let backspace = key(KeyCode::Backspace, modifiers);
+        let delete = key(KeyCode::Delete, modifiers);
+        let raw_bs = key(KeyCode::Char('\u{0008}'), modifiers);
+        let raw_del = key(KeyCode::Char('\u{007f}'), modifiers);
+        let backspace_command = classify_key_event(&backspace);
+        assert_eq!(backspace_command, Some(expected_backspace), "{backspace:?}");
+        assert_eq!(
+            classify_key_event(&delete),
+            Some(expected_delete),
+            "{delete:?}"
+        );
+        assert_eq!(
+            classify_key_event(&raw_bs),
+            Some(EditCommand::DeleteGraphemeBackward),
+            "{raw_bs:?}",
+        );
+        assert_eq!(
+            classify_key_event(&raw_del),
+            Some(EditCommand::DeleteGraphemeBackward),
+            "{raw_del:?}",
+        );
+    }
+}
+
