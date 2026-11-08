@@ -122,3 +122,43 @@ fn common_editing_keys_classify_to_semantic_commands() {
     }
 }
 
+#[test]
+fn visual_row_keys_and_modified_home_end_remain_adapter_owned() {
+    let events = [
+        key(KeyCode::Home, KeyModifiers::NONE),
+        key(KeyCode::Home, KeyModifiers::SHIFT),
+        key(KeyCode::Home, KeyModifiers::CONTROL),
+        key(KeyCode::Home, KeyModifiers::ALT),
+        key(KeyCode::Home, KeyModifiers::SUPER),
+        key(KeyCode::Home, KeyModifiers::CONTROL | KeyModifiers::SHIFT),
+        key(KeyCode::End, KeyModifiers::NONE),
+        key(KeyCode::End, KeyModifiers::SHIFT),
+        key(KeyCode::End, KeyModifiers::CONTROL),
+        key(KeyCode::End, KeyModifiers::ALT),
+        key(KeyCode::End, KeyModifiers::SUPER),
+        key(KeyCode::End, KeyModifiers::ALT | KeyModifiers::SUPER),
+        key(KeyCode::Left, KeyModifiers::SUPER),
+        key(KeyCode::Right, KeyModifiers::SUPER),
+    ];
+
+    for event in events {
+        assert_eq!(classify_key_event(&event), None, "{event:?}");
+    }
+
+    assert_eq!(
+        classify_key_event(&key(KeyCode::Char('a'), KeyModifiers::CONTROL)),
+        Some(EditCommand::MoveLogicalLineStart)
+    );
+    assert_eq!(
+        classify_key_event(&key(KeyCode::Char('e'), KeyModifiers::CONTROL)),
+        Some(EditCommand::MoveLogicalLineEnd)
+    );
+    assert_eq!(
+        classify_key_event(&key(
+            KeyCode::Char('a'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        )),
+        None
+    );
+}
+
