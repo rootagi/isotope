@@ -61,3 +61,15 @@ pub struct InternalClipboard {
     contents: Option<String>,
 }
 
+impl ClipboardProvider for InternalClipboard {
+    fn get(&mut self) -> Option<String> {
+        self.contents.clone()
+    }
+
+    fn set(&mut self, text: &str) {
+        self.contents = Some(text.to_string());
+    }
+}
+
+// ── Text element events ──
+
