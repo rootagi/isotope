@@ -247,3 +247,9 @@ pub struct TextArea {
     tab_width: u8,
 }
 
+#[derive(Debug, Clone)]
+struct WrapCache {
+    width: u16,
+    lines: Vec<Range<usize>>,
+}
+
