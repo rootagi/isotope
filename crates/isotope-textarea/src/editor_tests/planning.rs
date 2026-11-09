@@ -166,3 +166,79 @@ fn atomic_ranges_are_indivisible_for_grapheme_plans() {
     assert_eq!(replacement.text(), "axb");
 }
 
+#[test]
+fn atomic_word_classes_follow_the_selected_word_style() {
+    let text = "fooTOKENbar";
+    let atomic = 3..8;
+
+    let small_forward = EditBuffer::from_parts(text, 0).plan_command(
+        EditCommand::MoveWordRight(WordStyle::Small),
+        std::slice::from_ref(&atomic),
+    );
+    assert_eq!(small_forward.cursor_byte(), atomic.start);
+    let small_backward = EditBuffer::from_text(text).plan_command(
+        EditCommand::MoveWordLeft(WordStyle::Small),
+        std::slice::from_ref(&atomic),
+    );
+    assert_eq!(small_backward.cursor_byte(), atomic.end);
+
+    let mut small_delete_forward = EditBuffer::from_parts(text, atomic.start);
+    let plan = small_delete_forward.plan_command(
+        EditCommand::DeleteWordForward(WordStyle::Small),
+        std::slice::from_ref(&atomic),
+    );
+    assert_eq!(plan.replaced_byte_range(), atomic);
+    assert_eq!(
+        small_delete_forward.apply_plan(&plan),
+        Ok(EditOutcome::TextOnly(delta(3..8, 3..3)))
+    );
+    assert_eq!(small_delete_forward.text(), "foobar");
+
+    let mut small_delete_backward = EditBuffer::from_parts(text, atomic.end);
+    let plan = small_delete_backward.plan_command(
+        EditCommand::DeleteWordBackward(WordStyle::Small),
+        std::slice::from_ref(&atomic),
+    );
+    assert_eq!(plan.replaced_byte_range(), atomic);
+    assert_eq!(
+        small_delete_backward.apply_plan(&plan),
+        Ok(EditOutcome::TextAndCursor(delta(3..8, 3..3)))
+    );
+    assert_eq!(small_delete_backward.text(), "foobar");
+
+    let word_forward = EditBuffer::from_parts(text, 0).plan_command(
+        EditCommand::MoveWordRight(WordStyle::WhitespaceDelimited),
+        std::slice::from_ref(&atomic),
+    );
+    assert_eq!(word_forward.cursor_byte(), text.len());
+    let word_backward = EditBuffer::from_text(text).plan_command(
+        EditCommand::MoveWordLeft(WordStyle::WhitespaceDelimited),
+        std::slice::from_ref(&atomic),
+    );
+    assert_eq!(word_backward.cursor_byte(), 0);
+
+    let mut word_delete_forward = EditBuffer::from_parts(text, 0);
+    let plan = word_delete_forward.plan_command(
+        EditCommand::DeleteWordForward(WordStyle::WhitespaceDelimited),
+        std::slice::from_ref(&atomic),
+    );
+    assert_eq!(plan.replaced_byte_range(), 0..text.len());
+    assert_eq!(
+        word_delete_forward.apply_plan(&plan),
+        Ok(EditOutcome::TextOnly(delta(0..text.len(), 0..0)))
+    );
+    assert_eq!(word_delete_forward.text(), "");
+
+    let mut word_delete_backward = EditBuffer::from_text(text);
+    let plan = word_delete_backward.plan_command(
+        EditCommand::DeleteWordBackward(WordStyle::WhitespaceDelimited),
+        &[atomic],
+    );
+    assert_eq!(plan.replaced_byte_range(), 0..text.len());
+    assert_eq!(
+        word_delete_backward.apply_plan(&plan),
+        Ok(EditOutcome::TextAndCursor(delta(0..text.len(), 0..0)))
+    );
+    assert_eq!(word_delete_backward.text(), "");
+}
+
