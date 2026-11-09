@@ -122,3 +122,19 @@ pub struct Selection {
 
 // ── Mouse ──
 
+/// Result of processing a mouse event in the textarea.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MouseAction {
+    /// Nothing interesting happened.
+    Nothing,
+    /// Cursor was placed at a position (single click on plain text).
+    CursorPlaced,
+    /// Selection was updated (drag in progress, or double/triple click).
+    SelectionUpdated,
+    /// Selection was finalized — text copied to clipboard.
+    /// Host should call `take_clipboard()` to retrieve it.
+    SelectionFinished,
+    /// Content was scrolled (mouse wheel).
+    Scrolled,
+}
+
