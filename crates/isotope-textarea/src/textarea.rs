@@ -138,3 +138,12 @@ pub enum MouseAction {
     Scrolled,
 }
 
+/// Tracks consecutive clicks at the same screen position to detect
+/// double-click (word select) and triple-click (line select).
+#[derive(Debug)]
+struct ClickTracker {
+    last_time: Instant,
+    last_pos: (u16, u16),
+    count: u8,
+}
+
