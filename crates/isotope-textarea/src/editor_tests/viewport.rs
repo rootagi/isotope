@@ -28,3 +28,88 @@ fn assert_viewport_invariants(
     }
 }
 
+#[test]
+fn single_line_viewport_clips_only_at_grapheme_boundaries() {
+    let zwj = "👩🏽\u{200d}💻";
+    let flag = "🇺🇸";
+    let text = format!("a{zwj}b{flag}界");
+    let after_b = 1 + zwj.len() + 1;
+    let mut buffer = EditBuffer::from_parts(text.as_str(), after_b);
+
+    let viewport = buffer.single_line_viewport(4);
+    let expected = format!("{zwj}b");
+    assert_eq!(
+        buffer
+            .text()
+            .get(viewport.visible_byte_range.clone())
+            .unwrap_or(""),
+        expected.as_str()
+    );
+    assert_eq!(viewport.cursor_display_column, 3);
+    assert_viewport_invariants(&buffer, &viewport, 4);
+
+    let _ = buffer.set_cursor_byte(0);
+    let viewport = buffer.single_line_viewport(4);
+    let expected = format!("a{zwj}b");
+    assert_eq!(
+        buffer
+            .text()
+            .get(viewport.visible_byte_range.clone())
+            .unwrap_or(""),
+        expected.as_str()
+    );
+    assert_eq!(viewport.cursor_display_column, 0);
+    assert_viewport_invariants(&buffer, &viewport, 4);
+
+    let _ = buffer.set_cursor_byte(buffer.text().len());
+    let viewport = buffer.single_line_viewport(4);
+    assert_eq!(
+        buffer
+            .text()
+            .get(viewport.visible_byte_range.clone())
+            .unwrap_or(""),
+        "界"
+    );
+    assert_eq!(viewport.cursor_display_column, 2);
+    assert_viewport_invariants(&buffer, &viewport, 4);
+
+    let viewport = buffer.single_line_viewport(0);
+    assert_eq!(
+        viewport.visible_byte_range,
+        buffer.cursor_byte()..buffer.cursor_byte()
+    );
+    assert_eq!(viewport.cursor_display_column, 0);
+    assert_viewport_invariants(&buffer, &viewport, 0);
+
+    let combining = EditBuffer::from_parts("e\u{301}x", 0);
+    let viewport = combining.single_line_viewport(1);
+    assert_eq!(
+        combining
+            .text()
+            .get(viewport.visible_byte_range.clone())
+            .unwrap_or(""),
+        "e\u{301}"
+    );
+    assert_viewport_invariants(&combining, &viewport, 1);
+
+    let narrow_zwj = EditBuffer::from_parts(zwj, 0);
+    let viewport = narrow_zwj.single_line_viewport(1);
+    assert!(viewport.visible_byte_range.is_empty());
+    assert_viewport_invariants(&narrow_zwj, &viewport, 1);
+
+    let zero_width = "\u{200b}";
+    assert_eq!(zero_width.width(), 0);
+    let text = format!("a{zero_width}b");
+    let zero_width_buffer = EditBuffer::from_parts(text.as_str(), 1 + zero_width.len());
+    let viewport = zero_width_buffer.single_line_viewport(2);
+    assert_eq!(
+        zero_width_buffer
+            .text()
+            .get(viewport.visible_byte_range.clone())
+            .unwrap_or(""),
+        text.as_str()
+    );
+    assert_eq!(viewport.cursor_display_column, 1);
+    assert_viewport_invariants(&zero_width_buffer, &viewport, 2);
+}
+
