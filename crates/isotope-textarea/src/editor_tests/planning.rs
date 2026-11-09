@@ -83,3 +83,19 @@ fn normal_state_changes_advance_generation_without_rotating_identity() {
     assert!(Arc::ptr_eq(&identity, &buffer.identity));
 }
 
+#[test]
+fn generation_overflow_rotates_identity_and_invalidates_old_plans() {
+    let mut buffer = EditBuffer::from_text("ab");
+    buffer.generation = u64::MAX;
+    let identity = Arc::clone(&buffer.identity);
+    let plan = buffer.plan_command(EditCommand::DeleteGraphemeBackward, &[]);
+
+    assert_eq!(
+        buffer.apply_plan(&plan),
+        Ok(EditOutcome::TextAndCursor(delta(1..2, 1..1)))
+    );
+    assert_eq!(buffer.generation, 0);
+    assert!(!Arc::ptr_eq(&identity, &buffer.identity));
+    assert_eq!(buffer.apply_plan(&plan), Err(ApplyEditPlanError::StalePlan));
+}
+
