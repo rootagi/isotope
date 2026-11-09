@@ -133,3 +133,30 @@ fn single_line_viewport_stays_within_lf_and_crlf_logical_lines() {
     }
 }
 
+#[test]
+fn atomic_line_break_stays_inside_single_line_viewport() {
+    let text = "aaX\nYbb";
+    let cursor = text.find('Y').expect("Y") + 1;
+    let buffer = EditBuffer::from_parts(text, cursor);
+    let atomic = text.find('X').expect("X")..text.find('b').expect("b");
+
+    let physical = buffer.single_line_viewport(16);
+    assert_eq!(
+        buffer
+            .text()
+            .get(physical.visible_byte_range.clone())
+            .unwrap_or(""),
+        "Ybb"
+    );
+
+    let logical = buffer.single_line_viewport_with_atomic_ranges(16, &[atomic]);
+    assert_eq!(
+        buffer
+            .text()
+            .get(logical.visible_byte_range.clone())
+            .unwrap_or(""),
+        text
+    );
+    assert_eq!(logical.cursor_display_column, 5);
+}
+
