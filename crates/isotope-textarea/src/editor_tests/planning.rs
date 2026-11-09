@@ -242,3 +242,37 @@ fn atomic_word_classes_follow_the_selected_word_style() {
     assert_eq!(word_delete_backward.text(), "");
 }
 
+#[test]
+fn logical_line_plans_ignore_newlines_inside_atomic_ranges() {
+    let atomic = 1..4;
+    let text = "aX\nYb\nc";
+
+    let motion = EditBuffer::from_parts(text, 0);
+    let to_end = motion.plan_command(
+        EditCommand::MoveLogicalLineEnd,
+        std::slice::from_ref(&atomic),
+    );
+    assert_eq!(to_end.cursor_byte(), 5);
+
+    let mut deletion = EditBuffer::from_parts(text, 0);
+    let to_end = deletion.plan_command(EditCommand::DeleteToLineEnd, std::slice::from_ref(&atomic));
+    assert_eq!(to_end.replaced_byte_range(), 0..5);
+    assert_eq!(to_end.removed_text(), "aX\nYb");
+    assert_eq!(
+        deletion.apply_plan(&to_end),
+        Ok(EditOutcome::TextOnly(delta(0..5, 0..0)))
+    );
+    assert_eq!(deletion.text(), "\nc");
+
+    let from_bol = EditBuffer::from_parts(text, 6);
+    let to_start = from_bol.plan_command(
+        EditCommand::MoveLogicalLineStart,
+        std::slice::from_ref(&atomic),
+    );
+    assert_eq!(to_start.cursor_byte(), 0);
+
+    let deletion = EditBuffer::from_parts(text, atomic.end);
+    let to_start = deletion.plan_command(EditCommand::DeleteToLineStart, &[atomic]);
+    assert_eq!(to_start.replaced_byte_range(), 0..4);
+    assert_eq!(to_start.removed_text(), "aX\nY");
+}
