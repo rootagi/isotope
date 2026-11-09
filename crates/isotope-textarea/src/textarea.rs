@@ -46,3 +46,12 @@ pub struct ElementKind(pub u16);
 
 // ── Clipboard ──
 
+/// The textarea calls this on copy/cut/paste. The default implementation ([`InternalClipboard`]) stores text in memory.
+/// Host apps can provide a system clipboard backend (e.g. `arboard`) via [`TextArea::set_clipboard_provider`].
+pub trait ClipboardProvider: std::fmt::Debug {
+    /// Read the current clipboard contents (for paste).
+    fn get(&mut self) -> Option<String>;
+    /// Write text to the clipboard (on copy/cut).
+    fn set(&mut self, text: &str);
+}
+
