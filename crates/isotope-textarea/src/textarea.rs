@@ -25,3 +25,8 @@ use tui_scrollbar::{ScrollBar, ScrollLengths};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+/// Stable, unique identifier for a text element. Monotonically increasing, never reused. The host app can use this as a
+/// key into its own metadata store (e.g. `HashMap<ElementId, PasteMetadata>`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ElementId(u64);
+
