@@ -17,3 +17,10 @@ pub fn line_to_static(line: &Line<'_>) -> Line<'static> {
     }
 }
 
+/// Append owned copies of borrowed lines to `out`.
+pub fn push_owned_lines<'a>(src: &[Line<'a>], out: &mut Vec<Line<'static>>) {
+    for l in src {
+        out.push(line_to_static(l));
+    }
+}
+
