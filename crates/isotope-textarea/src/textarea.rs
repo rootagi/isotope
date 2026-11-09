@@ -157,3 +157,22 @@ impl Default for ClickTracker {
     }
 }
 
+impl ClickTracker {
+    /// Maximum time between clicks to count as multi-click (ms).
+    const MULTI_CLICK_MS: u128 = 500;
+
+    /// Register a click at `(col, row)`. Returns the click count (1, 2, or 3).
+    fn register(&mut self, col: u16, row: u16) -> u8 {
+        let now = Instant::now();
+        let elapsed = now.duration_since(self.last_time).as_millis();
+        if elapsed < Self::MULTI_CLICK_MS && self.last_pos == (col, row) && self.count < 3 {
+            self.count += 1;
+        } else {
+            self.count = 1;
+        }
+        self.last_time = now;
+        self.last_pos = (col, row);
+        self.count
+    }
+}
+
