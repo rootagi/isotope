@@ -176,3 +176,74 @@ impl ClickTracker {
     }
 }
 
+#[derive(Debug)]
+pub struct TextArea {
+    text: EditBuffer,
+    wrap_cache: RefCell<Option<WrapCache>>,
+    preferred_col: Option<usize>,
+    elements: Vec<TextElement>,
+    next_element_id: u64,
+    kill_buffer: String,
+    undo: UndoState,
+    /// Active selection (mouse drag). `None` when no selection.
+    selection: Option<Selection>,
+    /// Clipboard provider — defaults to [`InternalClipboard`].
+    /// Swap with [`set_clipboard_provider`](Self::set_clipboard_provider)
+    /// for system clipboard support.
+    clipboard_provider: Box<dyn ClipboardProvider>,
+    /// Last copied text — set on copy/cut, cleared by `take_clipboard()`.
+    /// This is the "notification" channel: the host calls `take_clipboard()`
+    /// to detect that something was just copied.
+    clipboard: Option<String>,
+    /// Whether to keep the selection visible after mouse-up.
+    /// When `false`, selection clears immediately on mouse-up (fully transient).
+    pub keep_selection_after_mouseup: bool,
+    /// Defaults to a tokyonight-inspired blue background (`rgb(49, 62, 115)`) with an explicit light foreground (`rgb(192,
+    /// 202, 245)`) so the selection is legible regardless of the host terminal's colour scheme. Override to match your own
+    /// theme, e.g.:
+    pub selection_style: Style,
+    /// Screen position of the last mouse-down (for distinguishing click vs drag).
+    mouse_down_pos: Option<(u16, u16)>,
+    /// Buffer byte position of the mouse-down anchor (for drag selection).
+    drag_anchor: Option<usize>,
+    /// Whether a drag is currently in progress.
+    drag_active: bool,
+    /// Last time drag-scroll was applied (throttle).
+    last_drag_scroll: Option<Instant>,
+    /// Number of drag-scroll steps taken so far (for acceleration).
+    drag_scroll_steps: u32,
+    /// Stored drag event for continuous drag-scroll (re-triggered on timer).
+    /// Set when a drag moves outside the textarea area; cleared on mouse-up.
+    pending_drag_scroll: Option<MouseEvent>,
+    /// Tracks multi-click (double/triple) at the same position.
+    click_tracker: ClickTracker,
+    /// Internal scroll offset set by mousewheel events. When `Some`, this overrides the external `TextAreaState.scroll` so
+    /// the viewport scrolls independently of the cursor. Cleared whenever the cursor moves (typing, navigation, click) so the
+    /// viewport snaps back to follow it.
+    scroll_override: Option<u16>,
+    /// Whether to show a scrollbar on the right edge when content overflows.
+    /// When enabled, the rightmost column is reserved for the scrollbar track
+    /// and the text area wraps at `width - 1`. Defaults to `true`.
+    pub show_scrollbar: bool,
+    /// Style for the scrollbar track (empty space).  Defaults to a dark
+    /// tokyonight-inspired background.  Override to match your theme's
+    /// background when embedding the textarea in a non-default-bg context.
+    pub scrollbar_track_style: Style,
+    /// Style for the scrollbar thumb (draggable indicator).  Defaults to a
+    /// slightly lighter tokyonight shade.  Override to match your theme.
+    pub scrollbar_thumb_style: Style,
+    /// Padding (in columns) between the text content and the scrollbar track.
+    /// Only applies when the scrollbar is visible.  Defaults to `0`.
+    pub scrollbar_padding: u16,
+    /// Whether the user is currently dragging the scrollbar thumb.
+    scrollbar_dragging: bool,
+    /// Currently hovered element (for enter/leave detection).
+    hovered_element: Option<ElementId>,
+    /// Pending element event — consumed by [`poll_element_event`](Self::poll_element_event).
+    pending_element_event: Option<TextElementEvent>,
+    /// Columns per tab character for display width and tab→space expansion on
+    /// insert. `0` leaves tabs as-is (unicode-width treats them as 0-width).
+    /// Defaults to `4`, matching scrollback `appearance::tab_width`.
+    tab_width: u8,
+}
+
