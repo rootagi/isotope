@@ -147,3 +147,13 @@ struct ClickTracker {
     count: u8,
 }
 
+impl Default for ClickTracker {
+    fn default() -> Self {
+        Self {
+            last_time: Instant::now(),
+            last_pos: (u16::MAX, u16::MAX),
+            count: 0,
+        }
+    }
+}
+
