@@ -160,3 +160,30 @@ fn atomic_line_break_stays_inside_single_line_viewport() {
     assert_eq!(logical.cursor_display_column, 5);
 }
 
+#[test]
+fn atomic_viewport_preserves_raw_cursor_and_whole_spans() {
+    let text = "aaTOKENbb";
+    let atom = 2..7;
+    let buffer = EditBuffer {
+        text: text.to_string(),
+        cursor_byte: 5,
+        ..EditBuffer::default()
+    };
+
+    let viewport = buffer.single_line_viewport_with_atomic_ranges(4, std::slice::from_ref(&atom));
+    assert!(viewport.visible_byte_range.start <= buffer.cursor_byte());
+    assert!(buffer.cursor_byte() <= viewport.visible_byte_range.end);
+    assert!(
+        viewport.visible_byte_range.is_empty()
+            || viewport.visible_byte_range.start <= atom.start
+            || viewport.visible_byte_range.start >= atom.end
+    );
+    assert!(
+        viewport.visible_byte_range.is_empty()
+            || viewport.visible_byte_range.end <= atom.start
+            || viewport.visible_byte_range.end >= atom.end
+    );
+    assert!(viewport.visible_byte_range.start <= buffer.cursor_byte());
+    assert!(buffer.cursor_byte() <= viewport.visible_byte_range.end);
+}
+
