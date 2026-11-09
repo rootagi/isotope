@@ -38,3 +38,11 @@ impl ElementId {
     }
 }
 
+/// Opaque element kind tag. The textarea does not interpret this value;
+/// the host app defines constants like `ElementKind(1)` for pastes,
+/// `ElementKind(2)` for file references, etc.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ElementKind(pub u16);
+
+// ── Clipboard ──
+
