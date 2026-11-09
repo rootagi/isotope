@@ -82,3 +82,14 @@ pub struct TextElementEvent {
     pub kind: TextElementEventKind,
 }
 
+/// The kind of element interaction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextElementEventKind {
+    /// The element was clicked (single click).
+    Click,
+    /// The mouse entered the element (was outside or on a different element).
+    HoverEnter,
+    /// The mouse left the element (moved to plain text or a different element).
+    HoverLeave,
+}
+
