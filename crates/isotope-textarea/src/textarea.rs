@@ -55,3 +55,9 @@ pub trait ClipboardProvider: std::fmt::Debug {
     fn set(&mut self, text: &str);
 }
 
+/// In-memory clipboard — the default provider.
+#[derive(Debug, Default)]
+pub struct InternalClipboard {
+    contents: Option<String>,
+}
+
