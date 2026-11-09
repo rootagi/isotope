@@ -30,3 +30,11 @@ use unicode_width::UnicodeWidthStr;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ElementId(u64);
 
+impl ElementId {
+    /// Construct an `ElementId` from a raw `u64` value. Primarily useful for tests and serialization; normal code should use
+    /// the IDs returned by [`TextArea::insert_element`].
+    pub fn from_raw(raw: u64) -> Self {
+        Self(raw)
+    }
+}
+
