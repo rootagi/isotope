@@ -93,3 +93,21 @@ pub enum TextElementEventKind {
     HoverLeave,
 }
 
+/// An atomic text element embedded in the buffer. Elements are indivisible units for navigation and editing. The cursor
+/// cannot be placed inside an element; it jumps from the start boundary to the end boundary atomically.
+#[derive(Debug, Clone)]
+pub struct TextElement {
+    /// Stable identifier, unique across the lifetime of the `TextArea`.
+    pub id: ElementId,
+    /// Byte range in the underlying text buffer.
+    pub range: Range<usize>,
+    /// Host-defined kind tag.
+    pub kind: ElementKind,
+    /// Custom display text and styling. When `Some`, this `Line` is rendered
+    /// instead of the raw buffer text. When `None`, the buffer text is rendered
+    /// with a default element style (cyan).
+    pub display: Option<Line<'static>>,
+}
+
+// ── Selection ──
+
