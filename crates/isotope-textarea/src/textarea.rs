@@ -111,3 +111,14 @@ pub struct TextElement {
 
 // ── Selection ──
 
+/// A byte-range selection in the buffer, created by mouse drag.
+#[derive(Debug, Clone, Copy)]
+pub struct Selection {
+    /// Buffer position where the selection started (fixed anchor).
+    pub anchor: usize,
+    /// Buffer position where the selection currently extends to (moves with drag).
+    pub head: usize,
+}
+
+// ── Mouse ──
+
