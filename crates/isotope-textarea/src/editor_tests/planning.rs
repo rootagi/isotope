@@ -115,3 +115,54 @@ fn edit_plan_validation_rejects_grapheme_splitting_ranges() {
     assert_eq!(buffer.cursor_byte(), "x\u{301}".len());
 }
 
+#[test]
+fn atomic_ranges_are_indivisible_for_grapheme_plans() {
+    let atomic = 1..6;
+
+    let mut backward = EditBuffer::from_parts("aTOKENb", atomic.end);
+    let plan = backward.plan_command(
+        EditCommand::DeleteGraphemeBackward,
+        std::slice::from_ref(&atomic),
+    );
+    assert_eq!(plan.replaced_byte_range(), atomic);
+    assert_eq!(plan.removed_text(), "TOKEN");
+    assert_eq!(
+        backward.apply_plan(&plan),
+        Ok(EditOutcome::TextAndCursor(delta(1..6, 1..1)))
+    );
+    assert_eq!(backward.text(), "ab");
+    assert_eq!(backward.cursor_byte(), 1);
+
+    let mut forward = EditBuffer::from_parts("aTOKENb", atomic.start);
+    let plan = forward.plan_command(
+        EditCommand::DeleteGraphemeForward,
+        std::slice::from_ref(&atomic),
+    );
+    assert_eq!(plan.replaced_byte_range(), atomic);
+    assert_eq!(
+        forward.apply_plan(&plan),
+        Ok(EditOutcome::TextOnly(delta(1..6, 1..1)))
+    );
+    assert_eq!(forward.text(), "ab");
+    assert_eq!(forward.cursor_byte(), 1);
+
+    let mut motion = EditBuffer::from_parts("aTOKENb", atomic.end);
+    let left = motion.plan_command(EditCommand::MoveGraphemeLeft, std::slice::from_ref(&atomic));
+    assert_eq!(left.cursor_byte(), atomic.start);
+    assert_eq!(motion.apply_plan(&left), Ok(EditOutcome::CursorOnly));
+    let right = motion.plan_command(EditCommand::MoveGraphemeRight, &[atomic]);
+    assert_eq!(right.cursor_byte(), 6);
+    assert_eq!(motion.apply_plan(&right), Ok(EditOutcome::CursorOnly));
+
+    let mut replacement = EditBuffer::from_parts("aTOKENb", 3);
+    let plan = replacement.plan_replace_byte_range(3..4, "x", &[1..6]);
+    assert_eq!(plan.replaced_byte_range(), 1..6);
+    assert_eq!(plan.replacement(), "x");
+    assert_eq!(plan.removed_text(), "TOKEN");
+    assert_eq!(
+        replacement.apply_plan(&plan),
+        Ok(EditOutcome::TextAndCursor(delta(1..6, 1..2)))
+    );
+    assert_eq!(replacement.text(), "axb");
+}
+
