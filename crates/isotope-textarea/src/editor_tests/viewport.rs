@@ -113,3 +113,23 @@ fn single_line_viewport_clips_only_at_grapheme_boundaries() {
     assert_viewport_invariants(&zero_width_buffer, &viewport, 2);
 }
 
+#[test]
+fn single_line_viewport_stays_within_lf_and_crlf_logical_lines() {
+    for (text, cursor_byte, expected) in [
+        ("a\nb", "a\nb".len(), "b"),
+        ("ab\r\ncd", "ab\r\ncd".len(), "cd"),
+        ("ab\r\ncd", 2, "ab"),
+    ] {
+        let buffer = EditBuffer::from_parts(text, cursor_byte);
+        let viewport = buffer.single_line_viewport(4);
+        assert_eq!(
+            buffer
+                .text()
+                .get(viewport.visible_byte_range.clone())
+                .unwrap_or(""),
+            expected
+        );
+        assert_viewport_invariants(&buffer, &viewport, 4);
+    }
+}
+
