@@ -73,3 +73,12 @@ impl ClipboardProvider for InternalClipboard {
 
 // ── Text element events ──
 
+/// An interaction with a [`TextElement`], returned by [`TextArea::poll_element_event`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextElementEvent {
+    /// The element that was interacted with.
+    pub id: ElementId,
+    /// What kind of interaction occurred.
+    pub kind: TextElementEventKind,
+}
+
