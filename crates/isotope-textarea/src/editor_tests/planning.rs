@@ -99,3 +99,19 @@ fn generation_overflow_rotates_identity_and_invalidates_old_plans() {
     assert_eq!(buffer.apply_plan(&plan), Err(ApplyEditPlanError::StalePlan));
 }
 
+#[test]
+fn edit_plan_validation_rejects_grapheme_splitting_ranges() {
+    let mut buffer = EditBuffer::from_text("x\u{301}");
+    let mut plan = buffer.plan_command(EditCommand::DeleteGraphemeBackward, &[]);
+    plan.replaced_byte_range = 0..1;
+    plan.removed_text = "x".to_owned();
+    plan.cursor_byte = 0;
+
+    assert_eq!(
+        buffer.apply_plan(&plan),
+        Err(ApplyEditPlanError::InvalidRange)
+    );
+    assert_eq!(buffer.text(), "x\u{301}");
+    assert_eq!(buffer.cursor_byte(), "x\u{301}".len());
+}
+
