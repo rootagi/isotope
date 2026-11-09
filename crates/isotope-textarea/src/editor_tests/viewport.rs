@@ -187,3 +187,106 @@ fn atomic_viewport_preserves_raw_cursor_and_whole_spans() {
     assert!(buffer.cursor_byte() <= viewport.visible_byte_range.end);
 }
 
+#[test]
+fn fixed_seed_edit_sequence_preserves_cursor_and_viewport_invariants() {
+    let atoms = [
+        "",
+        "a",
+        "_",
+        "-",
+        " ",
+        "\n",
+        "\r\n",
+        "\u{200b}",
+        "e\u{301}",
+        "👩🏽\u{200d}💻",
+        "🇺🇸",
+        "界",
+    ];
+    let mut rng = rand::rngs::StdRng::seed_from_u64(0x5eed_ed17);
+    let mut buffer = EditBuffer::new();
+
+    for _ in 0..2_000 {
+        match rng.random_range(0..13) {
+            0 => {
+                let atom = atoms
+                    .get(rng.random_range(0..atoms.len()))
+                    .copied()
+                    .unwrap_or("");
+                let _ = buffer.insert_str(atom);
+            }
+            1 => {
+                let _ = buffer.apply(EditCommand::MoveGraphemeLeft);
+            }
+            2 => {
+                let _ = buffer.apply(EditCommand::MoveGraphemeRight);
+            }
+            3 => {
+                let _ = buffer.apply(EditCommand::DeleteGraphemeBackward);
+            }
+            4 => {
+                let _ = buffer.apply(EditCommand::DeleteGraphemeForward);
+            }
+            5 => {
+                let _ = buffer.apply(EditCommand::DeleteWordBackward(WordStyle::Small));
+            }
+            6 => {
+                let _ = buffer.apply(EditCommand::DeleteWordBackward(
+                    WordStyle::WhitespaceDelimited,
+                ));
+            }
+            7 => {
+                let _ = buffer.apply(EditCommand::DeleteWordForward(WordStyle::Small));
+            }
+            8 => {
+                let _ = buffer.apply(EditCommand::MoveWordLeft(WordStyle::Small));
+            }
+            9 => {
+                let _ = buffer.apply(EditCommand::MoveWordRight(WordStyle::Small));
+            }
+            10 => {
+                let byte = rng.random_range(0..=buffer.text().len().saturating_add(3));
+                let _ = buffer.set_cursor_byte(byte);
+            }
+            11 => {
+                let max = buffer.text().len().saturating_add(2);
+                let start = rng.random_range(0..=max);
+                let end = rng.random_range(0..=max);
+                let replacement = atoms
+                    .get(rng.random_range(0..atoms.len()))
+                    .copied()
+                    .unwrap_or("");
+                let _ = buffer.replace_byte_range(start..end, replacement);
+            }
+            12 => {
+                let command = if rng.random() {
+                    EditCommand::MoveLogicalLineStart
+                } else {
+                    EditCommand::MoveLogicalLineEnd
+                };
+                let _ = buffer.apply(command);
+            }
+            _ => unreachable!(),
+        }
+
+        assert!(buffer.cursor_byte() <= buffer.text().len());
+        assert!(is_extended_grapheme_boundary(
+            buffer.text(),
+            buffer.cursor_byte()
+        ));
+
+        let width = rng.random_range(0..8);
+        let viewport = buffer.single_line_viewport(width);
+        assert!(viewport.visible_byte_range.start <= buffer.cursor_byte());
+        assert!(buffer.cursor_byte() <= viewport.visible_byte_range.end);
+        assert!(is_extended_grapheme_boundary(
+            buffer.text(),
+            viewport.visible_byte_range.start
+        ));
+        assert!(is_extended_grapheme_boundary(
+            buffer.text(),
+            viewport.visible_byte_range.end
+        ));
+        assert_viewport_invariants(&buffer, &viewport, width);
+    }
+}
