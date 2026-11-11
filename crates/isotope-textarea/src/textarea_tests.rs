@@ -2404,3 +2404,220 @@ fn cursor_at_wrap_boundary_shows_on_next_line() {
     assert_eq!(y, 1, "cursor at wrap point should be on second visual line");
 }
 
+#[test]
+fn wrapping_and_cursor_positions() {
+    let mut t = ta_with("hello world here");
+    let area = Rect::new(0, 0, 6, 10); // width 6 -> wraps words
+    // desired height counts wrapped lines
+    assert!(t.desired_height(area.width) >= 3);
+
+    // Place cursor in "world"
+    let world_start = t.text().find("world").unwrap();
+    t.set_cursor(world_start + 3);
+    let (_x, y) = t.cursor_pos(area).unwrap();
+    assert_eq!(y, 1); // world should be on second wrapped line
+
+    // With state and small height, cursor is mapped onto visible row
+    let mut state = TextAreaState::default();
+    let small_area = Rect::new(0, 0, 6, 1);
+    // First call: cursor not visible -> effective scroll ensures it is
+    let (_x, y) = t.cursor_pos_with_state(small_area, state).unwrap();
+    assert_eq!(y, 0);
+
+    // Render with state to update actual scroll value
+    let mut buf = Buffer::empty(small_area);
+    ratatui::widgets::StatefulWidgetRef::render_ref(&(&t), small_area, &mut buf, &mut state);
+    // After render, state.scroll should be adjusted so cursor row fits
+    let effective_lines = t.desired_height(small_area.width);
+    assert!(state.scroll < effective_lines);
+}
+
+#[test]
+fn cursor_pos_with_state_basic_and_scroll_behaviors() {
+    // Case 1: No wrapping needed, height fits — scroll ignored, y maps directly.
+    let mut t = ta_with("hello world");
+    t.set_cursor(3);
+    let area = Rect::new(2, 5, 20, 3);
+    // Even if an absurd scroll is provided, when content fits the area the
+    // effective scroll is 0 and the cursor position matches cursor_pos.
+    let bad_state = TextAreaState { scroll: 999 };
+    let (x1, y1) = t.cursor_pos(area).unwrap();
+    let (x2, y2) = t.cursor_pos_with_state(area, bad_state).unwrap();
+    assert_eq!((x2, y2), (x1, y1));
+
+    // Case 2: Cursor below the current window — y should be clamped to the
+    // bottom row (area.height - 1) after adjusting effective scroll.
+    let mut t = ta_with("one two three four five six");
+    // Force wrapping to many visual lines.
+    let wrap_width = 4;
+    let _ = t.desired_height(wrap_width);
+    // Put cursor somewhere near the end so it's definitely below the first window.
+    t.set_cursor(t.text().len().saturating_sub(2));
+    let small_area = Rect::new(0, 0, wrap_width, 2);
+    let state = TextAreaState { scroll: 0 };
+    let (_x, y) = t.cursor_pos_with_state(small_area, state).unwrap();
+    assert_eq!(y, small_area.y + small_area.height - 1);
+
+    // Case 3: Cursor above the current window — y should be top row (0)
+    // when the provided scroll is too large.
+    let mut t = ta_with("alpha beta gamma delta epsilon zeta");
+    let wrap_width = 5;
+    let lines = t.desired_height(wrap_width);
+    // Place cursor near start so an excessive scroll moves it to top row.
+    t.set_cursor(1);
+    let area = Rect::new(0, 0, wrap_width, 3);
+    let state = TextAreaState {
+        scroll: lines.saturating_mul(2),
+    };
+    let (_x, y) = t.cursor_pos_with_state(area, state).unwrap();
+    assert_eq!(y, area.y);
+}
+
+#[test]
+fn screen_spans_of_range_single_row() {
+    let t = ta_with("xy /model tail");
+    let area = Rect::new(2, 1, 40, 3);
+    let state = TextAreaState::default();
+
+    // "/model" = bytes 3..9, all on the first visual row.
+    let spans = t.screen_spans_of_range(3..9, area, state);
+    assert_eq!(spans, vec![Rect::new(5, 1, 6, 1)]);
+
+    // Degenerate ranges yield no spans.
+    assert!(t.screen_spans_of_range(4..4, area, state).is_empty());
+    assert!(t.screen_spans_of_range(4..999, area, state).is_empty());
+}
+
+#[test]
+fn screen_spans_of_range_rejects_non_char_boundaries() {
+    // 'é' spans bytes 1..3; an endpoint inside it must yield no spans
+    // (tolerated like the other invalid-range shapes, never a panic).
+    let t = ta_with("héllo");
+    let area = Rect::new(0, 0, 10, 2);
+    let state = TextAreaState::default();
+
+    assert!(t.screen_spans_of_range(2..5, area, state).is_empty());
+    assert!(t.screen_spans_of_range(0..2, area, state).is_empty());
+}
+
+#[test]
+fn screen_spans_of_range_covers_wrapped_rows() {
+    // A token wider than the wrap width must split at the line end and
+    // report one span per visual row it lands on.
+    let mut t = ta_with("aa /pr-workflow");
+    t.show_scrollbar = false;
+    let area = Rect::new(0, 0, 8, 4);
+    let state = TextAreaState::default();
+
+    // "/pr-workflow" = bytes 3..15, display width 12 > wrap width 8.
+    let spans = t.screen_spans_of_range(3..15, area, state);
+    assert!(
+        spans.len() >= 2,
+        "token must cover multiple rows: {spans:?}"
+    );
+    assert!(spans.iter().all(|r| r.height == 1));
+    for pair in spans.windows(2) {
+        let [a, b] = pair else {
+            panic!("expected a pair of spans: {pair:?}");
+        };
+        assert_eq!(b.y, a.y + 1, "rows must be consecutive");
+    }
+    for r in spans.get(1..).unwrap_or(&[]) {
+        assert_eq!(r.x, area.x, "continuation rows start at the left edge");
+        assert!(r.right() <= area.x + area.width);
+    }
+    // Tokens contain no whitespace, so no cell is lost at wrap boundaries:
+    // the summed span widths equal the token's display width.
+    let total: u16 = spans.iter().map(|r| r.width).sum();
+    assert_eq!(total, 12);
+}
+
+#[test]
+fn screen_spans_of_range_skips_offscreen_rows() {
+    // Cursor at the end scrolls the viewport to the tail: the token's
+    // first row is above the viewport, but its visible tail must still
+    // be reported (screen_position_of on the start would return None).
+    let mut t = ta_with("/pr-workflow abc");
+    t.show_scrollbar = false;
+    let area = Rect::new(0, 0, 8, 2);
+    let state = TextAreaState::default();
+
+    let spans = t.screen_spans_of_range(0..12, area, state);
+    assert!(!spans.is_empty(), "visible token tail must be reported");
+    for r in &spans {
+        assert!((area.y..area.y + area.height).contains(&r.y));
+        assert!(r.width > 0 && r.right() <= area.x + area.width);
+    }
+    let total: u16 = spans.iter().map(|r| r.width).sum();
+    assert!(
+        total < 12,
+        "off-screen head must not be reported: {spans:?}"
+    );
+}
+
+#[test]
+fn screen_spans_of_range_uses_display_width() {
+    // 2-cell CJK chars: 日本語 (9 bytes, display width 6) at wrap width 4
+    // renders as 日本 / 語.
+    let mut t = ta_with("日本語");
+    t.show_scrollbar = false;
+    let area = Rect::new(1, 0, 4, 3);
+    let state = TextAreaState::default();
+
+    let spans = t.screen_spans_of_range(0..9, area, state);
+    assert_eq!(spans, vec![Rect::new(1, 0, 4, 1), Rect::new(1, 1, 2, 1)]);
+}
+
+#[test]
+fn screen_spans_of_range_clamps_to_content_edge() {
+    // Overflowing content puts the scrollbar up, so content is only `tw = width - 1` columns. Row 0's byte range keeps its
+    // trailing wrap spaces ("ab " measures 5), but the reported span must stop at the content edge (4), never reaching the
+    // scrollbar column.
+    let mut t = ta_with("ab   cd ef gh");
+    t.set_cursor(0);
+    let area = Rect::new(0, 0, 5, 2);
+    let state = TextAreaState::default();
+
+    let spans = t.screen_spans_of_range(0..5, area, state);
+    assert_eq!(spans, vec![Rect::new(0, 0, 4, 1)]);
+}
+
+#[test]
+fn wrapped_navigation_across_visual_lines() {
+    let mut t = ta_with("abcdefghij");
+    t.show_scrollbar = false;
+    // Force wrapping at width 4: lines -> ["abcd", "efgh", "ij"]
+    let _ = t.desired_height(4);
+
+    // From the very start, moving down should go to the start of the next wrapped line (index 4)
+    t.set_cursor(0);
+    t.move_cursor_down();
+    assert_eq!(t.cursor(), 4);
+
+    // Cursor at boundary index 4 should be displayed at start of second wrapped line
+    t.set_cursor(4);
+    let area = Rect::new(0, 0, 4, 10);
+    let (x, y) = t.cursor_pos(area).unwrap();
+    assert_eq!((x, y), (0, 1));
+
+    // With state and small height, cursor should be visible at row 0, col 0
+    let small_area = Rect::new(0, 0, 4, 1);
+    let state = TextAreaState::default();
+    let (x, y) = t.cursor_pos_with_state(small_area, state).unwrap();
+    assert_eq!((x, y), (0, 0));
+
+    // Place cursor in the middle of the second wrapped line ("efgh"), at 'g'
+    t.set_cursor(6);
+    // Move up should go to same column on previous wrapped line -> index 2 ('c')
+    t.move_cursor_up();
+    assert_eq!(t.cursor(), 2);
+
+    // Move down should return to same position on the next wrapped line -> back to index 6 ('g')
+    t.move_cursor_down();
+    assert_eq!(t.cursor(), 6);
+
+    // Move down again should go to third wrapped line. Target col is 2, but the line has len 2 -> clamp to end
+    t.move_cursor_down();
+    assert_eq!(t.cursor(), t.text().len());
+}
+
