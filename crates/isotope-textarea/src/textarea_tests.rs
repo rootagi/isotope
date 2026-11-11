@@ -997,3 +997,218 @@ fn render_element_with_prefix_text() {
     assert_eq!(rendered, "hi [P]");
 }
 
+#[test]
+fn render_text_after_element_uses_display_width() {
+    // User scenario: "foo " + element("Clean build", display="[📎 Pasted 1 line, 11 chars]") + " abcde". Display: "[📎 Pasted
+    // 1 line, 11 chars]" = 1+2+1+23+1 = 28 display cols. Buffer: "Clean build" = 11 bytes. Without fix, text after element
+    // renders at buffer x, overlapping with element display.
+    let mut t = TextArea::new();
+    t.insert_str("foo ");
+    let display = Line::from(vec![
+        ratatui::text::Span::raw("["),
+        ratatui::text::Span::raw("📎 "),
+        ratatui::text::Span::raw("Pasted 1 line, 11 chars"),
+        ratatui::text::Span::raw("]"),
+    ]);
+    t.insert_element("Clean build", ElementKind(0), Some(display));
+    t.insert_str(" abcde");
+
+    // Area wide enough to fit everything
+    let area = Rect::new(0, 0, 80, 1);
+    let mut buf = Buffer::empty(area);
+    ratatui::widgets::WidgetRef::render_ref(&(&t), area, &mut buf);
+
+    // Verify key cells: text before element, element display, text after element.
+    // "foo " occupies cols 0-3
+    assert_eq!(buf.cell((0, 0)).unwrap().symbol(), "f");
+    assert_eq!(buf.cell((3, 0)).unwrap().symbol(), " ");
+
+    // Element display starts at col 4: "[📎 Pasted 1 line, 11 chars]"
+    assert_eq!(buf.cell((4, 0)).unwrap().symbol(), "[");
+    assert_eq!(buf.cell((5, 0)).unwrap().symbol(), "📎");
+    // col 6 is the wide-char continuation cell
+    assert_eq!(buf.cell((7, 0)).unwrap().symbol(), " ");
+    assert_eq!(buf.cell((8, 0)).unwrap().symbol(), "P");
+
+    // Element display ends at col 31 ("]")
+    assert_eq!(buf.cell((31, 0)).unwrap().symbol(), "]");
+
+    // Text after element: " abcde" starting at col 32
+    assert_eq!(buf.cell((32, 0)).unwrap().symbol(), " ");
+    assert_eq!(buf.cell((33, 0)).unwrap().symbol(), "a");
+    assert_eq!(buf.cell((34, 0)).unwrap().symbol(), "b");
+    assert_eq!(buf.cell((35, 0)).unwrap().symbol(), "c");
+    assert_eq!(buf.cell((36, 0)).unwrap().symbol(), "d");
+    assert_eq!(buf.cell((37, 0)).unwrap().symbol(), "e");
+}
+
+#[test]
+fn render_text_after_wider_display_element_simple() {
+    // Simpler case: element buffer text "x" (1 byte), display "[LONG]" (6 cols)
+    // Suffix text "!" should render at column 6, not column 1.
+    let mut t = TextArea::new();
+    let display = Line::from("[LONG]");
+    t.insert_element("x", ElementKind(0), Some(display));
+    t.insert_str("!");
+
+    let area = Rect::new(0, 0, 20, 1);
+    let mut buf = Buffer::empty(area);
+    ratatui::widgets::WidgetRef::render_ref(&(&t), area, &mut buf);
+
+    let rendered: String = (0..area.width)
+        .map(|x| buf.cell((x, 0)).unwrap().symbol().to_string())
+        .collect::<String>();
+    let rendered = rendered.trim_end();
+    assert_eq!(rendered, "[LONG]!");
+}
+
+// ===== Phase 3: Display projection tests =====
+
+#[test]
+fn display_width_of_range_plain_text() {
+    let t = ta_with("hello world");
+    assert_eq!(t.display_width_of_range(0, 5), 5); // "hello"
+    assert_eq!(t.display_width_of_range(0, 11), 11); // "hello world"
+    assert_eq!(t.display_width_of_range(6, 11), 5); // "world"
+}
+
+#[test]
+fn insert_expands_tabs_to_spaces() {
+    let mut t = TextArea::new();
+    assert_eq!(t.tab_width(), 4);
+    t.insert_str("a\tb");
+    assert_eq!(t.text(), "a    b");
+    assert_eq!(t.cursor(), 6);
+    assert_eq!(t.display_width_of_range(0, t.text().len()), 6);
+
+    let mut t2 = TextArea::new();
+    t2.set_tab_width(8);
+    t2.insert_str("x\ty");
+    assert_eq!(t2.text(), "x        y");
+    assert_eq!(t2.cursor(), 10);
+    assert_eq!(t2.display_width_of_range(0, t2.text().len()), 10);
+
+    let mut t3 = TextArea::new();
+    t3.insert_str("\ta");
+    assert_eq!(t3.text(), "    a");
+    t3.set_text("");
+    t3.insert_str("a\t");
+    assert_eq!(t3.text(), "a    ");
+    assert_eq!(t3.cursor(), 5);
+    t3.set_text("");
+    t3.insert_str("\t\t");
+    assert_eq!(t3.text(), "        ");
+    assert_eq!(t3.display_width_of_range(0, 8), 8);
+    t3.insert_str("");
+    assert_eq!(t3.text(), "        ");
+    t3.insert_str_at(0, "z\t");
+    assert_eq!(t3.text(), "z            ");
+}
+
+#[test]
+fn set_text_and_replace_expand_tabs() {
+    let mut t = TextArea::new();
+    t.set_text("col1\tcol2");
+    assert_eq!(t.text(), "col1    col2");
+
+    t.replace_range(4..8, "\t");
+    assert_eq!(t.text(), "col1    col2");
+
+    t.replace_range(4..4, "\tx");
+    assert_eq!(t.text(), "col1    x    col2");
+    // Insert-only replace places cursor at end of inserted expansion (4 spaces + 'x').
+    assert_eq!(t.text().get(4..9).unwrap_or(""), "    x");
+
+    let mut t0 = TextArea::new();
+    t0.set_tab_width(0);
+    t0.insert_str("a\tb");
+    assert_eq!(t0.text(), "a\tb");
+    t0.set_text("x\ty");
+    assert_eq!(t0.text(), "x\ty");
+    // Passthrough: display width matches unicode-width (no expansion).
+    assert_eq!(
+        t0.display_width_of_range(0, t0.text().len()),
+        "x\ty".width()
+    );
+    t0.set_cursor(t0.text().len());
+    let area = Rect::new(0, 0, 80, 1);
+    let (x, _y) = t0.cursor_pos(area).unwrap();
+    assert_eq!(x as usize, "x\ty".width());
+}
+
+#[test]
+fn remaining_tabs_count_in_display_width_and_cursor() {
+    // Simulate leftover tabs without going through expand (tab_width set after set_text
+    // would still expand on set_text; inject via tab_width=0 then enable display tabs).
+    let mut t = TextArea::new();
+    t.set_tab_width(0);
+    t.set_text("a\tb\tc");
+    assert!(t.text().contains('\t'));
+    t.set_tab_width(4);
+    // "a" + 4 + "b" + 4 + "c" = 11
+    assert_eq!(t.display_width_of_range(0, t.text().len()), 11);
+    t.set_cursor(t.text().len());
+    let area = Rect::new(0, 0, 80, 1);
+    let (x, _y) = t.cursor_pos(area).unwrap();
+    assert_eq!(x, 11);
+}
+
+#[test]
+fn set_tab_width_does_not_rewrite_existing_spaces() {
+    let mut t = TextArea::new();
+    t.insert_str("a\tb");
+    assert_eq!(t.text(), "a    b");
+    t.set_tab_width(8);
+    assert_eq!(t.text(), "a    b");
+    t.insert_str("\tc");
+    assert_eq!(t.text(), "a    b        c");
+}
+
+#[test]
+fn multi_column_paste_tabs_readable() {
+    let mut t = TextArea::new();
+    t.insert_str("Name\tAge\tCity\nAda\t36\tLondon");
+    assert_eq!(t.text(), "Name    Age    City\nAda    36    London");
+    assert_eq!(t.cursor(), t.text().len());
+    let end = t.text().len();
+    let area = Rect::new(0, 0, 80, 3);
+    let (x, _y) = t.cursor_pos(area).unwrap();
+    // Ada(3) + 4 + 36(2) + 4 + London(6) = 19
+    assert_eq!(x, 19);
+    let bol = t.text().rfind('\n').map(|i| i + 1).unwrap_or(0);
+    assert_eq!(x as usize, t.display_width_of_range(bol, end));
+    let last_line = t.text().get(bol..).unwrap_or("");
+    let (paint, paint_w) = paint_plain_for_display(last_line, 80, 4);
+    assert_eq!(paint.as_ref(), last_line);
+    assert_eq!(paint_w, 19);
+}
+
+#[test]
+fn insert_element_expands_tabs_and_covers_full_range() {
+    let mut t = TextArea::new();
+    t.insert_element("a\tb", ElementKind(0), None);
+    assert_eq!(t.text(), "a    b");
+    assert_eq!(t.elements().len(), 1);
+    assert_eq!(
+        t.elements()
+            .first()
+            .unwrap_or_else(|| panic!("expected an element"))
+            .range,
+        0..6
+    );
+    assert_eq!(t.cursor(), 6);
+
+    let mut t2 = TextArea::new();
+    t2.insert_element("a\tb\nc\td", ElementKind(1), Some(Line::from("[P]")));
+    assert_eq!(t2.text(), "a    b\nc    d");
+    assert_eq!(
+        t2.elements()
+            .first()
+            .unwrap_or_else(|| panic!("expected an element"))
+            .range,
+        0..t2.text().len()
+    );
+    assert_eq!(t2.cursor(), t2.text().len());
+    assert!(!t2.text().contains('\t'));
+}
+
