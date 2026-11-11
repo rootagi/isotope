@@ -3364,3 +3364,12 @@ fn grapheme_display_width_with_tab(grapheme: &str, tab_width: u8) -> usize {
     }
 }
 
+fn plain_display_width_with_tab(text: &str, tab_width: u8) -> usize {
+    if tab_width == 0 || !text.contains('\t') {
+        return text.width();
+    }
+    text.graphemes(true)
+        .map(|g| grapheme_display_width_with_tab(g, tab_width))
+        .sum()
+}
+
