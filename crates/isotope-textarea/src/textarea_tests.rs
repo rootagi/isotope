@@ -1867,3 +1867,159 @@ fn yank_restores_last_kill() {
     assert_eq!(t.cursor(), 5);
 }
 
+#[test]
+fn no_op_kill_preserves_the_kill_buffer() {
+    let mut textarea = ta_with("hello");
+    textarea.set_cursor(0);
+    textarea.kill_to_end_of_line();
+    assert_eq!(textarea.kill_buffer, "hello");
+
+    textarea.set_text("world");
+    textarea.set_cursor(textarea.text().len());
+    textarea.kill_to_end_of_line();
+    textarea.yank();
+    assert_eq!(textarea.text(), "worldhello");
+}
+
+#[test]
+fn kill_buffer_survives_set_text() {
+    // A cut must outlive the buffer reset that send does via set_text("").
+    let mut t = ta_with("hello");
+    t.set_cursor(0);
+    t.kill_to_end_of_line();
+    assert_eq!(t.text(), "");
+
+    t.set_text(""); // send resets the prompt
+    assert_eq!(t.text(), "");
+
+    t.yank();
+    assert_eq!(t.text(), "hello");
+    assert_eq!(t.cursor(), 5);
+}
+
+#[test]
+fn cursor_left_and_right_handle_graphemes() {
+    let mut t = ta_with("a👍b");
+    t.set_cursor(t.text().len());
+
+    t.move_cursor_left(); // before 'b'
+    let after_first_left = t.cursor();
+    t.move_cursor_left(); // before '👍'
+    let after_second_left = t.cursor();
+    t.move_cursor_left(); // before 'a'
+    let after_third_left = t.cursor();
+
+    assert!(after_first_left < t.text().len());
+    assert!(after_second_left < after_first_left);
+    assert!(after_third_left < after_second_left);
+
+    // Move right back to end safely
+    t.move_cursor_right();
+    t.move_cursor_right();
+    t.move_cursor_right();
+    assert_eq!(t.cursor(), t.text().len());
+}
+
+#[test]
+fn control_b_and_f_move_cursor() {
+    let mut t = ta_with("abcd");
+    t.set_cursor(1);
+
+    t.input(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL));
+    assert_eq!(t.cursor(), 2);
+
+    t.input(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL));
+    assert_eq!(t.cursor(), 1);
+}
+
+#[test]
+fn control_b_f_fallback_control_chars_move_cursor() {
+    let mut t = ta_with("abcd");
+    t.set_cursor(2);
+
+    // Simulate terminals that send C0 control chars without CONTROL modifier.
+    // ^B (U+0002) should move left
+    t.input(KeyEvent::new(KeyCode::Char('\u{0002}'), KeyModifiers::NONE));
+    assert_eq!(t.cursor(), 1);
+
+    // ^F (U+0006) should move right
+    t.input(KeyEvent::new(KeyCode::Char('\u{0006}'), KeyModifiers::NONE));
+    assert_eq!(t.cursor(), 2);
+}
+
+/// Regression (user report): Ctrl+W must rubout to whitespace, not stop
+/// at punctuation.
+#[test]
+fn ctrl_w_unix_word_rubout_deletes_to_whitespace() {
+    let mut t = ta_with("git commit -m hello-world");
+    t.set_cursor(t.text().len());
+    t.input(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
+    assert_eq!(t.text(), "git commit -m ");
+    t.input(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
+    assert_eq!(t.text(), "git commit ");
+}
+
+#[test]
+fn unix_word_rubout_whitespace_runs_paths_and_edges() {
+    let mut t = ta_with("cat path/to/file.rs   ");
+    t.set_cursor(t.text().len());
+    t.delete_backward_unix_word();
+    assert_eq!(t.text(), "cat ");
+    assert_eq!(t.cursor(), 4);
+
+    let mut t = ta_with("foo bar-baz");
+    t.set_cursor(7); // foo bar|-baz
+    t.delete_backward_unix_word();
+    assert_eq!(t.text(), "foo -baz");
+    assert_eq!(t.cursor(), 4);
+
+    // Newlines are whitespace: rubout crosses line boundaries.
+    let mut t = ta_with("line1\nword  ");
+    t.set_cursor(t.text().len());
+    t.delete_backward_unix_word();
+    assert_eq!(t.text(), "line1\n");
+
+    let mut t = ta_with("");
+    t.delete_backward_unix_word();
+    assert_eq!(t.text(), "");
+    let mut t = ta_with("   ");
+    t.set_cursor(3);
+    t.delete_backward_unix_word();
+    assert_eq!(t.text(), "");
+}
+
+/// Readline parity: only C-w is whitespace-delimited; M-DEL/C-Backspace
+/// stay chunked.
+#[test]
+fn alt_backspace_keeps_word_chunk_semantics() {
+    let mut t = ta_with("hello-world");
+    t.set_cursor(t.text().len());
+    t.input(KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT));
+    assert_eq!(t.text(), "hello-");
+
+    let mut t = ta_with("hello-world");
+    t.set_cursor(t.text().len());
+    t.input(KeyEvent::new(KeyCode::Backspace, KeyModifiers::CONTROL));
+    assert_eq!(t.text(), "hello-");
+}
+
+#[test]
+fn delete_backward_word_alt_keys() {
+    // Test the custom Alt+Ctrl+h binding
+    let mut t = ta_with("hello world");
+    t.set_cursor(t.text().len()); // cursor at the end
+    t.input(KeyEvent::new(
+        KeyCode::Char('h'),
+        KeyModifiers::CONTROL | KeyModifiers::ALT,
+    ));
+    assert_eq!(t.text(), "hello ");
+    assert_eq!(t.cursor(), 6);
+
+    // Test the standard Alt+Backspace binding
+    let mut t = ta_with("hello world");
+    t.set_cursor(t.text().len()); // cursor at the end
+    t.input(KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT));
+    assert_eq!(t.text(), "hello ");
+    assert_eq!(t.cursor(), 6);
+}
+
