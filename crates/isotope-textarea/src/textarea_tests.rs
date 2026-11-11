@@ -675,3 +675,203 @@ fn super_right_moves_to_end_of_line() {
     assert_eq!(t.cursor(), 11);
 }
 
+#[test]
+fn super_left_moves_to_beginning_of_line() {
+    let mut t = ta_with("hello world\nsecond line");
+    let second_line_start = t.text().find("second").unwrap();
+    t.set_cursor(second_line_start + 4); // middle of "second line"
+    t.input(KeyEvent::new(KeyCode::Left, KeyModifiers::SUPER));
+    assert_eq!(t.cursor(), second_line_start);
+
+    // Already at beginning of line → stays there
+    t.input(KeyEvent::new(KeyCode::Left, KeyModifiers::SUPER));
+    assert_eq!(t.cursor(), second_line_start);
+}
+
+#[test]
+fn super_backspace_kills_to_beginning_of_line() {
+    let mut t = ta_with("hello world\nsecond line");
+    let second_line_start = t.text().find("second").unwrap();
+    t.set_cursor(second_line_start + 7); // after "second "
+    t.input(KeyEvent::new(KeyCode::Backspace, KeyModifiers::SUPER));
+    assert_eq!(t.text(), "hello world\nline");
+    assert_eq!(t.cursor(), second_line_start);
+}
+
+#[test]
+fn ctrl_u_kills_to_beginning_of_line_keeps_text_after_cursor() {
+    let mut t = ta_with("hello world");
+    t.set_cursor(5);
+    t.input(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    assert_eq!(t.text(), " world");
+    assert_eq!(t.cursor(), 0);
+}
+
+#[test]
+fn delete_forward_word_handles_atomic_elements() {
+    let kind = ElementKind(0);
+
+    let mut t = TextArea::new();
+    t.insert_element("<element>", kind, None);
+    t.insert_str(" tail");
+
+    t.set_cursor(0);
+    t.delete_forward_word();
+    assert_eq!(t.text(), " tail");
+    assert_eq!(t.cursor(), 0);
+
+    let mut t = TextArea::new();
+    t.insert_str("   ");
+    t.insert_element("<element>", kind, None);
+    t.insert_str(" tail");
+
+    t.set_cursor(0);
+    t.delete_forward_word();
+    assert_eq!(t.text(), " tail");
+    assert_eq!(t.cursor(), 0);
+
+    let mut t = TextArea::new();
+    t.insert_str("prefix ");
+    t.insert_element("<element>", kind, None);
+    t.insert_str(" tail");
+
+    // cursor in the middle of the element, delete_forward_word deletes the element
+    let elem_range = t
+        .elements()
+        .first()
+        .unwrap_or_else(|| panic!("expected an element"))
+        .range
+        .clone();
+    let _ = t
+        .text
+        .set_cursor_byte(elem_range.start + (elem_range.len() / 2));
+    t.delete_forward_word();
+    assert_eq!(t.text(), "prefix  tail");
+    assert_eq!(t.cursor(), elem_range.start);
+}
+
+// ===== Phase 1: Typed element tests =====
+
+#[test]
+fn element_id_is_unique_and_stable() {
+    let mut t = TextArea::new();
+    let kind = ElementKind(1);
+
+    let id1 = t.insert_element("aaa", kind, None);
+    let id2 = t.insert_element("bbb", kind, None);
+    assert_ne!(id1, id2);
+
+    // ids survive after deletion of the first element
+    t.set_cursor(0);
+    t.delete_forward(1); // deletes "aaa" atomically
+    assert_eq!(t.elements().len(), 1);
+    assert_eq!(
+        t.elements()
+            .first()
+            .unwrap_or_else(|| panic!("expected an element"))
+            .id,
+        id2
+    );
+}
+
+#[test]
+fn element_at_cursor_returns_element() {
+    let mut t = TextArea::new();
+    let kind = ElementKind(0);
+
+    t.insert_str("before ");
+    let id = t.insert_element("[paste]", kind, None);
+    t.insert_str(" after");
+
+    // Cursor is at end of element after insert_element
+    // Move to start of element
+    t.set_cursor(7); // "before " is 7 bytes, element starts at 7
+    let elem = t.element_at_cursor().expect("should find element");
+    assert_eq!(elem.id, id);
+    assert_eq!(elem.kind, kind);
+
+    // Cursor before element
+    t.set_cursor(0);
+    assert!(t.element_at_cursor().is_none());
+
+    // Cursor after element
+    t.set_cursor(t.text().len());
+    assert!(t.element_at_cursor().is_none());
+}
+
+#[test]
+fn element_text_returns_buffer_text() {
+    let mut t = TextArea::new();
+    let id = t.insert_element("raw buffer content", ElementKind(0), None);
+    assert_eq!(t.element_text(id), Some("raw buffer content"));
+
+    // Non-existent id returns None
+    let fake_id = ElementId(9999);
+    assert_eq!(t.element_text(fake_id), None);
+}
+
+#[test]
+fn element_display_can_be_set_and_updated() {
+    let mut t = TextArea::new();
+    let display = Line::from("[Pasted 5 lines]");
+    let id = t.insert_element("lots of raw text here", ElementKind(1), Some(display));
+
+    // Verify display is set
+    let elem = &t
+        .elements()
+        .first()
+        .unwrap_or_else(|| panic!("expected an element"));
+    assert!(elem.display.is_some());
+    assert_eq!(
+        elem.display.as_ref().unwrap().to_string(),
+        "[Pasted 5 lines]"
+    );
+
+    // Update display
+    let new_display = Line::from("[Pasted 5 lines, 200 chars]");
+    t.set_element_display(id, Some(new_display));
+    let elem = &t
+        .elements()
+        .first()
+        .unwrap_or_else(|| panic!("expected an element"));
+    assert_eq!(
+        elem.display.as_ref().unwrap().to_string(),
+        "[Pasted 5 lines, 200 chars]"
+    );
+
+    // Clear display
+    t.set_element_display(id, None);
+    assert!(
+        t.elements()
+            .first()
+            .unwrap_or_else(|| panic!("expected an element"))
+            .display
+            .is_none()
+    );
+
+    // Buffer text is unchanged
+    assert_eq!(t.element_text(id), Some("lots of raw text here"));
+}
+
+#[test]
+fn elements_returns_sorted_slice() {
+    let mut t = TextArea::new();
+    let kind = ElementKind(0);
+
+    t.insert_str("aaa ");
+    t.insert_element("BBB", kind, None);
+    t.insert_str(" ccc ");
+    t.insert_element("DDD", kind, None);
+
+    let elems = t.elements();
+    assert_eq!(elems.len(), 2);
+    let [first, second] = elems else {
+        panic!("expected two elements: {elems:?}");
+    };
+    assert!(first.range.start < second.range.start);
+    assert_eq!(t.text().get(first.range.clone()).unwrap_or(""), "BBB");
+    assert_eq!(t.text().get(second.range.clone()).unwrap_or(""), "DDD");
+}
+
+// ===== Phase 2: Display rendering & truncation tests =====
+
