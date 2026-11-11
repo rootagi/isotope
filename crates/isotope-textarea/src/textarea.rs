@@ -3143,3 +3143,22 @@ impl WidgetRef for &TextArea {
     }
 }
 
+impl StatefulWidgetRef for &TextArea {
+    type State = TextAreaState;
+
+    fn render_ref(&self, area: Rect, buf: &mut Buffer, state: &mut Self::State) {
+        let (cw, needs_sb) = self.content_width(area.width, area.height);
+        let content_area = Rect { width: cw, ..area };
+        let lines = self.wrapped_lines(cw);
+        let scroll = self.effective_scroll(area.height, &lines, state.scroll);
+        state.scroll = scroll;
+
+        let start = scroll as usize;
+        let end = (scroll + area.height).min(lines.len() as u16) as usize;
+        self.render_lines(content_area, buf, &lines, start..end);
+        if needs_sb {
+            self.render_scrollbar(area, buf, lines.len() as u16, area.height, scroll);
+        }
+    }
+}
+
