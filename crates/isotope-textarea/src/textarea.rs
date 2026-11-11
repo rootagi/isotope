@@ -3131,3 +3131,15 @@ impl TextArea {
     }
 }
 
+impl WidgetRef for &TextArea {
+    fn render_ref(&self, area: Rect, buf: &mut Buffer) {
+        let (cw, needs_sb) = self.content_width(area.width, area.height);
+        let content_area = Rect { width: cw, ..area };
+        let lines = self.wrapped_lines(cw);
+        self.render_lines(content_area, buf, &lines, 0..lines.len());
+        if needs_sb {
+            self.render_scrollbar(area, buf, lines.len() as u16, area.height, 0);
+        }
+    }
+}
+
