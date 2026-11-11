@@ -1212,3 +1212,180 @@ fn insert_element_expands_tabs_and_covers_full_range() {
     assert!(!t2.text().contains('\t'));
 }
 
+#[test]
+fn replace_range_with_element_expands_tabs() {
+    let mut t = TextArea::new();
+    t.insert_str("xx");
+    t.replace_range_with_element(0..2, "a\tb", ElementKind(0), None);
+    assert_eq!(t.text(), "a    b");
+    assert_eq!(
+        t.elements()
+            .first()
+            .unwrap_or_else(|| panic!("expected an element"))
+            .range,
+        0..6
+    );
+    assert_eq!(t.cursor(), 6);
+}
+
+#[test]
+fn unicode_plus_tabs_expansion_and_residual() {
+    let mut t = TextArea::new();
+    t.insert_str("名\tAge");
+    // 名 is typically width 2; plus 4 spaces + Age
+    assert_eq!(t.text(), "名    Age");
+    assert_eq!(
+        t.display_width_of_range(0, t.text().len()),
+        "名".width() + 4 + 3
+    );
+    t.set_cursor(t.text().len());
+    let area = Rect::new(0, 0, 80, 1);
+    let (x, _) = t.cursor_pos(area).unwrap();
+    assert_eq!(x as usize, "名".width() + 4 + 3);
+
+    let mut t2 = TextArea::new();
+    t2.set_tab_width(0);
+    t2.set_text("😀\tb");
+    t2.set_tab_width(4);
+    let expected = "😀".width() + 4 + 1;
+    assert_eq!(t2.display_width_of_range(0, t2.text().len()), expected);
+    t2.set_cursor(t2.text().len());
+    let (x, _) = t2.cursor_pos(area).unwrap();
+    assert_eq!(x as usize, expected);
+}
+
+#[test]
+fn tab_helpers_clip_and_paint() {
+    assert_eq!(expand_tabs_with_width("a\tb", 4).as_ref(), "a    b");
+    assert!(matches!(
+        expand_tabs_with_width("a\tb", 0),
+        std::borrow::Cow::Borrowed("a\tb")
+    ));
+    assert!(matches!(
+        expand_tabs_with_width("ab", 4),
+        std::borrow::Cow::Borrowed("ab")
+    ));
+    assert_eq!(plain_display_width_with_tab("a\tb\tc", 4), 11);
+    assert_eq!(
+        plain_display_width_with_tab("a\tb\tc", 0),
+        "a\tb\tc".width()
+    );
+    assert_eq!(clip_str_to_display_width_with_tab("a\tb", 3, 4), "a");
+    let (paint, w) = paint_plain_for_display("a\tb", 80, 4);
+    assert_eq!(paint.as_ref(), "a    b");
+    assert_eq!(w, 6);
+    let (paint2, w2) = paint_plain_for_display("a\tb", 3, 4);
+    assert_eq!(paint2.as_ref(), "a");
+    assert_eq!(w2, 1);
+}
+
+#[test]
+fn display_width_of_range_with_display_element() {
+    let mut t = TextArea::new();
+    t.insert_str("ab");
+    // Element has 100 bytes of buffer text but displays as "[P]" (3 chars)
+    let buffer_text = "x".repeat(100);
+    let display = Line::from("[P]");
+    t.insert_element(&buffer_text, ElementKind(0), Some(display));
+    t.insert_str("cd");
+
+    // Range covering just "ab" = 2
+    assert_eq!(t.display_width_of_range(0, 2), 2);
+    // Range covering "ab" + element = 2 + 3 = 5
+    assert_eq!(t.display_width_of_range(0, 102), 5);
+    // Range covering "ab" + element + "cd" = 2 + 3 + 2 = 7
+    assert_eq!(t.display_width_of_range(0, 104), 7);
+    // Range covering just the element = 3
+    assert_eq!(t.display_width_of_range(2, 102), 3);
+    // Range covering just "cd" = 2
+    assert_eq!(t.display_width_of_range(102, 104), 2);
+}
+
+#[test]
+fn cursor_pos_uses_display_width() {
+    let mut t = TextArea::new();
+    t.insert_str("ab");
+    let buffer_text = "x".repeat(50);
+    let display = Line::from("[P]");
+    t.insert_element(&buffer_text, ElementKind(0), Some(display));
+    t.insert_str("cd");
+
+    // Cursor at end of element (buffer pos 52)
+    t.set_cursor(52);
+    let area = Rect::new(0, 0, 80, 1);
+    let (x, _y) = t.cursor_pos(area).unwrap();
+    // Expected: "ab" (2) + "[P]" (3) = column 5
+    assert_eq!(x, 5);
+
+    // Cursor at end of text (buffer pos 54)
+    t.set_cursor(54);
+    let (x, _y) = t.cursor_pos(area).unwrap();
+    // Expected: "ab" (2) + "[P]" (3) + "cd" (2) = column 7
+    assert_eq!(x, 7);
+
+    // Cursor at start
+    t.set_cursor(0);
+    let (x, _y) = t.cursor_pos(area).unwrap();
+    assert_eq!(x, 0);
+}
+
+#[test]
+fn display_width_no_elements() {
+    let t = ta_with("abc");
+    assert_eq!(t.display_width_of_range(0, 3), 3);
+    assert_eq!(t.display_width_of_range(1, 2), 1);
+    assert_eq!(t.display_width_of_range(3, 3), 0);
+}
+
+#[test]
+fn display_width_element_without_display() {
+    let mut t = TextArea::new();
+    t.insert_element("elem", ElementKind(0), None);
+    // No display override — width should equal buffer text width
+    assert_eq!(t.display_width_of_range(0, 4), 4);
+}
+
+// ===== Wide unicode in display text =====
+
+#[test]
+fn display_width_with_wide_unicode_display() {
+    let mut t = TextArea::new();
+    t.insert_str("ab");
+    // Display text has emoji (each width 2) and CJK
+    let display = Line::from("📎漢字"); // 2 + 2 + 2 = 6 display columns
+    t.insert_element("raw", ElementKind(0), Some(display));
+    t.insert_str("cd");
+
+    // "ab" = 2, element display = 6, "cd" = 2 → total 10
+    assert_eq!(t.display_width_of_range(0, 2), 2);
+    assert_eq!(t.display_width_of_range(2, 5), 6); // element "raw" = 3 bytes
+    assert_eq!(t.display_width_of_range(0, 7), 10); // "ab" + elem + "cd"
+}
+
+#[test]
+fn cursor_pos_with_wide_unicode_display() {
+    let mut t = TextArea::new();
+    t.insert_str("a");
+    // Element display is "🚀" (width 2), buffer text is "xyz" (3 bytes)
+    let display = Line::from("🚀");
+    t.insert_element("xyz", ElementKind(0), Some(display));
+    t.insert_str("b");
+
+    let area = Rect::new(0, 0, 40, 1);
+
+    // Cursor after "a" (at element start → element_at_cursor returns it)
+    t.set_cursor(1);
+    let (x, _) = t.cursor_pos(area).unwrap();
+    assert_eq!(x, 1); // "a" = 1 col
+
+    // Cursor after element (buffer pos 4 = 1 + 3)
+    t.set_cursor(4);
+    let (x, _) = t.cursor_pos(area).unwrap();
+    assert_eq!(x, 3); // "a" (1) + "🚀" (2) = 3
+
+    // Cursor at end "b" (buffer pos 5)
+    t.set_cursor(5);
+    let (x, _) = t.cursor_pos(area).unwrap();
+    assert_eq!(x, 4); // "a" (1) + "🚀" (2) + "b" (1) = 4
+}
+
