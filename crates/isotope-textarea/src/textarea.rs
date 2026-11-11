@@ -292,3 +292,25 @@ enum MutationKind {
     Replace,
 }
 
+/// Manages the undo/redo stacks.
+#[derive(Debug)]
+struct UndoState {
+    stack: Vec<UndoEntry>,
+    redo: Vec<UndoEntry>,
+    max_depth: usize,
+    /// The kind of the last mutation that was checkpointed.
+    last_kind: Option<MutationKind>,
+    /// Cursor position *after* the last mutation completed.
+    /// Used to detect cursor jumps (arrows between inserts → new undo group).
+    last_cursor: usize,
+    /// Whether the last inserted character was whitespace.
+    /// Used to break insert batches at word boundaries (ws↔non-ws transitions).
+    last_insert_ws: bool,
+    /// Nesting depth for undo groups. When > 0, `pre_mutate` is suppressed.
+    group_depth: usize,
+    /// Snapshot taken when the outermost `begin_undo_group()` was called.
+    /// Used by `end_undo_group` to push the checkpoint, or by
+    /// `cancel_undo_group` to restore the pre-group state.
+    group_checkpoint: Option<UndoEntry>,
+}
+
