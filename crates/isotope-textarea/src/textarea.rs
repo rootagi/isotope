@@ -268,3 +268,11 @@ pub struct TextAreaState {
 
 // ── Undo/Redo ──
 
+/// A snapshot of the textarea state for undo/redo.
+#[derive(Debug, Clone)]
+struct UndoEntry {
+    text: String,
+    cursor: usize,
+    elements: Vec<TextElement>,
+}
+
