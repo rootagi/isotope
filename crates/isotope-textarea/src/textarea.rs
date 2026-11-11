@@ -314,3 +314,18 @@ struct UndoState {
     group_checkpoint: Option<UndoEntry>,
 }
 
+impl Default for UndoState {
+    fn default() -> Self {
+        Self {
+            stack: Vec::new(),
+            redo: Vec::new(),
+            max_depth: 100,
+            last_kind: None,
+            last_cursor: 0,
+            last_insert_ws: false,
+            group_depth: 0,
+            group_checkpoint: None,
+        }
+    }
+}
+
