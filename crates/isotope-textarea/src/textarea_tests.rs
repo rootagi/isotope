@@ -2023,3 +2023,159 @@ fn delete_backward_word_alt_keys() {
     assert_eq!(t.cursor(), 6);
 }
 
+#[test]
+fn ctrl_backspace_deletes_backward_word() {
+    let mut t = ta_with("hello world");
+    t.set_cursor(t.text().len());
+    t.input(KeyEvent::new(KeyCode::Backspace, KeyModifiers::CONTROL));
+    assert_eq!(t.text(), "hello ");
+    assert_eq!(t.cursor(), 6);
+
+    // From end of middle word: deletes "bar", leaves surrounding spaces
+    let mut t = ta_with("foo bar baz");
+    t.set_cursor(7); // after "bar"
+    t.input(KeyEvent::new(KeyCode::Backspace, KeyModifiers::CONTROL));
+    assert_eq!(t.text(), "foo  baz");
+    assert_eq!(t.cursor(), 4);
+}
+
+#[test]
+fn ctrl_delete_deletes_forward_word() {
+    // Mirror of ctrl_backspace_deletes_backward_word.
+    let mut t = ta_with("hello world");
+    t.set_cursor(0);
+    t.input(KeyEvent::new(KeyCode::Delete, KeyModifiers::CONTROL));
+    assert_eq!(t.text(), " world");
+    assert_eq!(t.cursor(), 0);
+
+    // From start of middle word: deletes "bar", leaves surrounding spaces
+    let mut t = ta_with("foo bar baz");
+    t.set_cursor(4); // before "bar"
+    t.input(KeyEvent::new(KeyCode::Delete, KeyModifiers::CONTROL));
+    assert_eq!(t.text(), "foo  baz");
+    assert_eq!(t.cursor(), 4);
+}
+
+#[test]
+fn delete_backward_word_handles_narrow_no_break_space() {
+    let mut t = ta_with("32\u{202F}AM");
+    t.set_cursor(t.text().len());
+    t.input(KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT));
+    pretty_assertions::assert_eq!(t.text(), "32\u{202F}");
+    pretty_assertions::assert_eq!(t.cursor(), t.text().len());
+}
+
+#[test]
+fn delete_forward_word_with_without_alt_modifier() {
+    let mut t = ta_with("hello world");
+    t.set_cursor(0);
+    t.input(KeyEvent::new(KeyCode::Delete, KeyModifiers::ALT));
+    assert_eq!(t.text(), " world");
+    assert_eq!(t.cursor(), 0);
+
+    let mut t = ta_with("hello");
+    t.set_cursor(0);
+    t.input(KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE));
+    assert_eq!(t.text(), "ello");
+    assert_eq!(t.cursor(), 0);
+}
+
+#[test]
+fn alt_d_deletes_forward_word() {
+    // Alt+D (Meta-d, Emacs) → delete forward word
+    let mut t = ta_with("hello world foo");
+    t.set_cursor(0);
+    t.input(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::ALT));
+    assert_eq!(t.text(), " world foo");
+    assert_eq!(t.cursor(), 0);
+
+    // Alt+D at a word boundary
+    let mut t = ta_with("hello world");
+    t.set_cursor(5); // cursor right after "hello"
+    t.input(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::ALT));
+    assert_eq!(t.text(), "hello");
+    assert_eq!(t.cursor(), 5);
+
+    // Super+D (Cmd+D on macOS with Kitty protocol) also works
+    let mut t = ta_with("hello world");
+    t.set_cursor(0);
+    t.input(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::SUPER));
+    assert_eq!(t.text(), " world");
+    assert_eq!(t.cursor(), 0);
+}
+
+#[test]
+fn control_h_backspace() {
+    // Test Ctrl+H as backspace
+    let mut t = ta_with("12345");
+    t.set_cursor(3); // cursor after '3'
+    t.input(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::CONTROL));
+    assert_eq!(t.text(), "1245");
+    assert_eq!(t.cursor(), 2);
+
+    // Test Ctrl+H at beginning (should be no-op)
+    t.set_cursor(0);
+    t.input(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::CONTROL));
+    assert_eq!(t.text(), "1245");
+    assert_eq!(t.cursor(), 0);
+
+    // Test Ctrl+H at end
+    t.set_cursor(t.text().len());
+    t.input(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::CONTROL));
+    assert_eq!(t.text(), "124");
+    assert_eq!(t.cursor(), 3);
+}
+#[test]
+fn raw_delete_chars_ignore_stray_modifiers() {
+    for raw in ['\u{0008}', '\u{007f}'] {
+        for modifiers in [
+            KeyModifiers::ALT,
+            KeyModifiers::CONTROL,
+            KeyModifiers::SUPER,
+            KeyModifiers::ALT | KeyModifiers::CONTROL,
+        ] {
+            let mut t = ta_with("alpha beta");
+            t.input(KeyEvent::new(KeyCode::Char(raw), modifiers));
+            assert_eq!(
+                t.text(),
+                "alpha bet",
+                "raw {raw:?} with {modifiers:?} must delete one grapheme",
+            );
+        }
+    }
+}
+
+#[test]
+fn del_char_treated_as_backspace() {
+    // When Kitty keyboard protocol gets silently popped, Backspace can
+    // arrive as raw DEL (0x7F) instead of KeyCode::Backspace. Ensure it
+    // deletes backward instead of inserting an invisible character.
+    let mut t = ta_with("hello");
+    t.set_cursor(3);
+    t.input(KeyEvent::new(KeyCode::Char('\u{007f}'), KeyModifiers::NONE));
+    assert_eq!(t.text(), "helo");
+    assert_eq!(t.cursor(), 2);
+
+    // At beginning: no-op
+    t.set_cursor(0);
+    t.input(KeyEvent::new(KeyCode::Char('\u{007f}'), KeyModifiers::NONE));
+    assert_eq!(t.text(), "helo");
+    assert_eq!(t.cursor(), 0);
+
+    t.set_cursor(t.text().len());
+    t.input(KeyEvent::new(KeyCode::Char('\u{007f}'), KeyModifiers::ALT));
+    assert_eq!(t.text(), "hel");
+    assert_eq!(t.cursor(), 3);
+}
+
+#[test]
+fn bs_char_treated_as_backspace() {
+    // BS (0x08) arriving as Char without CONTROL modifier should also
+    // delete backward (Ctrl-H without the modifier flag).
+    let mut t = ta_with("abcde");
+    t.set_cursor(4);
+    t.input(KeyEvent::new(KeyCode::Char('\u{0008}'), KeyModifiers::NONE));
+    assert_eq!(t.text(), "abce");
+    assert_eq!(t.cursor(), 3);
+}
+
