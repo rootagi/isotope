@@ -3162,3 +3162,185 @@ impl StatefulWidgetRef for &TextArea {
     }
 }
 
+impl TextArea {
+    /// Render a scrollbar in the rightmost column of `area`. Uses `tui_scrollbar::ScrollBar` rendered into a scratch
+    /// ratatui-core buffer, then copies cells into the main buffer with muted styling.
+    fn render_scrollbar(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        total_lines: u16,
+        viewport_lines: u16,
+        offset: u16,
+    ) {
+        if total_lines <= viewport_lines || area.width == 0 || area.height == 0 {
+            return;
+        }
+
+        let sb_area = Rect {
+            x: area.right().saturating_sub(1),
+            y: area.y,
+            width: 1,
+            height: area.height,
+        };
+
+        let lengths = ScrollLengths {
+            content_len: total_lines as usize,
+            viewport_len: viewport_lines as usize,
+        };
+        let scrollbar = ScrollBar::vertical(lengths).offset(offset as usize);
+
+        // Render into ratatui-core scratch buffer then copy with styling.
+        let core_area = CoreRect {
+            x: sb_area.x,
+            y: sb_area.y,
+            width: sb_area.width,
+            height: sb_area.height,
+        };
+        let mut scratch = CoreBuffer::empty(core_area);
+        (&scrollbar).render(core_area, &mut scratch);
+
+        let track_style = self.scrollbar_track_style;
+        let thumb_style = self.scrollbar_thumb_style;
+
+        for row in 0..sb_area.height {
+            let x = sb_area.x;
+            let y = sb_area.y + row;
+            let Some(src) = scratch.cell((x, y)) else {
+                continue;
+            };
+            let Some(dst) = buf.cell_mut((x, y)) else {
+                continue;
+            };
+            let symbol = src.symbol();
+            dst.set_symbol(symbol);
+            if symbol == " " {
+                dst.set_style(track_style);
+            } else {
+                dst.set_style(thumb_style);
+            }
+        }
+    }
+
+    fn render_lines(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        lines: &[Range<usize>],
+        range: std::ops::Range<usize>,
+    ) {
+        let area_right = area.x + area.width; // exclusive right boundary
+        let sel_range = self.selection_range();
+
+        for (row, idx) in range.enumerate() {
+            let Some(r) = lines.get(idx) else {
+                continue;
+            };
+            let y = area.y + row as u16;
+            let line_range = r.start..r.end;
+
+            // Render the line segment-by-segment (plain text → element → plain text → …) using display-aware x positioning. This
+            // ensures that when an element's display text is wider (or narrower) than its buffer text, all subsequent content is
+            // positioned correctly.
+            let mut display_x: u16 = 0; // current display column
+            let mut buf_pos = line_range.start; // current position in the buffer
+
+            // Collect elements that overlap this visual line, in order.
+            let overlapping: Vec<&TextElement> = self
+                .elements
+                .iter()
+                .filter(|e| {
+                    let os = e.range.start.max(line_range.start);
+                    let oe = e.range.end.min(line_range.end);
+                    os < oe
+                })
+                .collect();
+
+            for elem in &overlapping {
+                let overlap_start = elem.range.start.max(line_range.start);
+                let overlap_end = elem.range.end.min(line_range.end);
+
+                // 1. Render plain text before this element (buf_pos..overlap_start)
+                if buf_pos < overlap_start && display_x < area.width {
+                    let plain = self.text_slice(buf_pos..overlap_start);
+                    let avail = (area.width - display_x) as usize;
+                    let (paint, paint_w) = paint_plain_for_display(plain, avail, self.tab_width);
+                    buf.set_string(area.x + display_x, y, paint.as_ref(), Style::default());
+                    display_x += paint_w as u16;
+                }
+
+                // 2. Render the element
+                if display_x >= area.width {
+                    buf_pos = overlap_end;
+                    continue;
+                }
+
+                let avail = (area.width - display_x) as usize;
+
+                if let Some(display) = &elem.display {
+                    if overlap_start == elem.range.start {
+                        // First visual line of the element — render display text.
+                        let display = truncate_line_display(display, avail);
+                        for span in &display.spans {
+                            let content = span.content.as_ref();
+                            let w = content.width() as u16;
+                            if display_x >= area.width {
+                                break;
+                            }
+                            buf.set_string(area.x + display_x, y, content, span.style);
+                            display_x += w;
+                        }
+                    }
+                    // If element spans multiple visual lines but has a display,
+                    // subsequent lines show nothing for this element region (blank).
+                    // display_x doesn't advance (already blank in the buffer).
+                } else {
+                    // No custom display: render buffer text with default element style.
+                    let styled = self.text_slice(overlap_start..overlap_end);
+                    let style = Style::default().fg(Color::Cyan);
+                    let (paint, paint_w) = paint_plain_for_display(styled, avail, self.tab_width);
+                    buf.set_string(area.x + display_x, y, paint.as_ref(), style);
+                    display_x += paint_w as u16;
+                }
+
+                buf_pos = overlap_end;
+            }
+
+            // 3. Render any remaining plain text after the last element
+            if buf_pos < line_range.end && display_x < area.width {
+                let plain = self.text_slice(buf_pos..line_range.end);
+                let avail = (area.width - display_x) as usize;
+                let (paint, paint_w) = paint_plain_for_display(plain, avail, self.tab_width);
+                buf.set_string(area.x + display_x, y, paint.as_ref(), Style::default());
+                // Keep display_x consistent with earlier segments (selection uses
+                // display_width_of_range on a second pass).
+                let _painted_end = display_x.saturating_add(paint_w as u16);
+                let _ = _painted_end;
+            }
+
+            // 4. Apply selection highlight (second pass over cells)
+            if let Some(sel_range) = &sel_range {
+                // Intersect the selection with this visual line's buffer range.
+                let line_sel_start = sel_range.start.max(line_range.start);
+                let line_sel_end = sel_range.end.min(line_range.end);
+                if line_sel_start < line_sel_end {
+                    // Compute display column range for the selected portion.
+                    let col_start =
+                        self.display_width_of_range(line_range.start, line_sel_start) as u16;
+                    let col_end =
+                        self.display_width_of_range(line_range.start, line_sel_end) as u16;
+                    let col_start = col_start.min(area.width);
+                    let col_end = col_end.min(area.width);
+                    for cx in col_start..col_end {
+                        if let Some(cell) = buf.cell_mut((area.x + cx, y)) {
+                            cell.set_style(self.selection_style);
+                        }
+                    }
+                }
+            }
+
+            let _ = area_right; // suppress unused warning (used for documentation)
+        }
+    }
+}
+
