@@ -1520,3 +1520,129 @@ fn left_right_navigation_jumps_over_element() {
     assert_eq!(t.cursor(), 8);
 }
 
+#[test]
+fn word_delete_backward_removes_element_atomically() {
+    let mut t = TextArea::new();
+    t.insert_str("prefix ");
+    t.insert_element("[pasted content]", ElementKind(0), None);
+    // Cursor at end of element
+    assert_eq!(t.cursor(), 23); // 7 + 16
+
+    t.delete_backward_word();
+    // Should remove the entire element (it's one "word" unit)
+    assert_eq!(t.text(), "prefix ");
+    assert!(t.elements().is_empty());
+}
+
+#[test]
+fn word_delete_forward_removes_element_atomically() {
+    let mut t = TextArea::new();
+    t.insert_element("[element]", ElementKind(0), None);
+    t.insert_str(" suffix");
+    t.set_cursor(0);
+
+    t.delete_forward_word();
+    assert_eq!(t.text(), " suffix");
+    assert!(t.elements().is_empty());
+}
+
+#[test]
+fn kill_to_eol_removes_element_in_range() {
+    let mut t = TextArea::new();
+    t.insert_str("start ");
+    t.insert_element("[elem]", ElementKind(0), None);
+    t.insert_str(" end");
+    t.set_cursor(6); // right after "start "
+
+    t.kill_to_end_of_line();
+    assert_eq!(t.text(), "start ");
+    assert!(t.elements().is_empty());
+}
+
+// ===== Element newline skipping in BOL/EOL =====. Elements with multi-line buffer text (e.g. paste blocks) should be
+// treated as atomic for line navigation. Newlines inside elements are NOT line boundaries.
+
+#[test]
+fn ctrl_e_skips_newline_inside_element() {
+    // "foo <element:line1\nline2> bar"
+    // Ctrl-E from start should go to end of the whole line, not stop
+    // at the \n inside the element.
+    let mut t = TextArea::new();
+    t.insert_str("foo ");
+    t.insert_element("line1\nline2", ElementKind(1), None);
+    t.insert_str(" bar");
+    // buffer = "foo line1\nline2 bar" (19 bytes), element at 4..15
+
+    t.set_cursor(0);
+    t.move_cursor_to_end_of_line(false);
+    assert_eq!(t.cursor(), t.text().len()); // should reach end of "foo ... bar"
+}
+
+#[test]
+fn ctrl_a_skips_newline_inside_element() {
+    let mut t = TextArea::new();
+    t.insert_str("foo ");
+    t.insert_element("line1\nline2", ElementKind(1), None);
+    t.insert_str(" bar");
+    // buffer = "foo line1\nline2 bar" (19 bytes)
+
+    // Set cursor to end
+    t.set_cursor(t.text().len());
+    t.move_cursor_to_beginning_of_line(false);
+    assert_eq!(t.cursor(), 0); // should reach beginning, not stop inside element
+}
+
+#[test]
+fn ctrl_e_from_element_boundary_skips_to_real_eol() {
+    let mut t = TextArea::new();
+    t.insert_str("foo ");
+    t.insert_element("a\nb\nc", ElementKind(1), None);
+    t.insert_str(" bar");
+    // element at 4..9
+
+    // Place cursor at element start boundary
+    t.set_cursor(4);
+    t.move_cursor_to_end_of_line(false);
+    assert_eq!(t.cursor(), t.text().len());
+}
+
+#[test]
+fn ctrl_a_from_after_element_skips_to_real_bol() {
+    let mut t = TextArea::new();
+    t.insert_str("foo ");
+    t.insert_element("a\nb\nc", ElementKind(1), None);
+    t.insert_str(" bar");
+    // element at 4..9, " bar" at 9..13
+
+    // Place cursor on " bar"
+    t.set_cursor(10);
+    t.move_cursor_to_beginning_of_line(false);
+    assert_eq!(t.cursor(), 0);
+}
+
+#[test]
+fn kill_to_eol_with_multiline_element() {
+    let mut t = TextArea::new();
+    t.insert_str("foo ");
+    t.insert_element("x\ny\nz", ElementKind(1), None);
+    t.insert_str(" bar");
+    // buffer = "foo x\ny\nz bar", element at 4..9
+
+    t.set_cursor(0);
+    t.kill_to_end_of_line();
+    // Should kill everything on the line: "foo " + element + " bar"
+    assert_eq!(t.text(), "");
+}
+
+#[test]
+fn kill_to_bol_with_multiline_element() {
+    let mut t = TextArea::new();
+    t.insert_str("foo ");
+    t.insert_element("x\ny\nz", ElementKind(1), None);
+    t.insert_str(" bar");
+
+    t.set_cursor(t.text().len()); // end of " bar"
+    t.kill_to_beginning_of_line();
+    assert_eq!(t.text(), "");
+}
+
