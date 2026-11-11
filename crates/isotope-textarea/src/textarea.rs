@@ -3373,3 +3373,9 @@ fn plain_display_width_with_tab(text: &str, tab_width: u8) -> usize {
         .sum()
 }
 
+/// Clip a string to fit within `max_width` display columns (tabs = 0 width).
+/// Returns a substring that is at most `max_width` columns wide.
+fn clip_str_to_display_width(s: &str, max_width: usize) -> &str {
+    clip_str_to_display_width_with_tab(s, max_width, 0)
+}
+
