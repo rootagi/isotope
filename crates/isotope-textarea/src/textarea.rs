@@ -3344,3 +3344,11 @@ impl TextArea {
     }
 }
 
+/// Expand `\t` to a fixed number of spaces (`tab_width`), matching scrollback.
+fn expand_tabs_with_width(text: &str, tab_width: u8) -> std::borrow::Cow<'_, str> {
+    if tab_width == 0 || !text.contains('\t') {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    std::borrow::Cow::Owned(text.replace('\t', &" ".repeat(tab_width as usize)))
+}
+
