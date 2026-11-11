@@ -1646,3 +1646,224 @@ fn kill_to_bol_with_multiline_element() {
     assert_eq!(t.text(), "");
 }
 
+#[test]
+fn bol_eol_with_real_newline_and_element() {
+    // "hello\nfoo <element:a\nb> bar"
+    // Two real lines. Element is on the second line.
+    let mut t = TextArea::new();
+    t.insert_str("hello\nfoo ");
+    t.insert_element("a\nb", ElementKind(1), None);
+    t.insert_str(" bar");
+    // buffer = "hello\nfoo a\nb bar"
+    // Real newline at 5. Element at 10..13. Element's \n at 11 should be skipped.
+
+    // From start of second line (pos 6), Ctrl-E should reach end
+    t.set_cursor(6);
+    t.move_cursor_to_end_of_line(false);
+    assert_eq!(t.cursor(), t.text().len());
+
+    // From end, Ctrl-A should go back to pos 6
+    t.move_cursor_to_beginning_of_line(false);
+    assert_eq!(t.cursor(), 6);
+}
+
+#[test]
+fn bol_eol_no_element_unchanged() {
+    // Verify the fix doesn't break normal (no-element) behavior.
+    let mut t = TextArea::new();
+    t.insert_str("line1\nline2\nline3");
+
+    t.set_cursor(6); // start of "line2"
+    t.move_cursor_to_end_of_line(false);
+    assert_eq!(t.cursor(), 11); // end of "line2" (before \n)
+
+    t.move_cursor_to_beginning_of_line(false);
+    assert_eq!(t.cursor(), 6);
+}
+
+// ===== Element-display-aware wrapping =====
+
+#[test]
+fn wrapping_uses_element_display_width() {
+    // Scenario: "foo bar " + element("Clean build", display 28 cols) at width 20.
+    // Buffer text: "foo bar Clean build" = 19 buffer cols → textwrap says it fits on one line.
+    // Display text: "foo bar [📎 Pasted 1 line, 11 chars]" = 8 + 28 = 36 display cols → should wrap.
+    let mut t = TextArea::new();
+    t.insert_str("foo bar ");
+    let display = Line::from("[📎 Pasted 1 line, 11 chars]"); // 28 display cols
+    t.insert_element("Clean build", ElementKind(0), Some(display));
+    // buffer = "foo bar Clean build" (19 bytes)
+
+    let lines = t.wrapped_lines(20);
+    // The element display (28 cols) doesn't fit after "foo bar " (8 cols) on a 20-col line.
+    // But it DOES fit on a fresh 20-col line (28 > 20, so it overflows but gets its own line).
+    // Expected: line 1 = "foo bar ", line 2 = element.
+    assert!(
+        lines.len() >= 2,
+        "Expected wrapping to produce at least 2 lines, got {} lines. \
+         Line ranges: {:?}",
+        lines.len(),
+        &*lines,
+    );
+}
+
+#[test]
+fn wrapping_element_fits_on_next_line() {
+    // Element display (10 cols) doesn't fit after "hello " (6 cols) on 12-col line,
+    // but fits on a fresh line.
+    let mut t = TextArea::new();
+    t.insert_str("hello ");
+    let display = Line::from("[Pasted!]"); // 9 display cols
+    t.insert_element("xy", ElementKind(0), Some(display));
+    t.insert_str(" z");
+    // buffer: "hello xy z" (10 bytes)
+    // display: "hello [Pasted!] z" = 6 + 9 + 2 = 17 display cols
+
+    let lines = t.wrapped_lines(12);
+    // Line 1: "hello " (6 cols, fits)
+    // Line 2: "[Pasted!] z" (9 + 2 = 11 cols, fits in 12)
+    assert_eq!(
+        lines.len(),
+        2,
+        "Expected 2 wrapped lines, got {}. Ranges: {:?}",
+        lines.len(),
+        &*lines,
+    );
+}
+
+#[test]
+fn wrapping_element_without_display_uses_buffer_width() {
+    // Element without display override: wrapping should use buffer text width (unchanged behavior).
+    let mut t = TextArea::new();
+    t.insert_str("hello ");
+    t.insert_element("xy", ElementKind(0), None);
+    t.insert_str(" z");
+    // buffer: "hello xy z" (10 bytes), no display override
+    // display = buffer = "hello xy z" = 10 cols
+
+    let lines = t.wrapped_lines(12);
+    // 10 cols fits on 12-col line → 1 line
+    assert_eq!(lines.len(), 1);
+}
+
+#[test]
+fn wrapping_element_display_renders_on_correct_lines() {
+    // End-to-end: wrapping + rendering with display element. "abc " (4) + element("xy", display="[ELEM]" = 6 cols) + " d"
+    // (2). At width 8: "abc " (4) + "[ELEM]" (6) = 10 > 8 → wrap before element. Line 1: "abc " (4 cols), Line 2: "[ELEM] d"
+    // (8 cols)
+    let mut t = TextArea::new();
+    t.insert_str("abc ");
+    let display = Line::from("[ELEM]");
+    t.insert_element("xy", ElementKind(0), Some(display));
+    t.insert_str(" d");
+    // buffer: "abc xy d" (8 bytes)
+
+    // Check wrapping (drop the Ref before rendering)
+    {
+        let lines = t.wrapped_lines(8);
+        assert_eq!(
+            lines.len(),
+            2,
+            "Should wrap into 2 lines, got {:?}",
+            &*lines
+        );
+    }
+
+    // Render and verify
+    let area = Rect::new(0, 0, 8, 2);
+    let mut buf = Buffer::empty(area);
+    ratatui::widgets::WidgetRef::render_ref(&(&t), area, &mut buf);
+
+    // Line 1 (y=0): "abc " padded to 8
+    assert_eq!(buf.cell((0, 0)).unwrap().symbol(), "a");
+    assert_eq!(buf.cell((1, 0)).unwrap().symbol(), "b");
+    assert_eq!(buf.cell((2, 0)).unwrap().symbol(), "c");
+    assert_eq!(buf.cell((3, 0)).unwrap().symbol(), " ");
+
+    // Line 2 (y=1): "[ELEM] d"
+    assert_eq!(buf.cell((0, 1)).unwrap().symbol(), "[");
+    assert_eq!(buf.cell((1, 1)).unwrap().symbol(), "E");
+    assert_eq!(buf.cell((5, 1)).unwrap().symbol(), "]");
+    assert_eq!(buf.cell((6, 1)).unwrap().symbol(), " ");
+    assert_eq!(buf.cell((7, 1)).unwrap().symbol(), "d");
+}
+
+#[test]
+fn wrapping_element_with_newlines_stays_single_line() {
+    // When an element's buffer text contains \n, wrapping must NOT split at those newlines. The element's display is a
+    // single-line chip; the \n is internal. Buffer: "hello line1\nline2\nline3 world" (contains \n inside element). Display:
+    // "hello [paste] world" = 6 + 7 + 6 = 19 cols. At width 40: should be 1 visual line.
+    let mut t = TextArea::new();
+    t.insert_str("hello ");
+    let display = Line::from("[paste]"); // 7 display cols
+    t.insert_element("line1\nline2\nline3", ElementKind(0), Some(display));
+    t.insert_str(" world");
+    // buffer: "hello line1\nline2\nline3 world"
+
+    let lines = t.wrapped_lines(40);
+    assert_eq!(
+        lines.len(),
+        1,
+        "Element with internal \\n should NOT create extra visual lines. \
+         Got {} lines: {:?}",
+        lines.len(),
+        &*lines,
+    );
+}
+
+#[test]
+fn cursor_pos_after_multiline_element() {
+    // After inserting text after a multiline element, the cursor should be on the
+    // same visual line as the element chip, not bumped down by internal newlines.
+    let mut t = TextArea::new();
+    t.insert_str("hello ");
+    let display = Line::from("[paste]"); // 7 display cols
+    t.insert_element("line1\nline2", ElementKind(0), Some(display));
+    t.insert_str(" world");
+
+    let area = Rect::new(0, 0, 80, 10);
+    let pos = t.cursor_pos(area);
+    assert_eq!(
+        pos,
+        Some((19, 0)), // 6 + 7 + 6 = 19, row 0
+        "Cursor should be at col 19, row 0 after multiline element. \
+         Got {:?}. Buffer: {:?}, cursor byte: {}",
+        pos,
+        t.text(),
+        t.cursor(),
+    );
+}
+
+#[test]
+fn yank_restores_last_kill() {
+    let mut t = ta_with("hello");
+    t.set_cursor(0);
+    t.kill_to_end_of_line();
+    assert_eq!(t.text(), "");
+    assert_eq!(t.cursor(), 0);
+
+    t.yank();
+    assert_eq!(t.text(), "hello");
+    assert_eq!(t.cursor(), 5);
+
+    let mut t = ta_with("hello world");
+    t.set_cursor(t.text().len());
+    t.delete_backward_word();
+    assert_eq!(t.text(), "hello ");
+    assert_eq!(t.cursor(), 6);
+
+    t.yank();
+    assert_eq!(t.text(), "hello world");
+    assert_eq!(t.cursor(), 11);
+
+    let mut t = ta_with("hello");
+    t.set_cursor(5);
+    t.kill_to_beginning_of_line();
+    assert_eq!(t.text(), "");
+    assert_eq!(t.cursor(), 0);
+
+    t.yank();
+    assert_eq!(t.text(), "hello");
+    assert_eq!(t.cursor(), 5);
+}
+
