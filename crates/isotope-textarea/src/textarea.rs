@@ -3392,3 +3392,16 @@ fn clip_str_to_display_width_with_tab(s: &str, max_width: usize, tab_width: u8) 
     s
 }
 
+/// Clip and expand tabs so paint width matches cursor/display-width math.
+/// Returns (paint string, display columns used). Borrows when no expansion needed.
+fn paint_plain_for_display(
+    s: &str,
+    max_width: usize,
+    tab_width: u8,
+) -> (std::borrow::Cow<'_, str>, usize) {
+    let clipped = clip_str_to_display_width_with_tab(s, max_width, tab_width);
+    let paint = expand_tabs_with_width(clipped, tab_width);
+    let w = plain_display_width_with_tab(clipped, tab_width);
+    (paint, w)
+}
+
