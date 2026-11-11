@@ -260,3 +260,11 @@ enum RowEnd {
     SoftWrap,
 }
 
+#[derive(Debug, Default, Clone, Copy)]
+pub struct TextAreaState {
+    /// Index into wrapped lines of the first visible line.
+    pub scroll: u16,
+}
+
+// ── Undo/Redo ──
+
