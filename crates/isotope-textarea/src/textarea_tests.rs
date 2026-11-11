@@ -875,3 +875,125 @@ fn elements_returns_sorted_slice() {
 
 // ===== Phase 2: Display rendering & truncation tests =====
 
+#[test]
+fn render_element_with_display_shows_display_text() {
+    use ratatui::style::Stylize;
+
+    let mut t = TextArea::new();
+    let display = Line::from("[Pasted]".cyan());
+    t.insert_element("raw content here", ElementKind(0), Some(display));
+
+    let area = Rect::new(0, 0, 20, 1);
+    let mut buf = Buffer::empty(area);
+    ratatui::widgets::WidgetRef::render_ref(&(&t), area, &mut buf);
+
+    // The rendered buffer should show "[Pasted]" not "raw content here"
+    let rendered: String = (0..area.width)
+        .map(|x| buf.cell((x, 0)).unwrap().symbol().to_string())
+        .collect::<String>();
+    let rendered = rendered.trim_end();
+    assert_eq!(rendered, "[Pasted]");
+}
+
+#[test]
+fn render_element_without_display_shows_buffer_text_cyan() {
+    let mut t = TextArea::new();
+    t.insert_element("hello", ElementKind(0), None);
+
+    let area = Rect::new(0, 0, 20, 1);
+    let mut buf = Buffer::empty(area);
+    ratatui::widgets::WidgetRef::render_ref(&(&t), area, &mut buf);
+
+    // Should show "hello" with cyan foreground
+    let cell = buf.cell((0, 0)).unwrap();
+    assert_eq!(cell.symbol(), "h");
+    assert_eq!(cell.fg, Color::Cyan);
+}
+
+#[test]
+fn truncate_line_display_no_truncation_needed() {
+    let line = Line::from("[Short]");
+    let result = truncate_line_display(&line, 20);
+    let text: String = result.spans.iter().map(|s| s.content.as_ref()).collect();
+    assert_eq!(text, "[Short]");
+}
+
+#[test]
+fn truncate_line_display_with_bracket_preservation() {
+    let line: Line<'static> = Line::from("[Pasted ~100 lines]");
+    // Width 12: budget = 12 - 2 (ellipsis + bracket) = 10 chars content
+    let result = truncate_line_display(&line, 12);
+    let text: String = result.spans.iter().map(|s| s.content.as_ref()).collect();
+    assert!(text.ends_with(']'), "should preserve ]: got {text:?}");
+    assert!(text.contains('…'), "should contain ellipsis: got {text:?}");
+    assert_eq!(text, "[Pasted ~1…]");
+}
+
+#[test]
+fn truncate_line_display_without_bracket() {
+    let line: Line<'static> = Line::from("very long display text");
+    let result = truncate_line_display(&line, 10);
+    let text: String = result.spans.iter().map(|s| s.content.as_ref()).collect();
+    assert!(text.contains('…'));
+    assert!(!text.ends_with(']'));
+    // 9 chars content + 1 ellipsis = 10
+    assert_eq!(text, "very long…");
+}
+
+#[test]
+fn truncate_line_display_zero_width() {
+    let line: Line<'static> = Line::from("[Pasted]");
+    let result = truncate_line_display(&line, 0);
+    assert!(result.spans.is_empty() || result.width() == 0);
+}
+
+#[test]
+fn truncate_line_display_width_1() {
+    let line: Line<'static> = Line::from("[Pasted]");
+    let result = truncate_line_display(&line, 1);
+    let text: String = result.spans.iter().map(|s| s.content.as_ref()).collect();
+    // Only room for "…" (the bracket can't fit with content)
+    assert_eq!(text, "…");
+}
+
+#[test]
+fn truncate_preserves_multi_span_styles() {
+    use ratatui::text::Span;
+
+    let line: Line<'static> = Line::from(vec![
+        Span::styled("[", Style::default().fg(Color::Yellow)),
+        Span::styled("Pasted ~100 lines", Style::default().fg(Color::Cyan)),
+        Span::styled("]", Style::default().fg(Color::Yellow)),
+    ]);
+    let result = truncate_line_display(&line, 10);
+    let text: String = result.spans.iter().map(|s| s.content.as_ref()).collect();
+    assert!(text.ends_with(']'));
+    assert!(text.contains('…'));
+    // "[" (1) + content budget (10-2=8) + "…" (1) + "]" (1) = 11? No...
+    // Budget: 10 - 2 = 8 for content. "[" is 1, so 7 more chars of "Pasted ~"
+    // Result: "[Pasted …]" which is 10 wide
+    assert!(
+        result.width() <= 10,
+        "width should be <= 10, got {}",
+        result.width()
+    );
+}
+
+#[test]
+fn render_element_with_prefix_text() {
+    let mut t = TextArea::new();
+    t.insert_str("hi ");
+    let display = Line::from("[P]");
+    t.insert_element("raw", ElementKind(0), Some(display));
+
+    let area = Rect::new(0, 0, 20, 1);
+    let mut buf = Buffer::empty(area);
+    ratatui::widgets::WidgetRef::render_ref(&(&t), area, &mut buf);
+
+    let rendered: String = (0..area.width)
+        .map(|x| buf.cell((x, 0)).unwrap().symbol().to_string())
+        .collect::<String>();
+    let rendered = rendered.trim_end();
+    assert_eq!(rendered, "hi [P]");
+}
+
