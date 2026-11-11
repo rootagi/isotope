@@ -276,3 +276,19 @@ struct UndoEntry {
     elements: Vec<TextElement>,
 }
 
+/// What kind of mutation is being performed. Used for batching consecutive
+/// same-kind operations into a single undo step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MutationKind {
+    /// Character-by-character typing, `insert_str`, `yank`.
+    Insert,
+    /// Backspace, delete forward.
+    Delete,
+    /// Ctrl+K, Ctrl+U, word-delete — always a discrete undo step.
+    Kill,
+    /// `insert_element`, `replace_range_with_element` — always discrete.
+    Element,
+    /// `set_text`, `replace_range` (host-driven) — always discrete.
+    Replace,
+}
+
