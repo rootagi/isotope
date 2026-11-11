@@ -1389,3 +1389,134 @@ fn cursor_pos_with_wide_unicode_display() {
     assert_eq!(x, 4); // "a" (1) + "🚀" (2) + "b" (1) = 4
 }
 
+#[test]
+fn truncate_display_with_wide_unicode() {
+    // Display: "📎paste" = 2+5 = 7 cols, truncate to 5
+    let line: Line<'static> = Line::from("📎paste");
+    let result = truncate_line_display(&line, 5);
+    let text: String = result.spans.iter().map(|s| s.content.as_ref()).collect();
+    // Budget = 5 - 1 (ellipsis) = 4 content cols → "📎pa" (2+1+1=4)
+    assert!(text.contains('…'));
+    assert!(
+        result.width() <= 5,
+        "width should be <= 5, got {}",
+        result.width()
+    );
+}
+
+#[test]
+fn clip_str_to_display_width_preserves_zwj_graphemes() {
+    let s = "👩\u{200D}💻a";
+
+    assert_eq!(clip_str_to_display_width(s, 0), "");
+    assert_eq!(clip_str_to_display_width(s, 1), "");
+    assert_eq!(clip_str_to_display_width(s, 2), "👩\u{200D}💻");
+    assert_eq!(clip_str_to_display_width(s, 3), s);
+}
+
+#[test]
+fn truncate_display_preserves_zwj_graphemes() {
+    let line: Line<'static> = Line::from("👩\u{200D}💻abc");
+    let result = truncate_line_display(&line, 3);
+    let text: String = result.spans.iter().map(|s| s.content.as_ref()).collect();
+
+    assert_eq!(text, "👩\u{200D}💻…");
+    assert_eq!(result.width(), 3);
+}
+
+#[test]
+fn truncate_display_wide_char_at_boundary() {
+    // Display: "ab🚀cd" = 2+2+2 = 6 cols, truncate to 4
+    // Budget = 4 - 1 = 3 content cols. "ab" = 2, "🚀" = 2 → doesn't fit → "ab…"
+    let line: Line<'static> = Line::from("ab🚀cd");
+    let result = truncate_line_display(&line, 4);
+    let text: String = result.spans.iter().map(|s| s.content.as_ref()).collect();
+    assert_eq!(text, "ab…");
+    assert!(result.width() <= 4);
+}
+
+#[test]
+fn truncate_display_bracket_with_wide_chars() {
+    // "[📎 pasted]" = 1+2+1+6+1 = 11 cols, truncate to 7
+    // Budget = 7 - 2 (ellipsis + bracket) = 5 content cols → "[📎 p…]"
+    let line: Line<'static> = Line::from("[📎 pasted]");
+    let result = truncate_line_display(&line, 7);
+    let text: String = result.spans.iter().map(|s| s.content.as_ref()).collect();
+    assert!(text.ends_with(']'), "should preserve ]: got {text:?}");
+    assert!(text.contains('…'));
+    assert!(result.width() <= 7, "got {}", result.width());
+}
+
+#[test]
+fn render_element_with_wide_unicode_display() {
+    let mut t = TextArea::new();
+    let display = Line::from("📎漢");
+    t.insert_element("hidden text", ElementKind(0), Some(display));
+
+    let area = Rect::new(0, 0, 20, 1);
+    let mut buf = Buffer::empty(area);
+    ratatui::widgets::WidgetRef::render_ref(&(&t), area, &mut buf);
+
+    // Should show "📎漢" (4 display cols: 2+2)
+    let cell0 = buf.cell((0, 0)).unwrap();
+    assert_eq!(cell0.symbol(), "📎");
+    let cell2 = buf.cell((2, 0)).unwrap();
+    assert_eq!(cell2.symbol(), "漢");
+}
+
+// ===== Element-aware editing behavior (explicit tests) =====
+
+#[test]
+fn backspace_at_element_end_deletes_entire_element() {
+    let mut t = TextArea::new();
+    t.insert_str("before ");
+    t.insert_element("[paste]", ElementKind(0), None);
+    // Cursor is now at end of element
+    assert_eq!(t.cursor(), 14); // "before " (7) + "[paste]" (7)
+
+    t.delete_backward(1);
+    assert_eq!(t.text(), "before ");
+    assert_eq!(t.cursor(), 7);
+    assert!(t.elements().is_empty());
+}
+
+#[test]
+fn delete_at_element_start_deletes_entire_element() {
+    let mut t = TextArea::new();
+    t.insert_element("[paste]", ElementKind(0), None);
+    t.insert_str(" after");
+    t.set_cursor(0);
+
+    t.delete_forward(1);
+    assert_eq!(t.text(), " after");
+    assert_eq!(t.cursor(), 0);
+    assert!(t.elements().is_empty());
+}
+
+#[test]
+fn left_right_navigation_jumps_over_element() {
+    let mut t = TextArea::new();
+    t.insert_str("a");
+    t.insert_element("[elem]", ElementKind(0), None);
+    t.insert_str("b");
+    // text = "a[elem]b", element at 1..7
+
+    // Start at end, move left: should jump from 8 → 7 (before 'b'),
+    // then 7 → 1 (before element, atomic jump), then 1 → 0
+    t.set_cursor(8);
+    t.move_cursor_left(); // 8 → 7
+    assert_eq!(t.cursor(), 7);
+    t.move_cursor_left(); // 7 → 1 (atomic jump over "[elem]")
+    assert_eq!(t.cursor(), 1);
+    t.move_cursor_left(); // 1 → 0
+    assert_eq!(t.cursor(), 0);
+
+    // Now right: 0 → 1, then 1 → 7 (atomic jump), then 7 → 8
+    t.move_cursor_right(); // 0 → 1
+    assert_eq!(t.cursor(), 1);
+    t.move_cursor_right(); // 1 → 7 (atomic jump over "[elem]")
+    assert_eq!(t.cursor(), 7);
+    t.move_cursor_right(); // 7 → 8
+    assert_eq!(t.cursor(), 8);
+}
+
