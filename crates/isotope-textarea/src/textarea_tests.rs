@@ -2179,3 +2179,228 @@ fn bs_char_treated_as_backspace() {
     assert_eq!(t.cursor(), 3);
 }
 
+#[test]
+fn del_char_with_selection_deletes_selection() {
+    // DEL (0x7F) arriving as Char with an active selection should delete
+    // the selection cleanly, not insert an invisible control character.
+    let mut t = ta_with("hello world");
+    t.set_selection(0, 5);
+    t.input(KeyEvent::new(KeyCode::Char('\u{007f}'), KeyModifiers::NONE));
+    assert_eq!(t.text(), " world");
+    assert_eq!(t.cursor(), 0);
+    assert!(t.selection_range().is_none());
+}
+
+#[test]
+fn cursor_vertical_movement_across_lines_and_bounds() {
+    let mut t = ta_with("short\nloooooooooong\nmid");
+    // Place cursor on second line, column 5
+    let second_line_start = 6; // after first '\n'
+    t.set_cursor(second_line_start + 5);
+
+    // Move up: target column preserved, clamped by line length
+    t.move_cursor_up();
+    assert_eq!(t.cursor(), 5); // first line has len 5
+
+    // Move up again goes to start of text
+    t.move_cursor_up();
+    assert_eq!(t.cursor(), 0);
+
+    // Move down: from start to target col tracked
+    t.move_cursor_down();
+    // On first move down, we should land on second line, at col 0 (target col remembered as 0)
+    let pos_after_down = t.cursor();
+    assert!(pos_after_down >= second_line_start);
+
+    // Move down again to third line; clamp to its length
+    t.move_cursor_down();
+    let third_line_start = t.text().find("mid").unwrap();
+    let third_line_end = third_line_start + 3;
+    assert!(t.cursor() >= third_line_start && t.cursor() <= third_line_end);
+
+    // Moving down at last line jumps to end
+    t.move_cursor_down();
+    assert_eq!(t.cursor(), t.text().len());
+}
+
+#[test]
+fn home_end_and_emacs_style_home_end() {
+    let mut t = ta_with("one\ntwo\nthree");
+    // Position at middle of second line
+    let second_line_start = t.text().find("two").unwrap();
+    t.set_cursor(second_line_start + 1);
+
+    t.move_cursor_to_beginning_of_line(false);
+    assert_eq!(t.cursor(), second_line_start);
+
+    // Ctrl-A behavior: if at BOL, go to beginning of previous line
+    t.move_cursor_to_beginning_of_line(true);
+    assert_eq!(t.cursor(), 0); // beginning of first line
+
+    // Move to EOL of first line
+    t.move_cursor_to_end_of_line(false);
+    assert_eq!(t.cursor(), 3);
+
+    // Ctrl-E: if at EOL, go to end of next line
+    t.move_cursor_to_end_of_line(true);
+    // end of second line ("two") is right before its '\n'
+    let end_second_nl = t.text().find("\nthree").unwrap();
+    assert_eq!(t.cursor(), end_second_nl);
+}
+
+#[test]
+fn home_end_use_logical_line_when_soft_wrapped() {
+    // width 4 → "abcd" | "efgh" | "ij"
+    let mut t = ta_with("abcdefghij");
+    let _ = t.desired_height(4);
+    t.set_cursor(6); // mid second visual row
+
+    t.input(KeyEvent::new(KeyCode::Home, KeyModifiers::NONE));
+    assert_eq!(t.cursor(), 0);
+    t.input(KeyEvent::new(KeyCode::End, KeyModifiers::NONE));
+    assert_eq!(t.cursor(), t.text().len());
+
+    // Super+Left/Right stay on the visual wrap row.
+    t.set_cursor(6);
+    t.move_cursor_to_beginning_of_line(false);
+    assert_eq!(t.cursor(), 4);
+    t.move_cursor_to_end_of_line(false);
+    assert_eq!(t.cursor(), 7);
+
+    // Multiline: Home/End stay on this logical line, not wrap-row or buffer.
+    let mut multi = ta_with("abcdefghij\nxyz");
+    let _ = multi.desired_height(4);
+    multi.set_cursor(6);
+    multi.input(KeyEvent::new(KeyCode::Home, KeyModifiers::NONE));
+    assert_eq!(multi.cursor(), 0);
+    multi.set_cursor(6);
+    multi.input(KeyEvent::new(KeyCode::End, KeyModifiers::NONE));
+    assert_eq!(multi.cursor(), "abcdefghij".len());
+    multi.set_cursor("abcdefghij\nxy".len());
+    multi.input(KeyEvent::new(KeyCode::Home, KeyModifiers::NONE));
+    assert_eq!(multi.cursor(), "abcdefghij\n".len());
+    multi.input(KeyEvent::new(KeyCode::End, KeyModifiers::NONE));
+    assert_eq!(multi.cursor(), multi.text().len());
+
+    // Ctrl+A/E stay logical (and chain across lines).
+    t.set_cursor(6);
+    t.move_cursor_to_beginning_of_line(true);
+    assert_eq!(t.cursor(), 0);
+    t.set_cursor(6);
+    t.move_cursor_to_end_of_line(true);
+    assert_eq!(t.cursor(), t.text().len());
+}
+
+#[test]
+fn end_of_line_or_down_at_end_of_text() {
+    let mut t = ta_with("one\ntwo");
+    // Place cursor at absolute end of the text
+    t.set_cursor(t.text().len());
+    // Should remain at end without panicking
+    t.move_cursor_to_end_of_line(true);
+    assert_eq!(t.cursor(), t.text().len());
+
+    // Also verify behavior when at EOL of a non-final line:
+    let eol_first_line = 3; // index of '\n' in "one\ntwo"
+    t.set_cursor(eol_first_line);
+    t.move_cursor_to_end_of_line(true);
+    assert_eq!(t.cursor(), t.text().len()); // moves to end of next (last) line
+}
+
+#[test]
+fn word_navigation_helpers() {
+    let t = ta_with("  alpha  beta   gamma");
+    let mut t = t; // make mutable for set_cursor
+    // Put cursor after "alpha"
+    let after_alpha = t.text().find("alpha").unwrap() + "alpha".len();
+    t.set_cursor(after_alpha);
+    assert_eq!(t.beginning_of_previous_word(), 2); // skip initial spaces
+
+    // Put cursor at start of beta
+    let beta_start = t.text().find("beta").unwrap();
+    t.set_cursor(beta_start);
+    assert_eq!(t.end_of_next_word(), beta_start + "beta".len());
+
+    // If at end, end_of_next_word returns len
+    t.set_cursor(t.text().len());
+    assert_eq!(t.end_of_next_word(), t.text().len());
+}
+
+#[test]
+fn word_navigation_splits_on_hyphen() {
+    let mut t = ta_with("hello-world");
+    let hyphen = t.text().find('-').unwrap();
+    let after_hyphen = hyphen + 1;
+
+    t.set_cursor(t.text().len());
+    assert_eq!(t.beginning_of_previous_word(), after_hyphen);
+
+    t.set_cursor(after_hyphen);
+    assert_eq!(t.beginning_of_previous_word(), hyphen);
+
+    t.set_cursor(hyphen);
+    assert_eq!(t.beginning_of_previous_word(), 0);
+
+    t.set_cursor(0);
+    assert_eq!(t.end_of_next_word(), hyphen);
+
+    t.set_cursor(hyphen);
+    assert_eq!(t.end_of_next_word(), after_hyphen);
+
+    t.set_cursor(after_hyphen);
+    assert_eq!(t.end_of_next_word(), t.text().len());
+}
+
+#[test]
+fn alt_arrow_navigation_splits_on_hyphen() {
+    let mut t = ta_with("hello-world");
+    let hyphen = t.text().find('-').unwrap();
+    let after_hyphen = hyphen + 1;
+    let end = t.text().len();
+
+    t.set_cursor(0);
+    t.input(KeyEvent::new(KeyCode::Right, KeyModifiers::ALT));
+    assert_eq!(t.cursor(), hyphen);
+
+    t.input(KeyEvent::new(KeyCode::Right, KeyModifiers::ALT));
+    assert_eq!(t.cursor(), after_hyphen);
+
+    t.input(KeyEvent::new(KeyCode::Right, KeyModifiers::ALT));
+    assert_eq!(t.cursor(), end);
+
+    t.input(KeyEvent::new(KeyCode::Left, KeyModifiers::ALT));
+    assert_eq!(t.cursor(), after_hyphen);
+
+    t.input(KeyEvent::new(KeyCode::Left, KeyModifiers::ALT));
+    assert_eq!(t.cursor(), hyphen);
+
+    t.input(KeyEvent::new(KeyCode::Left, KeyModifiers::ALT));
+    assert_eq!(t.cursor(), 0);
+}
+
+#[test]
+fn cursor_at_wrap_boundary_shows_on_next_line() {
+    // When typing fills an entire line, the cursor sits at the exact wrap
+    // boundary.  It should be reported on the *next* visual line at col 0,
+    // not at col == width (which is the invisible right border).
+
+    // Case 1: text exactly fills one line — cursor at text.len()
+    let mut t = ta_with("abcde");
+    let area = Rect::new(0, 0, 5, 3); // width 5
+    t.set_cursor(5); // cursor right after 'e'
+
+    let (x, y) = t.cursor_pos(area).unwrap();
+    assert_eq!(x, 0, "cursor x should be 0 (start of virtual next line)");
+    assert_eq!(y, 1, "cursor y should be 1 (next line)");
+
+    // Case 2: text wraps — cursor at the boundary between two wrapped lines
+    let mut t = ta_with("abcdefgh");
+    let area = Rect::new(0, 0, 5, 3); // width 5, wraps after 'e'
+    // cursor at position 5 = start of "fgh" = should be col 0, row 1
+    t.set_cursor(5);
+
+    let (x, y) = t.cursor_pos(area).unwrap();
+    assert_eq!(x, 0, "cursor at wrap point should be col 0 of next line");
+    assert_eq!(y, 1, "cursor at wrap point should be on second visual line");
+}
+
