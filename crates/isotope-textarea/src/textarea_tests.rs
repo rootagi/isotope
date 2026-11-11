@@ -397,3 +397,281 @@ fn canonical_adapter_ignores_element_newlines_and_restores_kills() {
     assert!(textarea.elements().is_empty());
 }
 
+#[test]
+fn canonical_adapter_preserves_right_affinity_through_undo_redo() {
+    let woman = "👩";
+    let tail = "👩🏽\u{200d}💻";
+    let original = format!("{woman}{tail}");
+    let mut textarea = ta_with(&original);
+    textarea.clear_history();
+    textarea.set_cursor(woman.len());
+
+    textarea.insert_str("\u{200d}");
+    assert_eq!(textarea.text().graphemes(true).count(), 1);
+    assert_eq!(textarea.cursor(), textarea.text().len());
+
+    assert!(textarea.undo());
+    assert_eq!(textarea.text(), original);
+    assert_eq!(textarea.cursor(), woman.len());
+    assert!(textarea.redo());
+    assert_eq!(textarea.text().graphemes(true).count(), 1);
+    assert_eq!(textarea.cursor(), textarea.text().len());
+}
+
+#[test]
+fn is_undo_input_accepts_ctrl_and_cmd_z() {
+    assert!(is_undo_input(&KeyEvent::new(
+        KeyCode::Char('z'),
+        KeyModifiers::CONTROL
+    )));
+    assert!(is_undo_input(&KeyEvent::new(
+        KeyCode::Char('z'),
+        KeyModifiers::SUPER
+    )));
+}
+
+#[test]
+fn is_undo_input_rejects_redo_and_plain_z() {
+    // Kitty terminals spell Ctrl+Shift+Z as a lowercase 'z' with Shift, and that chord is redo.
+    assert!(!is_undo_input(&KeyEvent::new(
+        KeyCode::Char('z'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT
+    )));
+    // A bare 'z' (no chord modifier) is plain typing, not undo.
+    assert!(!is_undo_input(&KeyEvent::new(
+        KeyCode::Char('z'),
+        KeyModifiers::NONE
+    )));
+    assert!(!is_undo_input(&KeyEvent::new(
+        KeyCode::Char('z'),
+        KeyModifiers::SHIFT
+    )));
+}
+
+/// Terminals speaking the kitty keyboard protocol send Ctrl+Shift+Z as a lowercase 'z' with the Shift flag set.
+#[test]
+fn kitty_spelled_ctrl_shift_z_redoes_instead_of_undoing() {
+    let mut textarea = TextArea::new();
+    textarea.insert_str("kept");
+    textarea.input(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL));
+    assert_eq!(textarea.text(), "");
+
+    textarea.input(KeyEvent::new(
+        KeyCode::Char('z'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    ));
+
+    assert_eq!(textarea.text(), "kept");
+}
+
+#[test]
+fn insert_and_replace_update_cursor_and_text() {
+    // insert helpers
+    let mut t = ta_with("hello");
+    t.set_cursor(5);
+    t.insert_str("!");
+    assert_eq!(t.text(), "hello!");
+    assert_eq!(t.cursor(), 6);
+
+    t.insert_str_at(0, "X");
+    assert_eq!(t.text(), "Xhello!");
+    assert_eq!(t.cursor(), 7);
+
+    // Insert after the cursor should not move it
+    t.set_cursor(1);
+    let end = t.text().len();
+    t.insert_str_at(end, "Y");
+    assert_eq!(t.text(), "Xhello!Y");
+    assert_eq!(t.cursor(), 1);
+
+    // replace_range cases
+    // 1) cursor before range
+    let mut t = ta_with("abcd");
+    t.set_cursor(1);
+    t.replace_range(2..3, "Z");
+    assert_eq!(t.text(), "abZd");
+    assert_eq!(t.cursor(), 1);
+
+    // 2) cursor inside range
+    let mut t = ta_with("abcd");
+    t.set_cursor(2);
+    t.replace_range(1..3, "Q");
+    assert_eq!(t.text(), "aQd");
+    assert_eq!(t.cursor(), 2);
+
+    // 3) cursor after range with shifted by diff
+    let mut t = ta_with("abcd");
+    t.set_cursor(4);
+    t.replace_range(0..1, "AA");
+    assert_eq!(t.text(), "AAbcd");
+    assert_eq!(t.cursor(), 5);
+}
+
+#[test]
+fn delete_backward_and_forward_edges() {
+    let mut t = ta_with("abc");
+    t.set_cursor(1);
+    t.delete_backward(1);
+    assert_eq!(t.text(), "bc");
+    assert_eq!(t.cursor(), 0);
+
+    // deleting backward at start is a no-op
+    t.set_cursor(0);
+    t.delete_backward(1);
+    assert_eq!(t.text(), "bc");
+    assert_eq!(t.cursor(), 0);
+
+    // forward delete removes next grapheme
+    t.set_cursor(1);
+    t.delete_forward(1);
+    assert_eq!(t.text(), "b");
+    assert_eq!(t.cursor(), 1);
+
+    // forward delete at end is a no-op
+    t.set_cursor(t.text().len());
+    t.delete_forward(1);
+    assert_eq!(t.text(), "b");
+}
+
+#[test]
+fn delete_backward_word_and_kill_line_variants() {
+    // delete backward word at end removes the whole previous word
+    let mut t = ta_with("hello   world  ");
+    t.set_cursor(t.text().len());
+    t.delete_backward_word();
+    assert_eq!(t.text(), "hello   ");
+    assert_eq!(t.cursor(), 8);
+
+    // From inside a word, delete from word start to cursor
+    let mut t = ta_with("foo bar");
+    t.set_cursor(6); // inside "bar" (after 'a')
+    t.delete_backward_word();
+    assert_eq!(t.text(), "foo r");
+    assert_eq!(t.cursor(), 4);
+
+    // From end, delete the last word only
+    let mut t = ta_with("foo bar");
+    t.set_cursor(t.text().len());
+    t.delete_backward_word();
+    assert_eq!(t.text(), "foo ");
+    assert_eq!(t.cursor(), 4);
+
+    let mut t = ta_with("hello-world");
+    t.set_cursor(t.text().len());
+    t.delete_backward_word();
+    assert_eq!(t.text(), "hello-");
+    assert_eq!(t.cursor(), "hello-".len());
+
+    // kill_to_end_of_line when not at EOL
+    let mut t = ta_with("abc\ndef");
+    t.set_cursor(1); // on first line, middle
+    t.kill_to_end_of_line();
+    assert_eq!(t.text(), "a\ndef");
+    assert_eq!(t.cursor(), 1);
+
+    // kill_to_end_of_line when at EOL deletes newline
+    let mut t = ta_with("abc\ndef");
+    t.set_cursor(3); // EOL of first line
+    t.kill_to_end_of_line();
+    assert_eq!(t.text(), "abcdef");
+    assert_eq!(t.cursor(), 3);
+
+    // kill_to_beginning_of_line from middle of line
+    let mut t = ta_with("abc\ndef");
+    t.set_cursor(5); // on second line, after 'e'
+    t.kill_to_beginning_of_line();
+    assert_eq!(t.text(), "abc\nef");
+
+    // kill_to_beginning_of_line at beginning of non-first line removes the previous newline
+    let mut t = ta_with("abc\ndef");
+    t.set_cursor(4); // beginning of second line
+    t.kill_to_beginning_of_line();
+    assert_eq!(t.text(), "abcdef");
+    assert_eq!(t.cursor(), 3);
+
+    // kill_current_line from middle of single line
+    let mut t = ta_with("hello world");
+    t.set_cursor(5);
+    t.kill_current_line();
+    assert_eq!(t.text(), "");
+    assert_eq!(t.cursor(), 0);
+
+    // kill_current_line from middle of multiline
+    let mut t = ta_with("abc\ndef\nghi");
+    t.set_cursor(5);
+    t.kill_current_line();
+    assert_eq!(t.text(), "abc\n\nghi");
+    assert_eq!(t.cursor(), 4);
+
+    // kill_current_line on empty line joins with previous
+    let mut t = ta_with("abc\n\nghi");
+    t.set_cursor(4);
+    t.kill_current_line();
+    assert_eq!(t.text(), "abc\nghi");
+    assert_eq!(t.cursor(), 3);
+
+    // kill_current_line at beginning of only line
+    let mut t = ta_with("hello");
+    t.set_cursor(0);
+    t.kill_current_line();
+    assert_eq!(t.text(), "");
+    assert_eq!(t.cursor(), 0);
+}
+
+#[test]
+fn delete_forward_word_variants() {
+    let mut t = ta_with("hello   world ");
+    t.set_cursor(0);
+    t.delete_forward_word();
+    assert_eq!(t.text(), "   world ");
+    assert_eq!(t.cursor(), 0);
+
+    let mut t = ta_with("hello   world ");
+    t.set_cursor(1);
+    t.delete_forward_word();
+    assert_eq!(t.text(), "h   world ");
+    assert_eq!(t.cursor(), 1);
+
+    let mut t = ta_with("hello   world");
+    t.set_cursor(t.text().len());
+    t.delete_forward_word();
+    assert_eq!(t.text(), "hello   world");
+    assert_eq!(t.cursor(), t.text().len());
+
+    let mut t = ta_with("foo   \nbar");
+    t.set_cursor(3);
+    t.delete_forward_word();
+    assert_eq!(t.text(), "foo");
+    assert_eq!(t.cursor(), 3);
+
+    let mut t = ta_with("foo\nbar");
+    t.set_cursor(3);
+    t.delete_forward_word();
+    assert_eq!(t.text(), "foo");
+    assert_eq!(t.cursor(), 3);
+
+    let mut t = ta_with("hello-world");
+    t.set_cursor(0);
+    t.delete_forward_word();
+    assert_eq!(t.text(), "-world");
+    assert_eq!(t.cursor(), 0);
+
+    let mut t = ta_with("hello   world ");
+    t.set_cursor(t.text().len() + 10);
+    t.delete_forward_word();
+    assert_eq!(t.text(), "hello   world ");
+    assert_eq!(t.cursor(), t.text().len());
+}
+
+#[test]
+fn super_right_moves_to_end_of_line() {
+    let mut t = ta_with("hello world\nsecond line");
+    t.set_cursor(3); // middle of "hello world"
+    t.input(KeyEvent::new(KeyCode::Right, KeyModifiers::SUPER));
+    assert_eq!(t.cursor(), 11); // end of "hello world" (before \n)
+
+    // Already at end of line → stays there
+    t.input(KeyEvent::new(KeyCode::Right, KeyModifiers::SUPER));
+    assert_eq!(t.cursor(), 11);
+}
+
