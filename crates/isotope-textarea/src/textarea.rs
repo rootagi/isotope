@@ -3379,3 +3379,16 @@ fn clip_str_to_display_width(s: &str, max_width: usize) -> &str {
     clip_str_to_display_width_with_tab(s, max_width, 0)
 }
 
+/// Clip considering tabs as `tab_width` columns (byte index into original `s`).
+fn clip_str_to_display_width_with_tab(s: &str, max_width: usize, tab_width: u8) -> &str {
+    let mut width = 0;
+    for (i, grapheme) in s.grapheme_indices(true) {
+        let grapheme_width = grapheme_display_width_with_tab(grapheme, tab_width);
+        if width + grapheme_width > max_width {
+            return s.get(..i).unwrap_or("");
+        }
+        width += grapheme_width;
+    }
+    s
+}
+
