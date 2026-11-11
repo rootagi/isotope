@@ -3405,3 +3405,75 @@ fn paint_plain_for_display(
     (paint, w)
 }
 
+/// Truncate a display `Line` to fit within `max_width` columns. If it overflows: Reserve 1 column for `…`;
+/// Bracket-preservation heuristic: if the display text ends with a closing bracket (`]`, `)`, `}`, `>`), preserve it so
+/// e.g. `[Pasted ~10 lines]` becomes `[Pasted ~1…]` rather than `[Pasted ~10…`; Otherwise, truncate and append `…`.
+fn truncate_line_display(line: &Line<'static>, max_width: usize) -> Line<'static> {
+    use ratatui::text::Span;
+
+    let total_width: usize = line.spans.iter().map(|s| s.content.as_ref().width()).sum();
+    if total_width <= max_width {
+        return line.clone();
+    }
+    if max_width == 0 {
+        return Line::default();
+    }
+
+    // Determine if we should preserve a closing bracket.
+    let last_char = line
+        .spans
+        .iter()
+        .rev()
+        .find_map(|s| s.content.as_ref().chars().last());
+    let (preserve_bracket, bracket_char, bracket_style) = match last_char {
+        Some(ch @ (']' | ')' | '}' | '>')) => {
+            // Find the style of the last span containing this char.
+            let style = line.spans.last().map(|s| s.style).unwrap_or_default();
+            (true, Some(ch), style)
+        }
+        _ => (false, None, Style::default()),
+    };
+
+    // Budget: max_width minus 1 for '…', minus 1 for bracket if preserving.
+    // If max_width is too small for both ellipsis and bracket, skip bracket.
+    let preserve_bracket = preserve_bracket && max_width >= 3;
+    let content_budget = if preserve_bracket {
+        max_width.saturating_sub(2) // 1 for …, 1 for bracket
+    } else {
+        max_width.saturating_sub(1) // 1 for …
+    };
+
+    let mut new_spans: Vec<Span<'static>> = Vec::new();
+    let mut used = 0usize;
+
+    for span in &line.spans {
+        let content = span.content.as_ref();
+        let sw = content.width();
+        if used + sw <= content_budget {
+            new_spans.push(span.clone());
+            used += sw;
+        } else {
+            // Partially include this span without splitting a grapheme cluster.
+            let remaining = content_budget - used;
+            if remaining > 0 {
+                let partial = clip_str_to_display_width(content, remaining);
+                if !partial.is_empty() {
+                    new_spans.push(Span::styled(partial.to_string(), span.style));
+                }
+            }
+            break;
+        }
+    }
+
+    // Append ellipsis (inherits style of last content span, or default).
+    let ellipsis_style = new_spans.last().map(|s| s.style).unwrap_or_default();
+    new_spans.push(Span::styled("…", ellipsis_style));
+
+    // Append preserved bracket if applicable.
+    if preserve_bracket && let Some(ch) = bracket_char {
+        new_spans.push(Span::styled(ch.to_string(), bracket_style));
+    }
+
+    Line::from(new_spans)
+}
+
