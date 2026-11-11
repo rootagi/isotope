@@ -3352,3 +3352,15 @@ fn expand_tabs_with_width(text: &str, tab_width: u8) -> std::borrow::Cow<'_, str
     std::borrow::Cow::Owned(text.replace('\t', &" ".repeat(tab_width as usize)))
 }
 
+fn grapheme_display_width_with_tab(grapheme: &str, tab_width: u8) -> usize {
+    if grapheme == "\t" {
+        if tab_width == 0 {
+            0
+        } else {
+            tab_width as usize
+        }
+    } else {
+        grapheme.width()
+    }
+}
+
