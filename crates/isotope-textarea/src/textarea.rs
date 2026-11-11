@@ -329,3 +329,13 @@ impl Default for UndoState {
     }
 }
 
+/// Whether `key` is the undo chord [`TextArea::input`] binds: 'z' with Ctrl or Cmd and no Shift.
+/// Ctrl+Shift+Z is redo, so leaving Shift out keeps undo and redo from matching the same key press.
+/// `input()`'s undo arm and hosts that react to undo (retiring an undo hint, for example) both call this, so the chord is written once.
+pub fn is_undo_input(key: &KeyEvent) -> bool {
+    matches!(key.code, KeyCode::Char('z'))
+        && !key.modifiers.contains(KeyModifiers::SHIFT)
+        && (key.modifiers.contains(KeyModifiers::CONTROL)
+            || key.modifiers.contains(KeyModifiers::SUPER))
+}
+
