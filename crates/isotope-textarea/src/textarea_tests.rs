@@ -4075,3 +4075,126 @@ fn selection_persists_after_mouseup_by_default() {
     assert_eq!(ta.selected_text(), Some("hel".to_string()));
 }
 
+#[test]
+fn selection_clears_after_mouseup_when_configured() {
+    let mut ta = ta_with("hello");
+    ta.keep_selection_after_mouseup = false;
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    ta.handle_mouse(mouse_down(0, 0), area, state);
+    ta.handle_mouse(mouse_drag(3, 0), area, state);
+    ta.handle_mouse(mouse_up(3, 0), area, state);
+
+    // Clipboard was still set
+    assert_eq!(ta.take_clipboard(), Some("hel".to_string()));
+    // But selection is cleared
+    assert!(ta.selection_range().is_none());
+}
+
+#[test]
+fn backspace_deletes_selection_only() {
+    let mut ta = ta_with("hello world");
+    ta.set_selection(0, 5);
+    assert_eq!(ta.selected_text(), Some("hello".to_string()));
+
+    // Backspace should delete "hello", not an extra char.
+    ta.input(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+    assert_eq!(ta.text(), " world");
+    assert_eq!(ta.cursor(), 0);
+    assert!(ta.selection_range().is_none());
+}
+
+#[test]
+fn typing_replaces_selection() {
+    let mut ta = ta_with("hello world");
+    ta.set_selection(0, 5);
+
+    // Typing 'X' should replace "hello" with "X".
+    ta.input(KeyEvent::new(KeyCode::Char('X'), KeyModifiers::NONE));
+    assert_eq!(ta.text(), "X world");
+    assert_eq!(ta.cursor(), 1);
+    assert!(ta.selection_range().is_none());
+}
+
+#[test]
+fn arrow_clears_selection() {
+    let mut ta = ta_with("hello world");
+    ta.set_selection(0, 5);
+    assert!(ta.selection_range().is_some());
+
+    ta.input(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE));
+    assert!(ta.selection_range().is_none());
+}
+
+#[test]
+fn undo_after_delete_selection_restores() {
+    let mut ta = ta_with("hello world");
+    ta.set_cursor(ta.text().len());
+    ta.set_selection(0, 5);
+
+    ta.input(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+    assert_eq!(ta.text(), " world");
+    assert_eq!(ta.cursor(), 0);
+    assert_eq!(ta.undo.last_cursor, 0);
+
+    ta.undo();
+    assert_eq!(ta.text(), "hello world");
+}
+
+#[test]
+fn undo_after_type_replace_selection_restores() {
+    let mut ta = ta_with("hello world");
+    ta.set_selection(0, 5);
+
+    ta.input(KeyEvent::new(KeyCode::Char('X'), KeyModifiers::NONE));
+    assert_eq!(ta.text(), "X world");
+
+    // Single undo should restore to pre-replacement state (undo group).
+    ta.undo();
+    assert_eq!(ta.text(), "hello world");
+}
+
+#[test]
+fn backspace_works_with_zero_width_selection() {
+    // Regression: a zero-width selection (anchor == head, from mouse
+    // jitter) caused Backspace/Delete to be silently swallowed because
+    // delete_selection() returned false but input() still returned early.
+    let mut ta = ta_with("hello");
+    ta.set_cursor(5);
+    // Simulate a zero-width selection (anchor == head at cursor).
+    ta.set_selection(5, 5);
+    assert!(ta.selection_range().is_none()); // zero-width → no range
+
+    // Backspace must still delete the char before cursor.
+    ta.input(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+    assert_eq!(ta.text(), "hell");
+    assert_eq!(ta.cursor(), 4);
+    // Selection should be cleared.
+    assert!(ta.selection.is_none());
+}
+
+#[test]
+fn delete_forward_works_with_zero_width_selection() {
+    let mut ta = ta_with("hello");
+    ta.set_cursor(2);
+    ta.set_selection(2, 2);
+
+    ta.input(KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE));
+    assert_eq!(ta.text(), "helo");
+    assert_eq!(ta.cursor(), 2);
+    assert!(ta.selection.is_none());
+}
+
+#[test]
+fn ctrl_x_with_zero_width_selection_falls_through() {
+    let mut ta = ta_with("hello");
+    ta.set_cursor(5);
+    ta.set_selection(5, 5);
+
+    // Ctrl-X on zero-width selection shouldn't eat the key. It should clear selection and fall through to normal handling
+    // (which for Ctrl-X without selection is a no-op, but the selection must be cleared).
+    ta.input(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
+    assert!(ta.selection.is_none());
+}
+
