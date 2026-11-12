@@ -3553,3 +3553,240 @@ fn undo_insert_element_redo_preserves_element_id() {
     assert_eq!(ta.cursor(), "@foo".len());
 }
 
+#[test]
+fn undo_redo_zero_length_element_preserves_metadata_and_cursor() {
+    let mut ta = TextArea::new();
+    let id = ta.insert_element("", ElementKind(9), None);
+    assert_eq!(ta.cursor(), 0);
+    assert_eq!(
+        ta.elements()
+            .first()
+            .unwrap_or_else(|| panic!("expected an element"))
+            .range,
+        0..0
+    );
+
+    assert!(ta.undo());
+    assert!(ta.elements().is_empty());
+    assert_eq!(ta.cursor(), 0);
+
+    assert!(ta.redo());
+    assert_eq!(ta.elements().len(), 1);
+    assert_eq!(
+        ta.elements()
+            .first()
+            .unwrap_or_else(|| panic!("expected an element"))
+            .id,
+        id
+    );
+    assert_eq!(
+        ta.elements()
+            .first()
+            .unwrap_or_else(|| panic!("expected an element"))
+            .range,
+        0..0
+    );
+    assert_eq!(ta.cursor(), 0);
+}
+
+#[test]
+fn undo_replace_range_with_element_restores_original() {
+    let mut ta = TextArea::new();
+    ta.insert_str("hello @foo world");
+    // Replace "@foo" (6..10) with an element
+    let id = ta.replace_range_with_element(6..10, "@bar.rs", ElementKind(2), None);
+    assert_eq!(ta.text(), "hello @bar.rs world");
+    assert_eq!(ta.elements().len(), 1);
+    assert_eq!(
+        ta.elements()
+            .first()
+            .unwrap_or_else(|| panic!("expected an element"))
+            .id,
+        id
+    );
+
+    ta.undo(); // undo replace → original text, no elements
+    assert_eq!(ta.text(), "hello @foo world");
+    assert!(ta.elements().is_empty());
+
+    ta.redo(); // redo → element back
+    assert_eq!(ta.text(), "hello @bar.rs world");
+    assert_eq!(ta.elements().len(), 1);
+    assert_eq!(
+        ta.elements()
+            .first()
+            .unwrap_or_else(|| panic!("expected an element"))
+            .id,
+        id
+    );
+}
+
+#[test]
+fn undo_element_display_preserved() {
+    let mut ta = TextArea::new();
+    let display = Line::from(vec![
+        ratatui::text::Span::styled("[", Style::default().fg(Color::Green)),
+        ratatui::text::Span::raw("file.rs"),
+        ratatui::text::Span::styled("]", Style::default().fg(Color::Green)),
+    ]);
+    let id = ta.insert_element("@file.rs", ElementKind(0), Some(display));
+    assert!(
+        ta.elements()
+            .first()
+            .unwrap_or_else(|| panic!("expected an element"))
+            .display
+            .is_some()
+    );
+
+    ta.undo();
+    assert!(ta.elements().is_empty());
+
+    ta.redo();
+    assert_eq!(ta.elements().len(), 1);
+    assert_eq!(
+        ta.elements()
+            .first()
+            .unwrap_or_else(|| panic!("expected an element"))
+            .id,
+        id
+    );
+    // Display should be restored from the snapshot clone
+    let restored = ta
+        .elements()
+        .first()
+        .unwrap_or_else(|| panic!("expected an element"))
+        .display
+        .as_ref()
+        .unwrap();
+    assert_eq!(restored.spans.len(), 3);
+    let text: String = restored.spans.iter().map(|s| s.content.as_ref()).collect();
+    assert_eq!(text, "[file.rs]");
+}
+
+#[test]
+fn next_element_id_never_decreases_after_undo() {
+    let mut ta = TextArea::new();
+    let id1 = ta.insert_element("a", ElementKind(0), None);
+    let id2 = ta.insert_element("b", ElementKind(0), None);
+
+    ta.undo(); // undo element "b"
+    ta.undo(); // undo element "a"
+    assert!(ta.elements().is_empty());
+
+    // New element after undo should get a fresh ID, never reuse id1 or id2.
+    let id3 = ta.insert_element("c", ElementKind(0), None);
+    assert_ne!(id3, id1);
+    assert_ne!(id3, id2);
+    // IDs are monotonically increasing
+    assert!(id3.0 > id2.0);
+}
+
+#[test]
+fn backspace_on_element_undo_restores_element() {
+    let mut ta = TextArea::new();
+    ta.insert_str("before ");
+    let id = ta.insert_element("[paste]", ElementKind(0), None);
+    assert_eq!(ta.text(), "before [paste]");
+    assert_eq!(ta.cursor(), 14);
+
+    // Backspace at element end → deletes entire element atomically
+    ta.delete_backward(1);
+    assert_eq!(ta.text(), "before ");
+    assert!(ta.elements().is_empty());
+
+    // Undo → element restored with same ID
+    ta.undo();
+    assert_eq!(ta.text(), "before [paste]");
+    assert_eq!(ta.elements().len(), 1);
+    assert_eq!(
+        ta.elements()
+            .first()
+            .unwrap_or_else(|| panic!("expected an element"))
+            .id,
+        id
+    );
+    assert_eq!(
+        ta.elements()
+            .first()
+            .unwrap_or_else(|| panic!("expected an element"))
+            .range,
+        7..14
+    );
+}
+
+// ── Phase 4: Undo group tests ──
+
+#[test]
+fn undo_group_collapses_multiple_mutations() {
+    // Autocomplete scenario: replace trigger + insert trailing space = 1 undo step.
+    let mut ta = TextArea::new();
+    ta.insert_str("hello @fo");
+    assert_eq!(ta.text(), "hello @fo");
+
+    ta.begin_undo_group();
+    ta.replace_range_with_element(6..9, "@foo.rs", ElementKind(1), None);
+    ta.insert_str(" "); // trailing space after element
+    ta.end_undo_group();
+
+    assert_eq!(ta.text(), "hello @foo.rs ");
+    assert_eq!(ta.elements().len(), 1);
+
+    // Single undo undoes the entire autocomplete operation.
+    ta.undo();
+    assert_eq!(ta.text(), "hello @fo");
+    assert!(ta.elements().is_empty());
+}
+
+#[test]
+fn cancel_undo_group_restores_original() {
+    // Line-select cancel: enter → N live-updates → cancel = 0 undo entries.
+    let mut ta = TextArea::new();
+    ta.insert_str("original");
+    let stack_before = ta.undo.stack.len();
+
+    ta.begin_undo_group();
+    ta.set_text("modified once");
+    ta.set_text("modified twice");
+    ta.cancel_undo_group();
+
+    // State restored to before the group.
+    assert_eq!(ta.text(), "original");
+    // No new undo entries created by the group.
+    assert_eq!(ta.undo.stack.len(), stack_before);
+}
+
+#[test]
+fn nested_groups_only_outermost_pushes() {
+    let mut ta = TextArea::new();
+    ta.insert_str("start");
+
+    ta.begin_undo_group(); // depth 1
+    ta.insert_str(" A");
+    ta.begin_undo_group(); // depth 2
+    ta.insert_str(" B");
+    ta.end_undo_group(); // depth 1 (inner end — no push)
+    assert_eq!(ta.text(), "start A B");
+    ta.insert_str(" C");
+    ta.end_undo_group(); // depth 0 (outermost end — push)
+
+    assert_eq!(ta.text(), "start A B C");
+
+    // Single undo undoes everything in the group.
+    ta.undo();
+    assert_eq!(ta.text(), "start");
+}
+
+#[test]
+fn group_with_no_mutations_creates_no_entry() {
+    let mut ta = TextArea::new();
+    ta.insert_str("hello");
+    let stack_len = ta.undo.stack.len();
+
+    ta.begin_undo_group();
+    // No mutations inside the group.
+    ta.end_undo_group();
+
+    // Stack unchanged — no empty undo entry created.
+    assert_eq!(ta.undo.stack.len(), stack_len);
+}
+
