@@ -3790,3 +3790,136 @@ fn group_with_no_mutations_creates_no_entry() {
     assert_eq!(ta.undo.stack.len(), stack_len);
 }
 
+#[test]
+fn redo_cleared_by_end_undo_group() {
+    let mut ta = TextArea::new();
+    ta.insert_str("hello");
+    ta.undo(); // undo → ""
+    assert!(ta.can_redo());
+
+    ta.begin_undo_group();
+    ta.insert_str("world");
+    ta.end_undo_group();
+
+    // Redo from the previous undo should be cleared.
+    assert!(!ta.can_redo());
+    assert_eq!(ta.text(), "world");
+}
+
+#[test]
+fn cancel_nested_group_restores_outermost() {
+    // Even if deeply nested, cancel restores to the outermost group snapshot.
+    let mut ta = TextArea::new();
+    ta.insert_str("original");
+
+    ta.begin_undo_group();
+    ta.insert_str(" X");
+    ta.begin_undo_group();
+    ta.insert_str(" Y");
+    // Cancel from inner level — should still restore to outermost snapshot.
+    ta.cancel_undo_group();
+
+    assert_eq!(ta.text(), "original");
+    assert_eq!(ta.undo.group_depth, 0);
+}
+
+#[test]
+fn mutations_after_group_work_normally() {
+    // After a group ends, normal batching resumes.
+    let mut ta = TextArea::new();
+
+    ta.begin_undo_group();
+    ta.insert_str("grouped");
+    ta.end_undo_group();
+
+    // Normal insert after group — should be its own batch.
+    ta.insert_str("X");
+    ta.insert_str("Y"); // batches with X
+
+    ta.undo(); // undo "XY"
+    assert_eq!(ta.text(), "grouped");
+
+    ta.undo(); // undo group
+    assert_eq!(ta.text(), "");
+}
+
+// ── M3: Click-to-place cursor tests ──
+
+/// Helper to create a MouseEvent for testing.
+fn mouse_down(col: u16, row: u16) -> MouseEvent {
+    MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: col,
+        row,
+        modifiers: KeyModifiers::NONE,
+    }
+}
+
+fn mouse_up(col: u16, row: u16) -> MouseEvent {
+    MouseEvent {
+        kind: MouseEventKind::Up(MouseButton::Left),
+        column: col,
+        row,
+        modifiers: KeyModifiers::NONE,
+    }
+}
+
+#[test]
+fn click_places_cursor_at_correct_position() {
+    let mut ta = ta_with("hello world");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Click at column 3 → cursor at byte 3
+    let action = ta.handle_mouse(mouse_down(3, 0), area, state);
+    assert_eq!(action, MouseAction::CursorPlaced);
+    assert_eq!(ta.cursor(), 3);
+
+    // Click at column 0 → cursor at byte 0
+    let action = ta.handle_mouse(mouse_down(0, 0), area, state);
+    assert_eq!(action, MouseAction::CursorPlaced);
+    assert_eq!(ta.cursor(), 0);
+}
+
+#[test]
+fn click_on_element_returns_clicked_element() {
+    let mut ta = TextArea::new();
+    ta.insert_str("hi ");
+    let id = ta.insert_element("elem", ElementKind(0), None);
+    ta.insert_str(" bye");
+
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Element occupies cols 3..7, click at col 4
+    let action = ta.handle_mouse(mouse_down(4, 0), area, state);
+    assert_eq!(action, MouseAction::CursorPlaced);
+    let ev = ta.poll_element_event().expect("should emit element click");
+    assert_eq!(ev.id, id);
+    assert_eq!(ev.kind, TextElementEventKind::Click);
+}
+
+#[test]
+fn click_past_end_of_line_snaps_to_line_end() {
+    let mut ta = ta_with("hi");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Click far past end of "hi" (col 20)
+    let action = ta.handle_mouse(mouse_down(20, 0), area, state);
+    assert_eq!(action, MouseAction::CursorPlaced);
+    assert_eq!(ta.cursor(), 2); // end of "hi"
+}
+
+#[test]
+fn click_below_text_snaps_to_text_end() {
+    let mut ta = ta_with("hello");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Click on row 3 (only 1 row of text)
+    let action = ta.handle_mouse(mouse_down(0, 3), area, state);
+    assert_eq!(action, MouseAction::CursorPlaced);
+    assert_eq!(ta.cursor(), 5); // text.len()
+}
+
