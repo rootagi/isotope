@@ -5781,3 +5781,230 @@ fn hover_leave_on_element() {
     assert_eq!(ev.kind, TextElementEventKind::HoverLeave);
 }
 
+#[test]
+fn hover_stays_on_same_element_no_event() {
+    let mut ta = TextArea::new();
+    ta.insert_str("hi ");
+    ta.insert_element("elem", ElementKind(0), None);
+    ta.insert_str(" bye");
+
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Enter the element (col 3)
+    ta.handle_mouse(mouse_moved(3, 0), area, state);
+    ta.poll_element_event(); // consume enter
+
+    // Move within the element (col 4) — no new event
+    ta.handle_mouse(mouse_moved(4, 0), area, state);
+    assert!(ta.poll_element_event().is_none());
+}
+
+#[test]
+fn hover_between_two_elements() {
+    let mut ta = TextArea::new();
+    let id1 = ta.insert_element("AA", ElementKind(0), None);
+    ta.insert_str(" ");
+    let id2 = ta.insert_element("BB", ElementKind(0), None);
+    // Visual: A A   B B
+    //         0 1 2 3 4
+
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Hover element 1
+    ta.handle_mouse(mouse_moved(0, 0), area, state);
+    let ev = ta.poll_element_event().unwrap();
+    assert_eq!(ev.id, id1);
+    assert_eq!(ev.kind, TextElementEventKind::HoverEnter);
+
+    // Move to element 2 — should emit enter for id2
+    // (HoverLeave for id1 gets overwritten by HoverEnter for id2)
+    ta.handle_mouse(mouse_moved(3, 0), area, state);
+    let ev = ta.poll_element_event().unwrap();
+    assert_eq!(ev.id, id2);
+    assert_eq!(ev.kind, TextElementEventKind::HoverEnter);
+}
+
+// ── set_scroll_override / scroll_override tests ────────────────────
+
+/// Helper: stateful render (saves typing the full trait path).
+fn render_stateful(ta: &TextArea, area: Rect, buf: &mut Buffer, state: &mut TextAreaState) {
+    ratatui::widgets::StatefulWidgetRef::render_ref(&ta, area, buf, state);
+}
+
+#[test]
+fn scroll_override_forces_viewport_ignoring_cursor() {
+    // With 20 lines, cursor at end, and viewport of 5 rows,
+    // effective_scroll normally follows the cursor to the bottom.
+    // set_scroll_override(Some(0)) should force viewport to top.
+    let text = (0..20)
+        .map(|i| format!("line {i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut ta = ta_with(&text);
+    ta.set_cursor(ta.text().len()); // cursor at end
+    let area = Rect::new(0, 0, 40, 5);
+    let mut state = TextAreaState::default();
+    let mut buf = Buffer::empty(area);
+
+    // Render without override: cursor-follow scrolls to bottom.
+    render_stateful(&ta, area, &mut buf, &mut state);
+    assert!(state.scroll > 0, "should scroll to show cursor at end");
+    let normal_scroll = state.scroll;
+
+    // Set override to 0 and render: viewport at top despite cursor at end.
+    ta.set_scroll_override(Some(0));
+    render_stateful(&ta, area, &mut buf, &mut state);
+    assert_eq!(state.scroll, 0, "override should force scroll to 0");
+
+    // Clear override: cursor-follow resumes.
+    ta.set_scroll_override(None);
+    render_stateful(&ta, area, &mut buf, &mut state);
+    assert_eq!(
+        state.scroll, normal_scroll,
+        "clearing override should resume cursor-follow"
+    );
+}
+
+#[test]
+fn scroll_override_clamped_to_max() {
+    // Override value larger than max_scroll should be clamped.
+    let text = "line 0\nline 1\nline 2"; // 3 lines
+    let mut ta = ta_with(text);
+    ta.set_cursor(0);
+    let area = Rect::new(0, 0, 40, 2); // 2 rows visible, max_scroll = 1
+    let mut state = TextAreaState::default();
+    let mut buf = Buffer::empty(area);
+
+    ta.set_scroll_override(Some(999));
+    render_stateful(&ta, area, &mut buf, &mut state);
+    assert_eq!(state.scroll, 1, "override should be clamped to max_scroll");
+}
+
+#[test]
+fn scroll_override_survives_render_cycles() {
+    // The override should persist across multiple renders (unlike
+    // mousewheel override which clears on cursor movement).
+    let text = (0..20)
+        .map(|i| format!("line {i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut ta = ta_with(&text);
+    ta.set_cursor(ta.text().len());
+    let area = Rect::new(0, 0, 40, 5);
+    let mut state = TextAreaState::default();
+    let mut buf = Buffer::empty(area);
+
+    ta.set_scroll_override(Some(3));
+    for _ in 0..5 {
+        render_stateful(&ta, area, &mut buf, &mut state);
+        assert_eq!(state.scroll, 3, "override should persist across renders");
+    }
+}
+
+#[test]
+fn scroll_override_save_restore_round_trip() {
+    // Render normally (cursor-follow); Save state.scroll + scroll_override; Override to 0, render collapsed.
+    let text = (0..30)
+        .map(|i| format!("line {i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut ta = ta_with(&text);
+    ta.set_cursor(ta.text().len()); // cursor at end
+    let area = Rect::new(0, 0, 40, 5);
+    let mut state = TextAreaState::default();
+    let mut buf = Buffer::empty(area);
+
+    // 1. Initial render — cursor-follow scrolls to bottom.
+    render_stateful(&ta, area, &mut buf, &mut state);
+    let original_scroll = state.scroll;
+    let original_override = ta.scroll_override();
+    assert!(original_scroll > 0);
+    assert_eq!(original_override, None);
+
+    // 2. "Collapse": override to 0, render a few frames.
+    ta.set_scroll_override(Some(0));
+    for _ in 0..3 {
+        render_stateful(&ta, area, &mut buf, &mut state);
+        assert_eq!(state.scroll, 0);
+    }
+
+    // 3. Restore both.
+    ta.set_scroll_override(original_override);
+    state.scroll = original_scroll;
+
+    // 4. Render "uncollapsed" — should show original position.
+    render_stateful(&ta, area, &mut buf, &mut state);
+    assert_eq!(
+        state.scroll, original_scroll,
+        "restored scroll should match original"
+    );
+}
+
+#[test]
+fn scroll_override_save_restore_with_mousewheel() {
+    // Same as above but the user had mousewheel-scrolled away from cursor
+    // before collapse. Both state.scroll and scroll_override must be
+    // saved/restored for the viewport to return to its pre-collapse position.
+    let text = (0..30)
+        .map(|i| format!("line {i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut ta = ta_with(&text);
+    ta.set_cursor(0); // cursor at start
+    let area = Rect::new(0, 0, 40, 5);
+    let mut state = TextAreaState::default();
+    let mut buf = Buffer::empty(area);
+
+    // Render at start, then mousewheel to scroll viewport away from cursor.
+    render_stateful(&ta, area, &mut buf, &mut state);
+    assert_eq!(state.scroll, 0);
+    for _ in 0..5 {
+        ta.handle_mouse(mouse_scroll_down(0, 0), area, state);
+        render_stateful(&ta, area, &mut buf, &mut state);
+    }
+    let mousewheel_scroll = state.scroll;
+    let mousewheel_override = ta.scroll_override();
+    assert!(mousewheel_scroll > 0, "should have scrolled away");
+    assert!(mousewheel_override.is_some(), "mousewheel sets override");
+
+    // "Collapse": save both, override to 0.
+    let saved_scroll = state.scroll;
+    let saved_override = ta.scroll_override();
+    ta.set_scroll_override(Some(0));
+    for _ in 0..3 {
+        render_stateful(&ta, area, &mut buf, &mut state);
+        assert_eq!(state.scroll, 0);
+    }
+
+    // Restore both.
+    ta.set_scroll_override(saved_override);
+    state.scroll = saved_scroll;
+
+    // Render "uncollapsed" — viewport should be at the mousewheel position,
+    // NOT snapped to cursor (which is at line 0).
+    render_stateful(&ta, area, &mut buf, &mut state);
+    assert_eq!(
+        state.scroll, mousewheel_scroll,
+        "viewport should restore to mousewheel position, not snap to cursor"
+    );
+}
+
+#[test]
+fn shifted_character_classification_only_uppercases_letters() {
+    for (input, expected) in [
+        ('a', 'A'),
+        ('z', 'Z'),
+        ('A', 'A'),
+        ('7', '7'),
+        ('/', '/'),
+        (';', ';'),
+    ] {
+        assert_eq!(
+            classify_key_event(&KeyEvent::new(KeyCode::Char(input), KeyModifiers::SHIFT)),
+            Some(EditCommand::Insert(expected))
+        );
+    }
+}
+
