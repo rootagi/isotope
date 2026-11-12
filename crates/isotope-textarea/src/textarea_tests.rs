@@ -6008,3 +6008,149 @@ fn shifted_character_classification_only_uppercases_letters() {
     }
 }
 
+#[test]
+fn modified_delete_and_arrow_keys_keep_word_semantics() {
+    for modifiers in [
+        KeyModifiers::ALT,
+        KeyModifiers::CONTROL,
+        KeyModifiers::ALT | KeyModifiers::CONTROL,
+    ] {
+        assert_eq!(
+            classify_key_event(&KeyEvent::new(KeyCode::Delete, modifiers)),
+            Some(EditCommand::DeleteWordForward(WordStyle::Small)),
+        );
+        assert_eq!(
+            classify_key_event(&KeyEvent::new(KeyCode::Left, modifiers)),
+            Some(EditCommand::MoveWordLeft(WordStyle::Small)),
+        );
+        assert_eq!(
+            classify_key_event(&KeyEvent::new(KeyCode::Right, modifiers)),
+            Some(EditCommand::MoveWordRight(WordStyle::Small)),
+        );
+    }
+    for modifiers in [KeyModifiers::ALT, KeyModifiers::SUPER] {
+        assert_eq!(
+            classify_key_event(&KeyEvent::new(KeyCode::Char('d'), modifiers)),
+            Some(EditCommand::DeleteWordForward(WordStyle::Small)),
+        );
+    }
+}
+
+#[test]
+fn modifier_keys_do_not_insert_text() {
+    let mut t = ta_with("hello");
+    let len = t.text().len();
+    t.input(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+    assert_eq!(t.text().len(), len);
+}
+
+#[test]
+fn alt_word_nav_preserved() {
+    let mut t = ta_with("hello world");
+    t.set_cursor(t.text().len());
+    let text = t.text().to_owned();
+    t.input(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::ALT));
+    assert_eq!(t.text(), text);
+    assert!(t.cursor() < text.len());
+
+    t.set_cursor(0);
+    t.input(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::ALT));
+    assert_eq!(t.text(), text);
+    assert!(t.cursor() > 0);
+}
+
+#[test]
+fn plain_and_shifted_chars_insert() {
+    let mut t = TextArea::new();
+    for c in ['a', 'z', '1', '/', '@', '{', '!', '~'] {
+        t.input(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    }
+    assert_eq!(t.text(), "az1/@{!~");
+
+    let mut t = TextArea::new();
+    t.input(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::SHIFT));
+    t.input(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::SHIFT));
+    assert_eq!(t.text(), "AZ");
+}
+
+#[test]
+fn altgr_char_insertion_platform_dependent() {
+    let mut t = TextArea::new();
+    t.input(KeyEvent::new(
+        KeyCode::Char('@'),
+        KeyModifiers::CONTROL | KeyModifiers::ALT,
+    ));
+    if cfg!(target_os = "windows") {
+        assert_eq!(t.text(), "@");
+    } else {
+        assert_eq!(t.text(), "");
+    }
+}
+
+#[test]
+fn shift_number_trusts_terminal_character() {
+    // QWERTZ: terminal sends Char('/') + SHIFT for Shift+7.
+    let mut t = TextArea::new();
+    t.input(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::SHIFT));
+    assert_eq!(t.text(), "/");
+}
+
+#[test]
+fn shift_arrow_extends_selection_by_grapheme() {
+    let mut t = ta_with("abc");
+    t.set_cursor(0);
+    t.input(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
+    assert_eq!(t.selection_range(), Some(0..1));
+    t.input(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
+    assert_eq!(t.selection_range(), Some(0..2));
+    // Reversing shrinks toward the sticky anchor.
+    t.input(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
+    assert_eq!(t.selection_range(), Some(0..1));
+}
+
+#[test]
+fn alt_shift_arrow_extends_selection_by_word() {
+    let mut t = ta_with("hello-world tail");
+    let hyphen = t.text().find('-').unwrap();
+    let space = t.text().find(' ').unwrap();
+
+    t.set_cursor(0);
+    t.input(KeyEvent::new(
+        KeyCode::Right,
+        KeyModifiers::ALT | KeyModifiers::SHIFT,
+    ));
+    assert_eq!(t.selection_range(), Some(0..hyphen));
+    t.input(KeyEvent::new(
+        KeyCode::Right,
+        KeyModifiers::ALT | KeyModifiers::SHIFT,
+    ));
+    assert_eq!(t.selection_range(), Some(0..hyphen + 1));
+
+    // From the far side: word-extend left keeps its own anchor.
+    t.clear_selection();
+    t.set_cursor(space);
+    t.input(KeyEvent::new(
+        KeyCode::Left,
+        KeyModifiers::ALT | KeyModifiers::SHIFT,
+    ));
+    assert_eq!(t.selection_range(), Some(hyphen + 1..space));
+}
+
+#[test]
+fn super_shift_arrow_extends_selection_to_line_edges() {
+    let mut t = ta_with("hello world");
+    let mid = t.text().find(' ').unwrap();
+    t.set_cursor(mid);
+    t.input(KeyEvent::new(
+        KeyCode::Right,
+        KeyModifiers::SUPER | KeyModifiers::SHIFT,
+    ));
+    assert_eq!(t.selection_range(), Some(mid..t.text().len()));
+    // Extending to the other edge crosses the anchor.
+    t.input(KeyEvent::new(
+        KeyCode::Left,
+        KeyModifiers::SUPER | KeyModifiers::SHIFT,
+    ));
+    assert_eq!(t.selection_range(), Some(0..mid));
+}
+
