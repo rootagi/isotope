@@ -4759,3 +4759,175 @@ fn drag_above_with_multibyte_line_end_does_not_panic() {
     );
 }
 
+#[test]
+fn selection_across_element_with_multibyte_chars_does_not_panic() {
+    // Regression: display_col_to_buffer_pos used `line_end + 1` to skip
+    // past elements, but `line_end + 1` can land inside a multi-byte
+    // character (e.g. '│' = 3 bytes).
+    let mut ta = TextArea::new();
+    ta.insert_str("before ");
+    // Create an element whose backing text contains multi-byte '│' chars
+    // across multiple lines — this triggers wrapping mid-element.
+    let backing = "│  Ctrl+Shift+Z/Y  redo  │\n│  Ctrl+C  clear  │";
+    ta.insert_element(backing, ElementKind(0), None);
+    ta.insert_str(" after");
+
+    let area = Rect::new(0, 0, 30, 5); // narrow so wrapping is forced
+
+    // Select across the entire text (from start to end).
+    ta.set_selection(0, ta.text().len());
+
+    // Render should not panic.
+    let mut buf = ratatui::buffer::Buffer::empty(area);
+    ratatui::widgets::WidgetRef::render_ref(&(&ta), area, &mut buf);
+}
+
+#[test]
+fn click_on_text_with_multibyte_chars_does_not_panic() {
+    // Plain text with '│' — clicking anywhere should not panic.
+    let text = "│  Ctrl+Shift+Z/Y  redo  │\n│  Ctrl+C  clear  │";
+    let mut ta = ta_with(text);
+    let area = Rect::new(0, 0, 30, 5);
+    let state = TextAreaState::default();
+
+    // Click at various columns — should not panic.
+    for col in 0..25u16 {
+        ta.handle_mouse(mouse_down(col, 0), area, state);
+    }
+    // Double-click should also be safe.
+    ta.handle_mouse(mouse_down(5, 0), area, state);
+    ta.handle_mouse(mouse_down(5, 0), area, state);
+}
+
+#[test]
+fn selecting_wrapped_line_ending_with_multibyte_char_does_not_panic() {
+    // Regression: when a line wraps and '│' (3-byte char) ends up right at the wrap boundary, the wrapping code (or
+    // rendering) can produce a byte position inside the multi-byte character. Reproduce: enough spaces so '│' is pushed to
+    // the next wrapped line.
+    let text = format!("{}│", " ".repeat(29)); // 29 spaces + '│' = 30 display cols
+    let mut ta = ta_with(&text);
+    let area = Rect::new(0, 0, 30, 5); // width 30 → '│' wraps to next line
+    let _state = TextAreaState::default();
+
+    // Select across the wrap boundary.
+    ta.set_selection(0, ta.text().len());
+
+    // Render should not panic.
+    let mut buf = ratatui::buffer::Buffer::empty(area);
+    ratatui::widgets::WidgetRef::render_ref(&(&ta), area, &mut buf);
+}
+
+#[test]
+fn clicking_on_wrapped_multibyte_line_does_not_panic() {
+    // Same as above but triggered via click/drag rather than render.
+    for extra_spaces in 28..33 {
+        let text = format!("{}│end", " ".repeat(extra_spaces));
+        let mut ta = ta_with(&text);
+        let area = Rect::new(0, 0, 30, 5);
+        let state = TextAreaState::default();
+
+        // Click on every column of both rows.
+        for row in 0..2u16 {
+            for col in 0..30u16 {
+                ta.handle_mouse(mouse_down(col, row), area, state);
+            }
+        }
+    }
+}
+
+// ── Inline element tests ──
+
+#[test]
+fn inline_element_replaces_element_with_text() {
+    let mut ta = TextArea::new();
+    ta.insert_str("before ");
+    let id = ta.insert_element("pasted\ncontent\nhere", ElementKind(1), None);
+    ta.insert_str(" after");
+    // Buffer: "before pasted\ncontent\nhere after"
+    // Element at "pasted\ncontent\nhere" (bytes 7..26)
+
+    let inlined = ta.inline_element(id);
+    assert!(inlined);
+
+    // Text should remain the same (the element's buffer text is kept).
+    assert_eq!(ta.text(), "before pasted\ncontent\nhere after");
+    // But the element should be gone.
+    assert!(ta.elements().is_empty());
+    // Cursor should be at the end of the inlined text.
+    assert_eq!(ta.cursor(), 26); // end of "pasted\ncontent\nhere"
+}
+
+#[test]
+fn inline_element_is_undoable() {
+    let mut ta = TextArea::new();
+    ta.insert_str("A ");
+    let id = ta.insert_element("multi\nline", ElementKind(1), None);
+    ta.insert_str(" B");
+    // Buffer: "A multi\nline B", element at 2..12
+
+    assert_eq!(ta.elements().len(), 1);
+
+    ta.inline_element(id);
+    assert!(ta.elements().is_empty());
+    assert_eq!(ta.text(), "A multi\nline B");
+
+    // Undo should restore the element.
+    assert!(ta.undo());
+    assert_eq!(ta.elements().len(), 1);
+    assert_eq!(ta.element_text(id), Some("multi\nline"));
+}
+
+#[test]
+fn inline_nonexistent_element_returns_false() {
+    let mut ta = ta_with("hello");
+    let fake_id = ElementId(9999);
+    assert!(!ta.inline_element(fake_id));
+}
+
+#[test]
+fn inline_element_cursor_at_element_start() {
+    let mut ta = TextArea::new();
+    let id = ta.insert_element("elem", ElementKind(0), None);
+    ta.insert_str(" tail");
+    // Cursor is after " tail" → at end.
+    // Move cursor to element start.
+    ta.set_cursor(0);
+
+    ta.inline_element(id);
+    // Element removed, text unchanged.
+    assert!(ta.elements().is_empty());
+    // Cursor at end of inlined region.
+    assert_eq!(ta.cursor(), 4);
+}
+
+// ── Click-on-element edge cases ──
+
+#[test]
+fn click_on_element_second_half_snaps_to_start() {
+    // Element with a wide display: clicking on the right half should still
+    // snap cursor to element start and emit a Click element event.
+    let mut ta = TextArea::new();
+    ta.insert_str("ab");
+    // Element display is "ELEM" (4 chars). Buffer text is "xy".
+    let display = Line::from("ELEM");
+    let id = ta.insert_element("xy", ElementKind(0), Some(display));
+    ta.insert_str("cd");
+    // Buffer: "abxycd", element at 2..4, display "ELEM" (4 wide)
+    // Visual: a b E L E M c d
+    //         0 1 2 3 4 5 6 7
+
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+    ta.set_cursor(0);
+
+    // Click on col 5 → second half of "ELEM" display.
+    // display_col_to_buffer_pos should return elem_end=4 (closer to end).
+    // handle_mouse should detect this as on-element and snap to start.
+    let action = ta.handle_mouse(mouse_down(5, 0), area, state);
+    assert_eq!(action, MouseAction::CursorPlaced);
+    let ev = ta.poll_element_event().expect("should emit element click");
+    assert_eq!(ev.id, id);
+    assert_eq!(ev.kind, TextElementEventKind::Click);
+    assert_eq!(ta.cursor(), 2); // element start
+}
+
