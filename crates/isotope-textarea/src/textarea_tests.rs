@@ -3380,3 +3380,176 @@ fn set_text_always_discrete() {
     assert_eq!(ta.text(), "");
 }
 
+#[test]
+fn insert_then_undo_then_insert_fresh_batch() {
+    // After undo, last_kind is reset, so new inserts start a fresh batch.
+    let mut ta = TextArea::new();
+    ta.insert_str("ab");
+    ta.undo(); // → ""
+    ta.insert_str("cd");
+    ta.insert_str("ef"); // should batch with "cd"
+    assert_eq!(ta.text(), "cdef");
+
+    ta.undo(); // undo "cdef" batch
+    assert_eq!(ta.text(), "");
+}
+
+#[test]
+fn delete_forward_batches() {
+    let mut ta = TextArea::new();
+    ta.insert_str("abcde");
+    ta.set_cursor(0);
+    ta.delete_forward(1); // "bcde"
+    ta.delete_forward(1); // "cde"
+    ta.delete_forward(1); // "de"
+    assert_eq!(ta.text(), "de");
+
+    // All delete_forward calls batch into 1 step
+    ta.undo(); // undo all deletes
+    assert_eq!(ta.text(), "abcde");
+}
+
+#[test]
+fn word_boundary_breaks_insert_batch() {
+    // Typing "foo bar" char by char: ws↔non-ws transitions create checkpoints.
+    let mut ta = TextArea::new();
+    // "foo" — all non-ws, batches into 1 step
+    ta.insert_str("f");
+    ta.insert_str("o");
+    ta.insert_str("o");
+    // " " — whitespace, class change → new step
+    ta.insert_str(" ");
+    // "bar" — non-ws, class change → new step
+    ta.insert_str("b");
+    ta.insert_str("a");
+    ta.insert_str("r");
+    assert_eq!(ta.text(), "foo bar");
+
+    ta.undo(); // undo "bar"
+    assert_eq!(ta.text(), "foo ");
+    ta.undo(); // undo " "
+    assert_eq!(ta.text(), "foo");
+    ta.undo(); // undo "foo"
+    assert_eq!(ta.text(), "");
+    assert!(!ta.undo());
+}
+
+#[test]
+fn word_boundary_whitespace_runs_batch_together() {
+    // Multiple consecutive whitespace chars batch into one step.
+    let mut ta = TextArea::new();
+    ta.insert_str("a");
+    ta.insert_str(" ");
+    ta.insert_str(" ");
+    ta.insert_str(" ");
+    ta.insert_str("b");
+    assert_eq!(ta.text(), "a   b");
+
+    ta.undo(); // undo "b"
+    assert_eq!(ta.text(), "a   ");
+    ta.undo(); // undo "   "
+    assert_eq!(ta.text(), "a");
+    ta.undo(); // undo "a"
+    assert_eq!(ta.text(), "");
+}
+
+#[test]
+fn word_boundary_newlines_are_whitespace() {
+    // Newlines are whitespace — they batch with spaces, break from words.
+    let mut ta = TextArea::new();
+    ta.insert_str("foo");
+    ta.insert_str("\n");
+    ta.insert_str("\n");
+    ta.insert_str(" ");
+    ta.insert_str(" ");
+    ta.insert_str("bar");
+    assert_eq!(ta.text(), "foo\n\n  bar");
+
+    ta.undo(); // undo "bar"
+    assert_eq!(ta.text(), "foo\n\n  ");
+    ta.undo(); // undo "\n\n  " (all whitespace batched)
+    assert_eq!(ta.text(), "foo");
+    ta.undo(); // undo "foo"
+    assert_eq!(ta.text(), "");
+}
+
+#[test]
+fn word_boundary_multi_char_insert_str_is_one_step() {
+    // A single insert_str("hello world") call is still 1 undo step,
+    // even though it contains a space. Boundary check only applies
+    // between separate insert_str calls.
+    let mut ta = TextArea::new();
+    ta.insert_str("hello world");
+    assert_eq!(ta.undo.stack.len(), 1);
+
+    ta.undo();
+    assert_eq!(ta.text(), "");
+}
+
+#[test]
+fn word_boundary_after_undo_starts_fresh() {
+    // After undo, last_kind is reset — no stale boundary check.
+    let mut ta = TextArea::new();
+    ta.insert_str("abc");
+    ta.insert_str(" ");
+    ta.undo(); // undo " "
+    assert_eq!(ta.text(), "abc");
+    // Now insert non-ws — should start a fresh batch, no boundary check against stale state.
+    ta.insert_str("d");
+    ta.insert_str("e");
+    assert_eq!(ta.text(), "abcde");
+
+    ta.undo(); // undo "de"
+    assert_eq!(ta.text(), "abc");
+}
+
+#[test]
+fn element_insert_always_discrete() {
+    let mut ta = TextArea::new();
+    ta.insert_str("hi ");
+    ta.insert_element("@file.rs", ElementKind(0), None);
+    // Element should be its own undo step, not batched with the insert.
+    assert_eq!(ta.text(), "hi @file.rs");
+
+    ta.undo(); // undo element
+    assert_eq!(ta.text(), "hi ");
+    assert!(ta.elements().is_empty());
+
+    ta.undo(); // undo "hi "
+    assert_eq!(ta.text(), "");
+}
+
+// ── Phase 3: Element undo/redo tests ──
+
+#[test]
+fn undo_insert_element_redo_preserves_element_id() {
+    let mut ta = TextArea::new();
+    let id = ta.insert_element("@foo", ElementKind(1), None);
+    assert_eq!(ta.elements().len(), 1);
+    assert_eq!(
+        ta.elements()
+            .first()
+            .unwrap_or_else(|| panic!("expected an element"))
+            .id,
+        id
+    );
+    assert_eq!(ta.cursor(), "@foo".len());
+
+    ta.undo(); // remove element
+    assert!(ta.elements().is_empty());
+    assert_eq!(ta.text(), "");
+    assert_eq!(ta.cursor(), 0);
+
+    ta.redo(); // restore element — same ElementId
+    assert_eq!(ta.elements().len(), 1);
+    assert_eq!(
+        ta.elements()
+            .first()
+            .unwrap_or_else(|| panic!("expected an element"))
+            .id,
+        id
+    );
+    assert_eq!(ta.text(), "@foo");
+    assert_eq!(ta.cursor(), "@foo".len());
+}
+
