@@ -5103,3 +5103,237 @@ fn click_after_scroll_places_cursor_at_clicked_line() {
     );
 }
 
+#[test]
+fn drag_select_after_scroll_selects_visible_text() {
+    // After scrolling, drag-selecting should work on the visible text,
+    // not jump the viewport back.
+    let text = (0..20)
+        .map(|i| format!("line {:02}", i))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut ta = ta_with(&text);
+    let area = Rect::new(0, 0, 40, 5);
+    let mut state = TextAreaState::default();
+
+    ta.set_cursor(0);
+
+    // Render + scroll down.
+    let mut buf = Buffer::empty(area);
+    ratatui::widgets::StatefulWidgetRef::render_ref(&(&ta), area, &mut buf, &mut state);
+    for _ in 0..3 {
+        ta.handle_mouse(mouse_scroll_down(0, 0), area, state);
+        ratatui::widgets::StatefulWidgetRef::render_ref(&(&ta), area, &mut buf, &mut state);
+    }
+    let scroll_after = state.scroll;
+
+    // Click-down on row 1, then drag to row 3.
+    ta.handle_mouse(mouse_down(0, 1), area, state);
+    // Re-render so state.scroll updates after the click.
+    ratatui::widgets::StatefulWidgetRef::render_ref(&(&ta), area, &mut buf, &mut state);
+    ta.handle_mouse(mouse_drag(5, 3), area, state);
+
+    // Selection should exist.
+    let sel = ta.selection_range().expect("drag should create selection");
+
+    // The selected region should be within the visible range, not at line 0.
+    let lines = ta.wrapped_lines(area.width);
+    let sel_start_line = TextArea::wrapped_line_index_by_start(&lines, sel.start).unwrap();
+    assert!(
+        sel_start_line >= scroll_after as usize,
+        "selection start should be in scrolled region; \
+         sel_start_line={sel_start_line}, scroll={scroll_after}"
+    );
+}
+
+#[test]
+fn drag_outside_after_mousewheel_still_scrolls() {
+    // After mousewheel scrolling during a drag, dragging outside the
+    // textarea area should continue to auto-scroll the viewport.
+    let text = (0..30)
+        .map(|i| format!("line {:02}", i))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut ta = ta_with(&text);
+    let area = Rect::new(0, 0, 40, 5);
+    let mut state = TextAreaState::default();
+
+    ta.set_cursor(0);
+
+    // Render to initialize state.
+    let mut buf = Buffer::empty(area);
+    ratatui::widgets::StatefulWidgetRef::render_ref(&(&ta), area, &mut buf, &mut state);
+
+    // Start drag at row 0.
+    ta.handle_mouse(mouse_down(0, 0), area, state);
+    ta.handle_mouse(mouse_drag(0, 1), area, state);
+    assert!(ta.selection_range().is_some());
+
+    // Mousewheel scroll down during drag.
+    ta.handle_mouse(mouse_scroll_down(0, 0), area, state);
+    ratatui::widgets::StatefulWidgetRef::render_ref(&(&ta), area, &mut buf, &mut state);
+    let scroll_after_wheel = state.scroll;
+
+    // Now drag below the area (row = area.y + area.height = 5).
+    // This should auto-scroll the viewport further down.
+    // We need to bypass throttle, so reset the timer.
+    ta.last_drag_scroll = None;
+    ta.drag_scroll_steps = 0;
+    ta.handle_mouse(mouse_drag(0, area.y + area.height), area, state);
+    ratatui::widgets::StatefulWidgetRef::render_ref(&(&ta), area, &mut buf, &mut state);
+
+    assert!(
+        state.scroll > scroll_after_wheel,
+        "drag-below after mousewheel should continue scrolling; \
+         scroll={}, expected > {scroll_after_wheel}",
+        state.scroll
+    );
+}
+
+#[test]
+fn scroll_during_drag_preserves_selection_anchor() {
+    // Start drag at "bbb", scroll down — selection should extend,
+    // anchor stays at original position.
+    let mut ta = ta_with("aaa\nbbb\nccc\nddd\neee\nfff\nggg");
+    ta.set_cursor(0); // put cursor at start so scroll=0 is consistent
+    let area = Rect::new(0, 0, 40, 3);
+    let state = TextAreaState::default();
+
+    // Click-down on "bbb" (row 1, col 1 → byte 5 = second 'b')
+    ta.handle_mouse(mouse_down(1, 1), area, state);
+    let anchor = ta.cursor();
+    assert_eq!(
+        anchor, 5,
+        "click on bbb col 1 should place cursor at byte 5"
+    );
+
+    // Start drag → creates selection
+    ta.handle_mouse(mouse_drag(2, 1), area, state);
+    assert!(
+        ta.selection_range().is_some(),
+        "drag should create selection"
+    );
+
+    // Now scroll down while dragging
+    let action = ta.handle_mouse(mouse_scroll_down(1, 1), area, state);
+    assert_eq!(action, MouseAction::Scrolled);
+
+    // Selection should still exist and anchor should not have moved
+    let sel = ta
+        .selection_range()
+        .expect("selection should survive scroll");
+    assert!(
+        sel.contains(&anchor),
+        "anchor byte {anchor} should still be inside selection {sel:?}"
+    );
+}
+
+#[test]
+fn scroll_during_drag_extends_selection_head() {
+    // Scroll down during drag should move the selection head forward.
+    let mut ta = ta_with("aaa\nbbb\nccc\nddd\neee\nfff\nggg");
+    ta.set_cursor(0);
+    let area = Rect::new(0, 0, 40, 3);
+    let state = TextAreaState::default();
+
+    // Click-down on "aaa" (row 0, col 1)
+    ta.handle_mouse(mouse_down(1, 0), area, state);
+    // Start drag
+    ta.handle_mouse(mouse_drag(2, 0), area, state);
+    let sel_before = ta.selection_range().unwrap();
+
+    // Scroll down
+    ta.handle_mouse(mouse_scroll_down(1, 1), area, state);
+    let sel_after = ta.selection_range().unwrap();
+
+    // Selection should have grown (head moved forward)
+    assert!(
+        sel_after.end > sel_before.end,
+        "scroll-down during drag should extend selection: before={sel_before:?} after={sel_after:?}"
+    );
+    // Anchor should not have moved
+    assert_eq!(sel_after.start, sel_before.start);
+}
+
+#[test]
+fn down_during_active_drag_does_not_reset_anchor() {
+    // Some terminals re-emit Down(Left) after a scroll event even though
+    // the button was held the whole time.  When `drag_active` is true,
+    // a Down should be treated as a drag continuation, not a new click.
+    let mut ta = ta_with("aaa\nbbb\nccc\nddd\neee\nfff\nggg");
+    ta.set_cursor(0);
+    let area = Rect::new(0, 0, 40, 3);
+    let state = TextAreaState::default();
+
+    // Click on "aaa" (row 0, col 1), then drag to start selection.
+    ta.handle_mouse(mouse_down(1, 0), area, state);
+    ta.handle_mouse(mouse_drag(2, 0), area, state);
+    let anchor_before = ta.selection_range().unwrap().start;
+
+    // Scroll down while dragging.
+    ta.handle_mouse(mouse_scroll_down(1, 1), area, state);
+    assert!(
+        ta.selection_range().is_some(),
+        "selection must survive scroll"
+    );
+
+    // Simulate terminal re-emitting Down(Left) at a different row.
+    ta.handle_mouse(mouse_down(1, 2), area, state);
+
+    // Selection should still exist and anchor should NOT have moved.
+    let sel = ta
+        .selection_range()
+        .expect("Down during drag must not kill selection");
+    assert_eq!(
+        sel.start, anchor_before,
+        "anchor must not reset: expected {anchor_before}, got {}",
+        sel.start
+    );
+}
+
+// ── Drag-scroll acceleration / distance helpers ──
+
+#[test]
+fn drag_scroll_interval_ramps_up() {
+    // Step 0 → 80ms, step 1 → 60ms, step 2+ → 40ms.
+    assert_eq!(TextArea::drag_scroll_interval(0), 80);
+    assert_eq!(TextArea::drag_scroll_interval(1), 60);
+    assert_eq!(TextArea::drag_scroll_interval(2), 40);
+    assert_eq!(TextArea::drag_scroll_interval(100), 40);
+}
+
+#[test]
+fn drag_scroll_lines_for_distance_tiers() {
+    // Close: 1 line, farther: more lines.
+    assert_eq!(TextArea::drag_scroll_lines_for_distance(1), 1);
+    assert_eq!(TextArea::drag_scroll_lines_for_distance(2), 1);
+    assert_eq!(TextArea::drag_scroll_lines_for_distance(3), 2);
+    assert_eq!(TextArea::drag_scroll_lines_for_distance(5), 2);
+    assert_eq!(TextArea::drag_scroll_lines_for_distance(6), 3);
+    assert_eq!(TextArea::drag_scroll_lines_for_distance(10), 3);
+    assert_eq!(TextArea::drag_scroll_lines_for_distance(20), 5);
+}
+
+// ── Scrollbar tests ──
+
+#[test]
+fn scrollbar_not_shown_when_content_fits() {
+    // 3 lines of text in a 5-row viewport → no scrollbar needed.
+    let mut ta = TextArea::new();
+    ta.insert_str("aaa\nbbb\nccc");
+    let area = Rect::new(0, 0, 20, 5);
+    let (cw, needs) = ta.content_width(area.width, area.height);
+    assert!(!needs, "should not need scrollbar when content fits");
+    assert_eq!(cw, 20, "full width when no scrollbar");
+}
+
+#[test]
+fn scrollbar_shown_when_content_overflows() {
+    // 10 lines of text in a 5-row viewport → scrollbar needed.
+    let mut ta = TextArea::new();
+    ta.insert_str("1\n2\n3\n4\n5\n6\n7\n8\n9\n10");
+    let area = Rect::new(0, 0, 20, 5);
+    let (cw, needs) = ta.content_width(area.width, area.height);
+    assert!(needs, "should need scrollbar when content overflows");
+    assert_eq!(cw, 19, "width reduced by 1 for scrollbar");
+}
+
