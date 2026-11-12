@@ -2621,3 +2621,168 @@ fn wrapped_navigation_across_visual_lines() {
     assert_eq!(t.cursor(), t.text().len());
 }
 
+#[test]
+fn cursor_pos_with_state_after_movements() {
+    let mut t = ta_with("abcdefghij");
+    // Wrap width 4 -> visual lines: abcd | efgh | ij
+    let _ = t.desired_height(4);
+    let area = Rect::new(0, 0, 4, 2);
+    let mut state = TextAreaState::default();
+    let mut buf = Buffer::empty(area);
+
+    // Start at beginning
+    t.set_cursor(0);
+    ratatui::widgets::StatefulWidgetRef::render_ref(&(&t), area, &mut buf, &mut state);
+    let (x, y) = t.cursor_pos_with_state(area, state).unwrap();
+    assert_eq!((x, y), (0, 0));
+
+    // Move down to second visual line; should be at bottom row (row 1) within 2-line viewport
+    t.move_cursor_down();
+    ratatui::widgets::StatefulWidgetRef::render_ref(&(&t), area, &mut buf, &mut state);
+    let (x, y) = t.cursor_pos_with_state(area, state).unwrap();
+    assert_eq!((x, y), (0, 1));
+
+    // Move down to third visual line; viewport scrolls and keeps cursor on bottom row
+    t.move_cursor_down();
+    ratatui::widgets::StatefulWidgetRef::render_ref(&(&t), area, &mut buf, &mut state);
+    let (x, y) = t.cursor_pos_with_state(area, state).unwrap();
+    assert_eq!((x, y), (0, 1));
+
+    // Move up to second visual line; with current scroll, it appears on top row
+    t.move_cursor_up();
+    ratatui::widgets::StatefulWidgetRef::render_ref(&(&t), area, &mut buf, &mut state);
+    let (x, y) = t.cursor_pos_with_state(area, state).unwrap();
+    assert_eq!((x, y), (0, 0));
+
+    // Column preservation across moves: set to col 2 on first line, move down
+    t.set_cursor(2);
+    ratatui::widgets::StatefulWidgetRef::render_ref(&(&t), area, &mut buf, &mut state);
+    let (x0, y0) = t.cursor_pos_with_state(area, state).unwrap();
+    assert_eq!((x0, y0), (2, 0));
+    t.move_cursor_down();
+    ratatui::widgets::StatefulWidgetRef::render_ref(&(&t), area, &mut buf, &mut state);
+    let (x1, y1) = t.cursor_pos_with_state(area, state).unwrap();
+    assert_eq!((x1, y1), (2, 1));
+}
+
+#[test]
+fn wrapped_navigation_with_newlines_and_spaces() {
+    // Include spaces and an explicit newline to exercise boundaries
+    let mut t = ta_with("word1  word2\nword3");
+    // Width 6 will wrap "word1  " and then "word2" before the newline
+    let _ = t.desired_height(6);
+
+    // Put cursor on the second wrapped line before the newline, at column 1 of "word2"
+    let start_word2 = t.text().find("word2").unwrap();
+    t.set_cursor(start_word2 + 1);
+
+    // Up should go to first wrapped line, column 1 -> index 1
+    t.move_cursor_up();
+    assert_eq!(t.cursor(), 1);
+
+    // Down should return to the same visual column on "word2"
+    t.move_cursor_down();
+    assert_eq!(t.cursor(), start_word2 + 1);
+
+    // Down again should cross the logical newline to the next visual line ("word3"), clamped to its length if needed
+    t.move_cursor_down();
+    let start_word3 = t.text().find("word3").unwrap();
+    assert!(t.cursor() >= start_word3 && t.cursor() <= start_word3 + "word3".len());
+}
+
+#[test]
+fn wrapped_navigation_with_wide_graphemes() {
+    // Four thumbs up, each of display width 2, with width 3 to force wrapping inside grapheme boundaries
+    let mut t = ta_with("👍👍👍👍");
+    let _ = t.desired_height(3);
+
+    // Put cursor after the second emoji (which should be on first wrapped line)
+    t.set_cursor("👍👍".len());
+
+    // Move down should go to the start of the next wrapped line (same column preserved but clamped)
+    t.move_cursor_down();
+    // We expect to land somewhere within the third emoji or at the start of it
+    let pos_after_down = t.cursor();
+    assert!(pos_after_down >= "👍👍".len());
+
+    // Moving up should take us back to the original position
+    t.move_cursor_up();
+    assert_eq!(t.cursor(), "👍👍".len());
+}
+
+/// textwrap sums per-char widths, so each 2-col ZWJ cluster fills a 4-col row; Up from the end
+/// lands on row 1's cluster start, not row 2's start.
+#[test]
+fn wrapped_navigation_with_zwj_graphemes() {
+    let grapheme = "👩\u{200D}💻";
+    let mut t = ta_with(&format!("{grapheme}{grapheme}{grapheme}"));
+    let _ = t.desired_height(4);
+
+    t.set_cursor(grapheme.len() * 2);
+
+    t.move_cursor_down();
+    let pos_after_down = t.cursor();
+    assert!(pos_after_down >= grapheme.len() * 2);
+
+    t.move_cursor_up();
+    assert_eq!(grapheme.len(), t.cursor());
+}
+
+#[test]
+fn element_aware_wrap_ranges_preserve_zwj_graphemes() {
+    let grapheme = "👩\u{200D}💻";
+    let mut t = TextArea::new();
+    t.insert_str(&format!("{grapheme}{grapheme}"));
+    t.insert_element("raw", ElementKind(0), Some(Line::from("[P]")));
+
+    let ranges = {
+        let lines = t.wrapped_lines(2);
+        lines.iter().cloned().collect::<Vec<_>>()
+    };
+
+    assert_eq!(ranges.len(), 3);
+    let [first, second, ..] = ranges.as_slice() else {
+        panic!("expected two ranges: {ranges:?}");
+    };
+    assert_eq!(t.text().get(first.clone()).unwrap_or(""), grapheme);
+    assert_eq!(t.text().get(second.clone()).unwrap_or(""), grapheme);
+}
+
+// ── Mouse M1: Screen→Buffer mapping tests ──
+
+#[test]
+fn buffer_pos_at_screen_plain_text_start() {
+    let t = ta_with("hello");
+    let area = Rect::new(0, 0, 20, 5);
+    let state = TextAreaState::default();
+    // Click at column 0 → pos 0
+    assert_eq!(t.buffer_pos_at_screen(0, 0, area, state), Some(0));
+}
+
+#[test]
+fn buffer_pos_at_screen_plain_text_middle() {
+    let t = ta_with("hello");
+    let area = Rect::new(0, 0, 20, 5);
+    let state = TextAreaState::default();
+    // Click at column 3 → pos 3
+    assert_eq!(t.buffer_pos_at_screen(3, 0, area, state), Some(3));
+}
+
+#[test]
+fn buffer_pos_at_screen_past_end_of_line() {
+    let t = ta_with("hello");
+    let area = Rect::new(0, 0, 20, 5);
+    let state = TextAreaState::default();
+    // Click at column 10, line only has 5 chars → snap to end of text
+    assert_eq!(t.buffer_pos_at_screen(10, 0, area, state), Some(5));
+}
+
+#[test]
+fn buffer_pos_at_screen_below_text() {
+    let t = ta_with("hello");
+    let area = Rect::new(0, 0, 20, 5);
+    let state = TextAreaState::default();
+    // Click on row 3, text only occupies row 0 → end of text
+    assert_eq!(t.buffer_pos_at_screen(0, 3, area, state), Some(5));
+}
+
