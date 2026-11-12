@@ -4198,3 +4198,157 @@ fn ctrl_x_with_zero_width_selection_falls_through() {
     assert!(ta.selection.is_none());
 }
 
+#[test]
+fn mouse_up_discards_zero_width_drag_selection() {
+    let mut ta = ta_with("hello world");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Click at col 3 then drag to same position (zero distance).
+    ta.handle_mouse(mouse_down(3, 0), area, state);
+    let action = ta.handle_mouse(mouse_drag(3, 0), area, state);
+    assert_eq!(action, MouseAction::CursorPlaced);
+    let action = ta.handle_mouse(mouse_up(3, 0), area, state);
+    assert_eq!(action, MouseAction::Nothing);
+
+    // Zero-width drag should not leave a selection behind.
+    assert!(ta.selection.is_none());
+}
+
+#[test]
+fn drag_backward_selects_correctly() {
+    let mut ta = ta_with("hello world");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Click at col 8, drag back to col 3 (backward selection)
+    ta.handle_mouse(mouse_down(8, 0), area, state);
+    ta.handle_mouse(mouse_drag(3, 0), area, state);
+    // selection_range() normalizes anchor/head
+    assert_eq!(ta.selection_range(), Some(3..8));
+    assert_eq!(ta.selected_text(), Some("lo wo".to_string()));
+}
+
+#[test]
+fn click_after_drag_clears_selection() {
+    let mut ta = ta_with("hello world");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Drag to select
+    ta.handle_mouse(mouse_down(0, 0), area, state);
+    ta.handle_mouse(mouse_drag(5, 0), area, state);
+    ta.handle_mouse(mouse_up(5, 0), area, state);
+    assert!(ta.selection_range().is_some());
+
+    // New click clears the old selection
+    ta.handle_mouse(mouse_down(8, 0), area, state);
+    assert!(ta.selection_range().is_none());
+}
+
+#[test]
+fn set_text_clears_selection_and_drag_state() {
+    let mut ta = ta_with("hello world");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    ta.handle_mouse(mouse_down(0, 0), area, state);
+    ta.handle_mouse(mouse_drag(5, 0), area, state);
+    assert!(ta.selection_range().is_some());
+    assert!(ta.drag_anchor.is_some());
+    assert!(ta.drag_active);
+    assert!(ta.mouse_down_pos.is_some());
+
+    ta.set_text("reset");
+
+    assert!(ta.selection.is_none());
+    assert!(ta.selection_range().is_none());
+    assert!(ta.drag_anchor.is_none());
+    assert!(!ta.drag_active);
+    assert!(ta.mouse_down_pos.is_none());
+    assert!(ta.pending_drag_scroll.is_none());
+}
+
+#[test]
+fn same_cell_drag_does_not_create_selection() {
+    let mut ta = ta_with("hello world");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    ta.handle_mouse(mouse_down(3, 0), area, state);
+    let action = ta.handle_mouse(mouse_drag(3, 0), area, state);
+
+    assert_eq!(action, MouseAction::CursorPlaced);
+    assert!(ta.selection.is_none());
+    assert!(ta.selection_range().is_none());
+    assert!(!ta.drag_active);
+}
+
+#[test]
+fn typing_with_zero_width_selection_inserts_character() {
+    let mut ta = ta_with("hello");
+    ta.set_cursor(5);
+    ta.set_selection(5, 5);
+
+    ta.input(KeyEvent::new(KeyCode::Char('!'), KeyModifiers::SHIFT));
+
+    assert_eq!(ta.text(), "hello!");
+    assert_eq!(ta.cursor(), 6);
+    assert!(ta.selection.is_none());
+}
+
+#[test]
+fn mouse_up_after_drag_clears_drag_anchor() {
+    let mut ta = ta_with("hello world");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    ta.handle_mouse(mouse_down(0, 0), area, state);
+    ta.handle_mouse(mouse_drag(5, 0), area, state);
+    assert!(ta.drag_anchor.is_some());
+
+    ta.handle_mouse(mouse_up(5, 0), area, state);
+
+    assert!(ta.drag_anchor.is_none());
+    assert!(!ta.drag_active);
+}
+
+// ── M5: Double/triple click tests ──
+
+#[test]
+fn double_click_selects_word() {
+    let mut ta = ta_with("hello world");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Double-click on "hello" (col 2)
+    ta.handle_mouse(mouse_down(2, 0), area, state);
+    let action = ta.handle_mouse(mouse_down(2, 0), area, state);
+    assert_eq!(action, MouseAction::SelectionFinished);
+    assert_eq!(ta.selection_range(), Some(0..5));
+    assert_eq!(ta.selected_text(), Some("hello".to_string()));
+    assert_eq!(ta.take_clipboard(), Some("hello".to_string()));
+}
+
+#[test]
+fn double_click_cursor_on_last_char() {
+    // Neovim places cursor on the last character of the selection,
+    // not one past the end.
+    let mut ta = ta_with("hello world");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Double-click on "hello"
+    ta.handle_mouse(mouse_down(2, 0), area, state);
+    ta.handle_mouse(mouse_down(2, 0), area, state);
+
+    assert_eq!(ta.selection_range(), Some(0..5));
+    // Cursor should be on 'o' (byte 4), not on ' ' (byte 5)
+    assert_eq!(
+        ta.cursor(),
+        4,
+        "double-click cursor should be on last char 'o' (byte 4), got {}",
+        ta.cursor()
+    );
+}
+
