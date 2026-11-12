@@ -4931,3 +4931,175 @@ fn click_on_element_second_half_snaps_to_start() {
     assert_eq!(ta.cursor(), 2); // element start
 }
 
+#[test]
+fn click_on_element_first_half_snaps_to_start() {
+    let mut ta = TextArea::new();
+    ta.insert_str("ab");
+    let display = Line::from("ELEM");
+    let id = ta.insert_element("xy", ElementKind(0), Some(display));
+    ta.insert_str("cd");
+    ta.set_cursor(0);
+
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Click on col 2 → first half of "ELEM" display.
+    let action = ta.handle_mouse(mouse_down(2, 0), area, state);
+    assert_eq!(action, MouseAction::CursorPlaced);
+    let ev = ta.poll_element_event().expect("should emit element click");
+    assert_eq!(ev.id, id);
+    assert_eq!(ev.kind, TextElementEventKind::Click);
+    assert_eq!(ta.cursor(), 2);
+}
+
+#[test]
+fn click_after_element_places_cursor_not_element() {
+    let mut ta = TextArea::new();
+    ta.insert_str("ab");
+    let display = Line::from("EL");
+    ta.insert_element("xy", ElementKind(0), Some(display));
+    ta.insert_str("cd");
+    ta.set_cursor(0);
+    // Visual: a b E L c d
+    //         0 1 2 3 4 5
+
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Click on col 4 → 'c' (after element).
+    let action = ta.handle_mouse(mouse_down(4, 0), area, state);
+    assert_eq!(action, MouseAction::CursorPlaced);
+    assert_eq!(ta.cursor(), 4); // byte 4 = 'c'
+}
+
+// ── Mouse wheel tests ──
+
+fn mouse_scroll_down(col: u16, row: u16) -> MouseEvent {
+    MouseEvent {
+        kind: MouseEventKind::ScrollDown,
+        column: col,
+        row,
+        modifiers: KeyModifiers::NONE,
+    }
+}
+
+fn mouse_scroll_up(col: u16, row: u16) -> MouseEvent {
+    MouseEvent {
+        kind: MouseEventKind::ScrollUp,
+        column: col,
+        row,
+        modifiers: KeyModifiers::NONE,
+    }
+}
+
+#[test]
+fn scroll_down_returns_scrolled() {
+    let mut ta = ta_with("aaa\nbbb\nccc\nddd\neee");
+    ta.set_cursor(0);
+    let area = Rect::new(0, 0, 40, 3);
+    let state = TextAreaState::default();
+
+    let action = ta.handle_mouse(mouse_scroll_down(5, 1), area, state);
+    assert_eq!(action, MouseAction::Scrolled);
+}
+
+#[test]
+fn scroll_up_returns_scrolled() {
+    let mut ta = ta_with("aaa\nbbb\nccc\nddd\neee");
+    ta.set_cursor(ta.text().len());
+    let area = Rect::new(0, 0, 40, 3);
+    let state = TextAreaState { scroll: 2 };
+
+    let action = ta.handle_mouse(mouse_scroll_up(5, 1), area, state);
+    assert_eq!(action, MouseAction::Scrolled);
+}
+
+#[test]
+fn scroll_down_when_content_fits_returns_nothing() {
+    let mut ta = ta_with("short");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    let action = ta.handle_mouse(mouse_scroll_down(5, 1), area, state);
+    assert_eq!(action, MouseAction::Nothing);
+}
+
+#[test]
+fn mousewheel_scrolls_viewport_not_cursor() {
+    // Mousewheel should scroll the viewport without moving the cursor.
+    // The cursor should stay at its current buffer position.
+    let text = (0..20)
+        .map(|i| format!("line {i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut ta = ta_with(&text);
+    let area = Rect::new(0, 0, 40, 5); // only 5 lines visible
+    let state = TextAreaState::default();
+
+    // Place cursor on "line 2"
+    let line2_start = text.find("line 2").unwrap();
+    ta.set_cursor(line2_start);
+    let cursor_before = ta.cursor();
+
+    // Scroll down
+    ta.handle_mouse(mouse_scroll_down(0, 0), area, state);
+
+    // Cursor must NOT have moved
+    assert_eq!(
+        ta.cursor(),
+        cursor_before,
+        "mousewheel should not move cursor"
+    );
+}
+
+#[test]
+fn click_after_scroll_places_cursor_at_clicked_line() {
+    // After scrolling the viewport away from the cursor via mousewheel,
+    // clicking on a visible line should place the cursor on THAT line —
+    // not jump to some other position based on the old cursor location.
+    let text = (0..40)
+        .map(|i| format!("line {:02}", i))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut ta = ta_with(&text);
+    // height=20 → scroll_lines_for_height returns 3 lines/tick
+    let area = Rect::new(0, 0, 40, 20);
+    let mut state = TextAreaState::default();
+
+    // Cursor starts at line 0.
+    ta.set_cursor(0);
+
+    // Render to initialize state.scroll.
+    let mut buf = Buffer::empty(area);
+    ratatui::widgets::StatefulWidgetRef::render_ref(&(&ta), area, &mut buf, &mut state);
+
+    // Scroll down 3 ticks (3 lines × 3 = 9 lines).
+    for _ in 0..3 {
+        ta.handle_mouse(mouse_scroll_down(0, 0), area, state);
+        ratatui::widgets::StatefulWidgetRef::render_ref(&(&ta), area, &mut buf, &mut state);
+    }
+
+    // Viewport should now start around line 9.
+    assert!(
+        state.scroll >= 9,
+        "viewport should have scrolled; scroll={}",
+        state.scroll
+    );
+
+    // Click on visual row 0 (which is now "line 09" or similar).
+    ta.handle_mouse(mouse_down(0, 0), area, state);
+
+    // The cursor should now be on a line that was VISIBLE.
+    let cursor = ta.cursor();
+    let lines = ta.wrapped_lines(area.width);
+    let cursor_line = TextArea::wrapped_line_index_by_start(&lines, cursor).unwrap();
+    assert!(
+        cursor_line >= state.scroll as usize && cursor_line < (state.scroll + area.height) as usize,
+        "click on visible row 0 should place cursor on a visible line; \
+         cursor_line={cursor_line}, scroll={}, visible=[{}..{})",
+        state.scroll,
+        state.scroll,
+        state.scroll as usize + area.height as usize,
+    );
+}
+
