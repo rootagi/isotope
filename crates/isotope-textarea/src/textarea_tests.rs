@@ -6585,3 +6585,125 @@ fn super_chords_with_stray_bits_collapse_to_edge_then_move() {
     assert_eq!(t.cursor(), 0, "line start from the START edge");
 }
 
+/// Vertical extends at the buffer edges degrade to extend-to-0/len.
+#[test]
+fn shift_vertical_at_buffer_edges_extends_to_bounds() {
+    let mut t = ta_with("one\ntwo");
+    t.set_cursor(1);
+    t.input(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT));
+    assert_eq!(t.selection_range(), Some(0..1));
+
+    let last = t.text().len() - 1;
+    t.clear_selection();
+    t.set_cursor(last);
+    t.input(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    assert_eq!(t.selection_range(), Some(last..t.text().len()));
+}
+
+/// A plain vertical collapse keeps the sticky column from the extend,
+/// so the caret continues down the column the user was tracking.
+#[test]
+fn plain_down_after_extend_keeps_preferred_col() {
+    let mut t = ta_with("longline\nab\nlongline");
+    t.set_cursor(6);
+    t.input(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    t.input(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    let third_line = t.text().rfind('\n').unwrap() + 1;
+    assert_eq!(t.selection_range(), None);
+    assert_eq!(
+        t.cursor(),
+        third_line + 6,
+        "column 6 restored past the 2-char line"
+    );
+}
+
+/// `preferred_col` survives a vertical extend through a short line.
+#[test]
+fn shift_down_zigzag_keeps_preferred_col() {
+    let mut t = ta_with("longline\nab\nlongline");
+    t.set_cursor(6);
+    t.input(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    t.input(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    let third_line = t.text().rfind('\n').unwrap() + 1;
+    assert_eq!(
+        t.selection_range(),
+        Some(6..third_line + 6),
+        "column 6 restored after passing the 2-char line"
+    );
+}
+
+/// Cmd+C on a zero-width selection copies nothing and drops the stale selection.
+#[test]
+fn cmd_c_on_zero_width_selection_clears_it() {
+    let mut t = ta_with("hello");
+    t.set_selection(3, 3);
+    t.input(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::SUPER));
+    assert!(t.selection.is_none());
+    assert_eq!(t.take_clipboard(), None);
+}
+
+/// Wrapped-row index of the cursor; `cursor_pos` would report a phantom row for a full last row.
+fn cursor_row(t: &TextArea, width: u16) -> usize {
+    TextArea::wrapped_line_index_by_start(&t.wrapped_lines(width), t.cursor()).unwrap()
+}
+
+/// Up onto a narrower soft-wrapped row lands inside it, and the goal column survives the clamp.
+#[test]
+fn up_from_wide_row_lands_on_last_char_of_narrower_soft_row() {
+    let width = 8;
+    let mut t = ta_with("aaa bb ccccccc");
+    assert_eq!(vec![0..7, 7..14], *t.wrapped_lines(width));
+
+    t.move_cursor_up();
+    assert_eq!(6, t.cursor());
+    assert_eq!(0, cursor_row(&t, width));
+    assert_eq!(Some((6, 0)), t.cursor_pos(Rect::new(0, 0, width, 5)));
+
+    t.move_cursor_down();
+    assert_eq!(14, t.cursor());
+
+    t.move_cursor_up();
+    assert_eq!(6, t.cursor());
+    t.move_cursor_up();
+    assert_eq!(0, t.cursor());
+}
+
+/// A newline-terminated row is not soft-wrapped, so its exclusive end (the newline) is reachable.
+#[test]
+fn up_onto_newline_terminated_row_lands_on_the_newline() {
+    let mut t = ta_with("ab\ncdef");
+    assert_eq!(vec![0..2, 3..7], *t.wrapped_lines(8));
+
+    t.move_cursor_up();
+    assert_eq!(2, t.cursor());
+    assert_eq!(0, cursor_row(&t, 8));
+}
+
+/// Down onto a narrower soft-wrapped row lands on it instead of skipping to the row below.
+#[test]
+fn down_from_wide_row_lands_on_last_char_of_narrower_soft_row() {
+    let mut t = ta_with("ccccccc aaa bb ddddddd");
+    assert_eq!(vec![0..8, 8..15, 15..22], *t.wrapped_lines(8));
+    t.set_cursor(7);
+
+    t.move_cursor_down();
+    assert_eq!(14, t.cursor());
+    assert_eq!(1, cursor_row(&t, 8));
+
+    t.move_cursor_down();
+    assert_eq!(22, t.cursor());
+}
+
+/// A soft row closed by an atomic element has no cursor byte past the element's start.
+#[test]
+fn up_onto_soft_row_closed_by_element_lands_before_the_element() {
+    let mut t = TextArea::new();
+    t.insert_element("xyz", ElementKind(0), Some(Line::from("[ELEM]")));
+    t.insert_str("longword");
+    assert_eq!(vec![0..3, 3..11], *t.wrapped_lines(8));
+
+    t.move_cursor_up();
+    assert_eq!(0, t.cursor());
+    assert_eq!(0, cursor_row(&t, 8));
+}
+
