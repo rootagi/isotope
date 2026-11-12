@@ -3065,3 +3065,163 @@ fn redo_after_undo_restores() {
     assert_eq!(ta.cursor(), 11);
 }
 
+#[test]
+fn undo_via_super_modifier() {
+    let mut ta = TextArea::new();
+    ta.insert_str("hello");
+    assert_eq!(ta.text(), "hello");
+
+    // Cmd+Z (SUPER) triggers undo.
+    ta.input(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::SUPER));
+    assert_eq!(ta.text(), "");
+}
+
+#[test]
+fn redo_via_super_modifier() {
+    let mut ta = TextArea::new();
+    ta.insert_str("hello");
+    ta.undo();
+    assert_eq!(ta.text(), "");
+
+    // Cmd+Shift+Z (SUPER, reported as uppercase Z) triggers redo.
+    ta.input(KeyEvent::new(
+        KeyCode::Char('Z'),
+        KeyModifiers::SUPER | KeyModifiers::SHIFT,
+    ));
+    assert_eq!(ta.text(), "hello");
+}
+
+#[test]
+fn redo_cleared_by_new_mutation() {
+    let mut ta = TextArea::new();
+    ta.insert_str("abc");
+
+    ta.undo(); // undo "abc" → ""
+    assert_eq!(ta.text(), "");
+    assert!(ta.can_redo());
+
+    ta.insert_str("x"); // new mutation clears redo
+    assert!(!ta.can_redo());
+    assert_eq!(ta.text(), "x");
+}
+
+#[test]
+fn undo_delete_backward_restores_char() {
+    let mut ta = TextArea::new();
+    ta.insert_str("hello");
+    ta.delete_backward(1); // "hell"
+    assert_eq!(ta.text(), "hell");
+
+    ta.undo(); // undo delete → "hello"
+    assert_eq!(ta.text(), "hello");
+    assert_eq!(ta.cursor(), 5);
+}
+
+#[test]
+fn undo_redo_preserves_cursor() {
+    let mut ta = TextArea::new();
+    ta.insert_str("abc");
+    // cursor is at 3
+    ta.set_cursor(1);
+    ta.insert_str("X"); // "aXbc", cursor at 2
+    assert_eq!(ta.text(), "aXbc");
+    assert_eq!(ta.cursor(), 2);
+
+    ta.undo(); // undo insert "X" → "abc", cursor at 1
+    assert_eq!(ta.text(), "abc");
+    assert_eq!(ta.cursor(), 1);
+
+    ta.redo(); // redo → "aXbc", cursor at 2
+    assert_eq!(ta.text(), "aXbc");
+    assert_eq!(ta.cursor(), 2);
+}
+
+#[test]
+fn can_undo_can_redo_reflect_state() {
+    let mut ta = TextArea::new();
+    assert!(!ta.can_undo());
+    assert!(!ta.can_redo());
+
+    ta.insert_str("a");
+    assert!(ta.can_undo());
+    assert!(!ta.can_redo());
+
+    ta.undo();
+    assert!(!ta.can_undo());
+    assert!(ta.can_redo());
+
+    ta.redo();
+    assert!(ta.can_undo());
+    assert!(!ta.can_redo());
+}
+
+#[test]
+fn undo_stack_depth_capped() {
+    let mut ta = TextArea::new();
+    // Override max_depth for testing.
+    ta.undo.max_depth = 5;
+
+    // Use set_text (Replace — always discrete) to force separate undo steps.
+    for i in 0..10 {
+        ta.set_text(&format!("v{i}"));
+    }
+    assert_eq!(ta.text(), "v9");
+    // Stack should be capped at 5.
+    assert_eq!(ta.undo.stack.len(), 5);
+
+    // We can undo at most 5 times.
+    let mut count = 0;
+    while ta.undo() {
+        count += 1;
+    }
+    assert_eq!(count, 5);
+    // We've undone 5 set_text calls, landing on the 5th oldest state.
+    assert_eq!(ta.text(), "v4");
+}
+
+#[test]
+fn undo_set_text_restores_previous() {
+    let mut ta = TextArea::new();
+    ta.insert_str("hello");
+    ta.set_text("new");
+    assert_eq!(ta.text(), "new");
+
+    ta.undo(); // undo set_text → "hello"
+    assert_eq!(ta.text(), "hello");
+}
+
+#[test]
+fn undo_redo_multiple_round_trips() {
+    let mut ta = TextArea::new();
+    // Use separate insert kinds so they don't batch together.
+    ta.insert_str("hello");
+    ta.delete_backward(2); // "hel" — kind changes Insert→Delete, new undo step
+    assert_eq!(ta.text(), "hel");
+
+    ta.undo(); // undo delete → "hello"
+    assert_eq!(ta.text(), "hello");
+
+    ta.undo(); // undo insert → ""
+    assert_eq!(ta.text(), "");
+
+    ta.redo(); // redo insert → "hello"
+    assert_eq!(ta.text(), "hello");
+
+    ta.redo(); // redo delete → "hel"
+    assert_eq!(ta.text(), "hel");
+
+    // undo one, insert new → redo cleared
+    ta.undo(); // undo delete → "hello"
+    assert_eq!(ta.text(), "hello");
+    ta.insert_str("z"); // "helloz" — new branch
+    assert_eq!(ta.text(), "helloz");
+    assert!(!ta.can_redo());
+
+    // undo "z" — but wait, "z" extends the "hello" batch (same kind, consecutive cursor)?
+    // No: undo reset last_kind=None, so "z" is a fresh group.
+    ta.undo();
+    assert_eq!(ta.text(), "hello");
+}
+
+// ── Phase 2: Batching tests ──
+
