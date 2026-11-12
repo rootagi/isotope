@@ -4352,3 +4352,182 @@ fn double_click_cursor_on_last_char() {
     );
 }
 
+#[test]
+fn double_click_cursor_on_last_char_unicode() {
+    // Test with multi-byte characters — cursor must land on a valid char boundary
+    let mut ta = ta_with("café bar");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Double-click on "café" (col 1 = 'a')
+    ta.handle_mouse(mouse_down(1, 0), area, state);
+    ta.handle_mouse(mouse_down(1, 0), area, state);
+
+    assert_eq!(ta.selected_text(), Some("café".to_string()));
+    // 'é' is 2 bytes (0xC3 0xA9), so "café" = [c(0), a(1), f(2), é(3,4)]
+    // Last char 'é' starts at byte 3
+    assert_eq!(
+        ta.cursor(),
+        3,
+        "cursor should be on 'é' (byte 3), got {}",
+        ta.cursor()
+    );
+}
+
+#[test]
+fn double_click_on_second_word() {
+    let mut ta = ta_with("hello world");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Double-click on "world" (col 8)
+    ta.handle_mouse(mouse_down(8, 0), area, state);
+    let action = ta.handle_mouse(mouse_down(8, 0), area, state);
+    assert_eq!(action, MouseAction::SelectionFinished);
+    assert_eq!(ta.selection_range(), Some(6..11));
+    assert_eq!(ta.selected_text(), Some("world".to_string()));
+}
+
+#[test]
+fn double_click_stops_at_punctuation() {
+    // "hello, world," — double-click on 'h' should select "hello", not "hello,"
+    let mut ta = ta_with("hello, world,");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Double-click on "hello" (col 2 = 'l')
+    ta.handle_mouse(mouse_down(2, 0), area, state);
+    let action = ta.handle_mouse(mouse_down(2, 0), area, state);
+    assert_eq!(action, MouseAction::SelectionFinished);
+    assert_eq!(
+        ta.selected_text(),
+        Some("hello".to_string()),
+        "should select only 'hello', not include trailing comma"
+    );
+    assert_eq!(ta.selection_range(), Some(0..5));
+}
+
+#[test]
+fn double_click_on_punctuation_selects_punctuation_run() {
+    // Double-click on punctuation selects the contiguous punctuation
+    let mut ta = ta_with("hello... world");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Double-click on "..." (col 6 = first '.')
+    ta.handle_mouse(mouse_down(6, 0), area, state);
+    let action = ta.handle_mouse(mouse_down(6, 0), area, state);
+    assert_eq!(action, MouseAction::SelectionFinished);
+    assert_eq!(
+        ta.selected_text(),
+        Some("...".to_string()),
+        "double-click on punctuation should select the punctuation run"
+    );
+}
+
+#[test]
+fn double_click_word_with_underscore() {
+    // Underscores are part of a word (like vim's iskeyword)
+    let mut ta = ta_with("hello_world foo");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Double-click on "hello_world" (col 3)
+    ta.handle_mouse(mouse_down(3, 0), area, state);
+    let action = ta.handle_mouse(mouse_down(3, 0), area, state);
+    assert_eq!(action, MouseAction::SelectionFinished);
+    assert_eq!(
+        ta.selected_text(),
+        Some("hello_world".to_string()),
+        "underscore should be part of the word"
+    );
+}
+
+#[test]
+fn double_click_on_element_snaps_like_single_click() {
+    // Word-selecting an element would copy its hidden buffer text to
+    // the clipboard; a double-click must instead snap to the element
+    // start and re-emit Click so the host decides what it means.
+    let mut ta = TextArea::new();
+    ta.insert_str("hi ");
+    let display = Line::from("[chip]");
+    let id = ta.insert_element("hidden\ntext", ElementKind(0), Some(display));
+    ta.insert_str(" bye");
+    // Buffer: "hi hidden\ntext bye", element at 3..14, display "[chip]".
+
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // First click on the display (col 4) emits its own Click event.
+    ta.handle_mouse(mouse_down(4, 0), area, state);
+    assert!(ta.poll_element_event().is_some());
+
+    let action = ta.handle_mouse(mouse_down(4, 0), area, state);
+    assert_eq!(action, MouseAction::CursorPlaced);
+    assert_eq!(ta.cursor(), 3); // element start
+    assert!(ta.selection_range().is_none());
+    assert_eq!(ta.take_clipboard(), None);
+    let ev = ta
+        .poll_element_event()
+        .expect("double-click re-emits Click");
+    assert_eq!(ev.id, id);
+    assert_eq!(ev.kind, TextElementEventKind::Click);
+}
+
+#[test]
+fn triple_click_selects_line() {
+    let mut ta = ta_with("hello world\nsecond line\nthird");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Triple-click on first line (col 3)
+    ta.handle_mouse(mouse_down(3, 0), area, state);
+    ta.handle_mouse(mouse_down(3, 0), area, state);
+    let action = ta.handle_mouse(mouse_down(3, 0), area, state);
+    assert_eq!(action, MouseAction::SelectionFinished);
+    // Should select "hello world\n" (including the newline)
+    assert_eq!(ta.selection_range(), Some(0..12));
+    assert_eq!(ta.selected_text(), Some("hello world\n".to_string()));
+}
+
+#[test]
+fn triple_click_on_last_line_selects_to_end() {
+    let mut ta = ta_with("hello\nworld");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Triple-click on "world" (row 1, col 2)
+    ta.handle_mouse(mouse_down(2, 1), area, state);
+    ta.handle_mouse(mouse_down(2, 1), area, state);
+    let action = ta.handle_mouse(mouse_down(2, 1), area, state);
+    assert_eq!(action, MouseAction::SelectionFinished);
+    // Last line has no trailing \n — selects to text.len()
+    assert_eq!(ta.selection_range(), Some(6..11));
+    assert_eq!(ta.selected_text(), Some("world".to_string()));
+}
+
+#[test]
+fn triple_click_cursor_stays_at_click_pos() {
+    // Triple-click should select the whole line but keep the cursor
+    // at the click position, not at the end of the selection.
+    let mut ta = ta_with("hello world\nsecond line\nthird");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Triple-click on first line at col 3 (byte 3 = 'l')
+    ta.handle_mouse(mouse_down(3, 0), area, state);
+    ta.handle_mouse(mouse_down(3, 0), area, state);
+    ta.handle_mouse(mouse_down(3, 0), area, state);
+
+    // Selection covers the full line "hello world\n"
+    assert_eq!(ta.selection_range(), Some(0..12));
+
+    // Cursor should be at the click position (byte 3), not at line_end (12)
+    assert_eq!(
+        ta.cursor(),
+        3,
+        "triple-click cursor should stay at click pos (3), got {}",
+        ta.cursor()
+    );
+}
+
