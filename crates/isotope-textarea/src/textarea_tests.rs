@@ -3225,3 +3225,158 @@ fn undo_redo_multiple_round_trips() {
 
 // ── Phase 2: Batching tests ──
 
+#[test]
+fn batch_consecutive_inserts_into_one_undo_step() {
+    // Typing "hello" char by char → batched into 1 undo step.
+    let mut ta = TextArea::new();
+    ta.insert_str("h");
+    ta.insert_str("e");
+    ta.insert_str("l");
+    ta.insert_str("l");
+    ta.insert_str("o");
+    assert_eq!(ta.text(), "hello");
+    assert_eq!(ta.undo.stack.len(), 1); // single checkpoint
+
+    ta.undo();
+    assert_eq!(ta.text(), "");
+    assert!(!ta.undo());
+}
+
+#[test]
+fn multi_grapheme_delete_calls_are_single_undo_steps() {
+    for forward in [false, true] {
+        let mut ta = ta_with("hello");
+        if forward {
+            ta.set_cursor(0);
+            ta.delete_forward(2);
+            assert_eq!(ta.text(), "llo");
+        } else {
+            ta.delete_backward(2);
+            assert_eq!(ta.text(), "hel");
+        }
+        assert!(ta.undo());
+        assert_eq!(ta.text(), "hello");
+    }
+}
+
+#[test]
+fn multi_count_deletes_cross_atomic_element_boundaries() {
+    let mut backward = TextArea::new();
+    backward.insert_str("a");
+    backward.insert_element("TOKEN", ElementKind(1), None);
+    backward.insert_str("b");
+    backward.delete_backward(2);
+    assert_eq!(backward.text(), "a");
+    assert!(backward.elements().is_empty());
+    assert!(backward.undo());
+    assert_eq!(backward.text(), "aTOKENb");
+
+    let mut forward = TextArea::new();
+    forward.insert_str("a");
+    forward.insert_element("TOKEN", ElementKind(1), None);
+    forward.insert_str("b");
+    forward.set_cursor(0);
+    forward.delete_forward(2);
+    assert_eq!(forward.text(), "b");
+    assert!(forward.elements().is_empty());
+    assert!(forward.undo());
+    assert_eq!(forward.text(), "aTOKENb");
+}
+
+#[test]
+fn batch_consecutive_deletes_into_one_undo_step() {
+    let mut ta = TextArea::new();
+    ta.insert_str("hello");
+    // 5 backspaces — all Delete kind, consecutive cursor
+    ta.delete_backward(1); // o
+    ta.delete_backward(1); // l
+    ta.delete_backward(1); // l
+    ta.delete_backward(1); // e
+    ta.delete_backward(1); // h
+    assert_eq!(ta.text(), "");
+
+    // 2 undo steps: 1 for insert batch, 1 for delete batch
+    ta.undo(); // undo all deletes
+    assert_eq!(ta.text(), "hello");
+
+    ta.undo(); // undo insert
+    assert_eq!(ta.text(), "");
+    assert!(!ta.undo());
+}
+
+#[test]
+fn kind_change_breaks_batch() {
+    let mut ta = TextArea::new();
+    ta.insert_str("hello");
+    ta.delete_backward(1); // "hell" — kind changes → new step
+    assert_eq!(ta.text(), "hell");
+
+    // 2 undo steps
+    ta.undo(); // undo delete
+    assert_eq!(ta.text(), "hello");
+    ta.undo(); // undo insert
+    assert_eq!(ta.text(), "");
+}
+
+#[test]
+fn cursor_jump_breaks_insert_batch() {
+    let mut ta = TextArea::new();
+    ta.insert_str("he"); // cursor at 2
+    ta.set_cursor(0); // move cursor to 0 (no mutation, just movement)
+    ta.insert_str("X"); // cursor was at 0, last_cursor was 2 → jump → new step
+    assert_eq!(ta.text(), "Xhe");
+
+    // 2 undo steps
+    ta.undo(); // undo "X"
+    assert_eq!(ta.text(), "he");
+    ta.undo(); // undo "he"
+    assert_eq!(ta.text(), "");
+}
+
+#[test]
+fn kill_always_discrete() {
+    let mut ta = TextArea::new();
+    ta.insert_str("hello world");
+    ta.set_cursor(5);
+    ta.kill_to_end_of_line(); // kills " world"
+    assert_eq!(ta.text(), "hello");
+    ta.kill_to_end_of_line(); // kills nothing (already at EOL with no newline... wait)
+
+    // Second kill at EOL does nothing (text.len() == cursor_pos).
+    // So only 1 kill undo step.
+    ta.undo(); // undo kill
+    assert_eq!(ta.text(), "hello world");
+}
+
+#[test]
+fn kill_consecutive_each_own_step() {
+    // Two kill operations back-to-back should be separate undo steps.
+    let mut ta = TextArea::new();
+    ta.insert_str("aaa bbb ccc");
+    ta.set_cursor(7); // after "aaa bbb"
+    ta.kill_to_end_of_line(); // kills " ccc" → "aaa bbb"
+    assert_eq!(ta.text(), "aaa bbb");
+    ta.set_cursor(3);
+    ta.kill_to_end_of_line(); // kills " bbb" → "aaa"
+    assert_eq!(ta.text(), "aaa");
+
+    ta.undo(); // undo second kill
+    assert_eq!(ta.text(), "aaa bbb");
+    ta.undo(); // undo first kill
+    assert_eq!(ta.text(), "aaa bbb ccc");
+}
+
+#[test]
+fn set_text_always_discrete() {
+    let mut ta = TextArea::new();
+    ta.set_text("first");
+    ta.set_text("second");
+    assert_eq!(ta.text(), "second");
+
+    // Each set_text is its own undo step (Replace is always discrete)
+    ta.undo();
+    assert_eq!(ta.text(), "first");
+    ta.undo();
+    assert_eq!(ta.text(), "");
+}
+
