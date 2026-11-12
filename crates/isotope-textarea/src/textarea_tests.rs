@@ -4531,3 +4531,231 @@ fn triple_click_cursor_stays_at_click_pos() {
     );
 }
 
+#[test]
+fn selection_uses_custom_style_override() {
+    let mut t = ta_with("hello");
+    t.selection_style = Style::default().bg(Color::Blue);
+    t.set_selection(1, 4); // select "ell"
+
+    let area = Rect::new(0, 0, 10, 1);
+    let mut buf = ratatui::buffer::Buffer::empty(area);
+    ratatui::widgets::WidgetRef::render_ref(&(&t), area, &mut buf);
+
+    // Cells 1, 2, 3 should have Blue background (custom selection style)
+    for col in 1..4u16 {
+        let Some(cell) = buf.cell((col, 0)) else {
+            panic!("expected cell at col {col}");
+        };
+        assert_eq!(
+            cell.bg,
+            Color::Blue,
+            "cell at col {col} should have Blue bg"
+        );
+    }
+    // Cell 0 ('h') and cell 4 ('o') should NOT have Blue bg
+    assert_ne!(buf.cell((0, 0)).map(|c| c.bg), Some(Color::Blue));
+    assert_ne!(buf.cell((4, 0)).map(|c| c.bg), Some(Color::Blue));
+}
+
+#[test]
+fn double_click_on_whitespace_places_cursor() {
+    let mut ta = ta_with("hello   world");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Double-click on whitespace (col 6)
+    ta.handle_mouse(mouse_down(6, 0), area, state);
+    let action = ta.handle_mouse(mouse_down(6, 0), area, state);
+    // Whitespace has no word → just places cursor
+    assert_eq!(action, MouseAction::CursorPlaced);
+    assert!(ta.selection_range().is_none());
+}
+
+#[test]
+fn click_tracker_resets_on_position_change() {
+    let mut ta = ta_with("hello world");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Click at col 2, then at col 8 → not a double-click
+    ta.handle_mouse(mouse_down(2, 0), area, state);
+    let action = ta.handle_mouse(mouse_down(8, 0), area, state);
+    // Should be a single click, not a double-click
+    assert_eq!(action, MouseAction::CursorPlaced);
+    assert!(ta.selection_range().is_none());
+}
+
+// ── Drag-to-scroll tests ──
+
+#[test]
+fn drag_below_area_scrolls_down_and_extends_selection() {
+    // Text with 5 lines, visible area is only 3 rows tall.
+    let mut ta = ta_with("aaa\nbbb\nccc\nddd\neee");
+    // Place cursor at start so scroll=0.
+    ta.set_cursor(0);
+    let area = Rect::new(0, 0, 40, 3);
+    let state = TextAreaState::default();
+
+    // Click on first line.
+    ta.handle_mouse(mouse_down(0, 0), area, state);
+    assert_eq!(ta.cursor(), 0);
+
+    // Drag below the visible area (row 5, past area.height=3).
+    let action = ta.handle_mouse(mouse_drag(0, 5), area, state);
+    assert_eq!(action, MouseAction::SelectionUpdated);
+
+    // Cursor should have moved past the visible area. With scroll=0 and height=3, visible lines are 0,1,2 (aaa,bbb,ccc).
+    // Dragging below → target_line = visible_end = 3 → "ddd" starts at byte 12. At col 0, cursor should be at byte 12 (start
+    // of "ddd").
+    assert!(ta.cursor() >= 12);
+
+    // Selection should extend from anchor (0) to the new cursor position.
+    let range = ta.selection_range().unwrap();
+    assert_eq!(range.start, 0);
+    assert!(range.end >= 12);
+}
+
+#[test]
+fn drag_above_area_scrolls_up_and_extends_selection() {
+    // Text with 5 lines, start with cursor on the last line.
+    let mut ta = ta_with("aaa\nbbb\nccc\nddd\neee");
+    let area = Rect::new(0, 0, 40, 3);
+
+    // Place cursor at the end first (to ensure scroll is at the bottom).
+    ta.set_cursor(ta.text().len());
+    let state = TextAreaState { scroll: 2 };
+
+    // Click on bottom visible line (row 2).
+    ta.handle_mouse(mouse_down(1, 2), area, state);
+
+    // Drag above the visible area (row is before area.y). Since area.y = 0, dragging to row=0 when scroll=2 means the row is
+    // at the top edge. We need a row *above* the area. With area.y=0, we can't go negative, but we can use an area with
+    // area.y > 0.
+    let area2 = Rect::new(0, 5, 40, 3); // area starts at row 5
+    ta.handle_mouse(mouse_down(1, 7), area2, state); // click at row 7 (visible)
+
+    // Drag above: row 3 (above area2.y=5)
+    let action = ta.handle_mouse(mouse_drag(0, 3), area2, state);
+    assert_eq!(action, MouseAction::SelectionUpdated);
+
+    // Cursor should have moved to a line above the visible region.
+    // The exact position depends on how many lines we scroll per drag.
+    let range = ta.selection_range().unwrap();
+    assert!(range.start < range.end);
+}
+
+#[test]
+fn drag_below_area_moves_cursor_past_last_visible_line() {
+    // 10 short lines, area shows only 2.
+    let text = "L0\nL1\nL2\nL3\nL4\nL5\nL6\nL7\nL8\nL9";
+    let mut ta = ta_with(text);
+    // Place cursor at start so scroll=0.
+    ta.set_cursor(0);
+    let area = Rect::new(0, 0, 40, 2);
+    let state = TextAreaState::default();
+
+    // Click at start.
+    ta.handle_mouse(mouse_down(0, 0), area, state);
+    assert_eq!(ta.cursor(), 0);
+
+    // Drag below area (row 10, way below the 2-row area).
+    let action = ta.handle_mouse(mouse_drag(1, 10), area, state);
+    assert_eq!(action, MouseAction::SelectionUpdated);
+
+    // With scroll=0 and height=2, visible lines are 0,1 (L0,L1).
+    // Dragging below → target_line = 2 → "L2" starts at byte 6.
+    // Cursor should be at col 1 of L2 → byte 7.
+    assert!(ta.cursor() >= 6, "cursor={} should be >= 6", ta.cursor());
+}
+
+#[test]
+fn drag_above_wide_column_still_scrolls_up() {
+    // Scenario: 10 short lines ("ab"), area is 3 rows tall with area.y = 2 (so we can drag above). Scroll starts at line 5.
+    // We drag to row 1 (above area.y = 2) at column 50 (way past each 3-byte line). The cursor must land ON the target line
+    // (line 4), not spill over to line 5.
+    let text = "ab\nab\nab\nab\nab\nab\nab\nab\nab\nab";
+    let mut ta = ta_with(text);
+    let area = Rect::new(0, 2, 40, 3); // area starts at row 2
+    let state = TextAreaState { scroll: 5 };
+
+    // Place cursor on wrapped line 6 (within viewport at scroll=5).
+    // "ab\n" is 3 bytes per line, so line 6 starts at byte 18.
+    ta.set_cursor(18);
+
+    // Click inside the area (row 3 = area.y + 1).
+    ta.handle_mouse(mouse_down(1, 3), area, state);
+
+    // Drag above the area: row 1 (< area.y=2), column 50 (far right).
+    let action = ta.handle_mouse(mouse_drag(50, 1), area, state);
+    assert_eq!(action, MouseAction::SelectionUpdated);
+
+    // target_line = scroll(5) - 1 = 4.  Line 4 spans bytes 12..15.
+    // The cursor MUST be within line 4's range [12, 14], NOT at 15
+    // (which is line 5's start).
+    let cursor = ta.cursor();
+    assert!(
+        (12..15).contains(&cursor),
+        "cursor={cursor} should be in [12, 15) (on line 4), \
+         not at 15 (line 5 start)"
+    );
+}
+
+#[test]
+fn drag_below_wide_column_still_scrolls_down() {
+    // Same bug but for scrolling down: dragging below the area with
+    // a wide column should place the cursor on the target line, not
+    // spill over to the next line.
+    let text = "ab\nab\nab\nab\nab\nab\nab\nab\nab\nab";
+    let mut ta = ta_with(text);
+    let area = Rect::new(0, 0, 40, 3);
+    let state = TextAreaState::default(); // scroll=0
+
+    // Place cursor on first line.
+    ta.set_cursor(0);
+
+    // Click inside the area.
+    ta.handle_mouse(mouse_down(1, 0), area, state);
+
+    // Drag below the area: row 5 (>= area.y + height=3), column 50.
+    let action = ta.handle_mouse(mouse_drag(50, 5), area, state);
+    assert_eq!(action, MouseAction::SelectionUpdated);
+
+    // visible_end = 0 + 3 = 3. dist = 5 - 3 + 1 = 3. n = drag_scroll_lines_for_distance(3) = 2. target_line = (3 + 2 - 1) =
+    // 4. Line 4 spans bytes 12..15. Cursor must be within [12, 14], not at 15.
+    let cursor = ta.cursor();
+    assert!(
+        (12..15).contains(&cursor),
+        "cursor={cursor} should be in [12, 15) (on line 4), \
+         not at 15 (line 5 start)"
+    );
+}
+
+#[test]
+fn drag_above_with_multibyte_line_end_does_not_panic() {
+    // Regression: clamp_to_line used `line_end - 1` which can land inside
+    // a multi-byte character (e.g. '│' = 3 bytes).
+    let text = "aaa│\nbbb│\nccc│\nddd│\neee│\nfff│\nggg│";
+    let mut ta = ta_with(text);
+    let area = Rect::new(0, 0, 40, 3);
+    // Start scrolled down so we can drag above.
+    let state = TextAreaState { scroll: 3 };
+    ta.set_cursor(20); // somewhere in the middle
+
+    // Click inside the area.
+    ta.handle_mouse(mouse_down(1, 1), area, state);
+
+    // Drag above the area at a wide column (beyond line width).
+    let action = ta.handle_mouse(mouse_drag(50, 0), area, state);
+    // Should not panic — cursor should be on a valid char boundary.
+    assert!(
+        matches!(action, MouseAction::SelectionUpdated),
+        "drag above should create selection, got {action:?}"
+    );
+    // Verify cursor is at a valid char boundary by reading from it.
+    let cursor = ta.cursor();
+    assert!(
+        ta.text().is_char_boundary(cursor),
+        "cursor at byte {cursor} is not a char boundary"
+    );
+}
+
