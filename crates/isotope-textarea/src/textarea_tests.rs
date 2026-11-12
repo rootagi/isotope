@@ -6707,3 +6707,20 @@ fn up_onto_soft_row_closed_by_element_lands_before_the_element() {
     assert_eq!(0, cursor_row(&t, 8));
 }
 
+/// Drag-scroll clamps onto every row, hard-break rows included; past a trailing chip the head must
+/// stay inside the chip so the selection expands over it rather than stopping at its start.
+#[test]
+fn drag_below_area_past_trailing_element_selects_the_element() {
+    let mut t = ta_with("aaa\nbbb\nccc\nddd");
+    t.insert_element("xyz", ElementKind(0), Some(Line::from("[ELEM]")));
+    assert_eq!(18, t.text().len());
+    t.set_cursor(0);
+    let area = Rect::new(0, 0, 40, 3);
+    let state = TextAreaState::default();
+
+    t.handle_mouse(mouse_down(0, 0), area, state);
+    let action = t.handle_mouse(mouse_drag(50, 5), area, state);
+
+    assert_eq!(MouseAction::SelectionUpdated, action);
+    assert_eq!(Some(0..18), t.selection_range());
+}
