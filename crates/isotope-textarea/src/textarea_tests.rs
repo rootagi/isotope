@@ -5337,3 +5337,238 @@ fn scrollbar_shown_when_content_overflows() {
     assert_eq!(cw, 19, "width reduced by 1 for scrollbar");
 }
 
+#[test]
+fn scrollbar_respects_show_scrollbar_false() {
+    let mut ta = TextArea::new();
+    ta.show_scrollbar = false;
+    ta.insert_str("1\n2\n3\n4\n5\n6\n7\n8\n9\n10");
+    let area = Rect::new(0, 0, 20, 5);
+    let (cw, needs) = ta.content_width(area.width, area.height);
+    assert!(!needs, "scrollbar disabled");
+    assert_eq!(cw, 20, "full width when scrollbar disabled");
+}
+
+#[test]
+fn scrollbar_wrapping_uses_narrower_width() {
+    // A line that fits in 20 cols but not in 19 should wrap differently
+    // when scrollbar is present.
+    let mut ta = TextArea::new();
+    // 19 'a's → fits in 19 cols (no wrap).
+    // Then enough other lines to overflow the viewport.
+    ta.insert_str(&format!("{}\n2\n3\n4\n5\n6", "a".repeat(19)));
+    let area = Rect::new(0, 0, 20, 5);
+    let (cw, needs) = ta.content_width(area.width, area.height);
+    assert!(needs, "overflows");
+    assert_eq!(cw, 19);
+    // The 19-char line should NOT wrap at width 19 — it fits exactly.
+    let lines = ta.wrapped_lines(cw);
+    // First wrapped line should contain all 19 chars.
+    let Some(first) = lines.first() else {
+        panic!("expected a wrapped line: {lines:?}");
+    };
+    assert_eq!(ta.text().get(first.clone()).unwrap_or(""), &"a".repeat(19));
+}
+
+#[test]
+fn click_on_scrollbar_column_scrolls() {
+    let mut ta = TextArea::new();
+    ta.insert_str("1\n2\n3\n4\n5\n6\n7\n8\n9\n10");
+    // Move cursor to start so we can verify it doesn't move.
+    let _ = ta.text.set_cursor_byte(0);
+    let area = Rect::new(0, 0, 20, 5);
+    let state = TextAreaState::default();
+    // Click on the scrollbar column (rightmost column = 19),
+    // at the bottom row of the viewport → should scroll to end.
+    let action = ta.handle_mouse(
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 19,
+            row: 4,
+            modifiers: KeyModifiers::NONE,
+        },
+        area,
+        state,
+    );
+    assert_eq!(action, MouseAction::Scrolled);
+    // Cursor should not have moved — scrollbar click doesn't place cursor.
+    assert_eq!(ta.cursor(), 0);
+    // scroll_override should be set.
+    assert!(ta.scroll_override.is_some());
+}
+
+#[test]
+fn click_on_scrollbar_top_scrolls_to_top() {
+    let mut ta = TextArea::new();
+    ta.insert_str("1\n2\n3\n4\n5\n6\n7\n8\n9\n10");
+    let area = Rect::new(0, 0, 20, 5);
+    let state = TextAreaState::default();
+    // Scroll to the bottom first so the top of the track is NOT the thumb.
+    ta.scroll_override = Some(5);
+    // Click at top of scrollbar (row 0) — should be track, jump to top.
+    ta.handle_mouse(
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 19,
+            row: 0,
+            modifiers: KeyModifiers::NONE,
+        },
+        area,
+        state,
+    );
+    assert_eq!(ta.scroll_override, Some(0));
+}
+
+#[test]
+fn click_on_text_area_does_not_trigger_scrollbar() {
+    let mut ta = TextArea::new();
+    ta.insert_str("1\n2\n3\n4\n5\n6\n7\n8\n9\n10");
+    let area = Rect::new(0, 0, 20, 5);
+    let state = TextAreaState::default();
+    // Click on column 18 (text area, not scrollbar column 19).
+    let action = ta.handle_mouse(
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 18,
+            row: 0,
+            modifiers: KeyModifiers::NONE,
+        },
+        area,
+        state,
+    );
+    // Should place cursor, not scroll.
+    assert_eq!(action, MouseAction::CursorPlaced);
+    assert!(!ta.scrollbar_dragging);
+}
+
+#[test]
+fn drag_on_scrollbar_scrolls_proportionally() {
+    let mut ta = TextArea::new();
+    ta.insert_str("1\n2\n3\n4\n5\n6\n7\n8\n9\n10");
+    let area = Rect::new(0, 0, 20, 5);
+    let state = TextAreaState::default();
+    // Scroll to bottom so the thumb is at the bottom, then click
+    // on the track at row 0 to start a track-based drag.
+    ta.scroll_override = Some(5);
+    ta.handle_mouse(
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 19,
+            row: 0,
+            modifiers: KeyModifiers::NONE,
+        },
+        area,
+        state,
+    );
+    assert!(ta.scrollbar_dragging);
+    let scroll_at_top = ta.scroll_override.unwrap();
+    assert_eq!(scroll_at_top, 0, "track click at top should jump to 0");
+    // Drag to middle of scrollbar track.
+    ta.handle_mouse(
+        MouseEvent {
+            kind: MouseEventKind::Drag(MouseButton::Left),
+            column: 19,
+            row: 2,
+            modifiers: KeyModifiers::NONE,
+        },
+        area,
+        state,
+    );
+    let scroll_at_mid = ta.scroll_override.unwrap();
+    assert!(
+        scroll_at_mid > scroll_at_top,
+        "dragging down should scroll further"
+    );
+    // Drag to bottom.
+    ta.handle_mouse(
+        MouseEvent {
+            kind: MouseEventKind::Drag(MouseButton::Left),
+            column: 19,
+            row: 4,
+            modifiers: KeyModifiers::NONE,
+        },
+        area,
+        state,
+    );
+    let scroll_at_bottom = ta.scroll_override.unwrap();
+    assert!(
+        scroll_at_bottom > scroll_at_mid,
+        "dragging to bottom should scroll to max"
+    );
+    // Mouse up ends drag.
+    ta.handle_mouse(
+        MouseEvent {
+            kind: MouseEventKind::Up(MouseButton::Left),
+            column: 19,
+            row: 4,
+            modifiers: KeyModifiers::NONE,
+        },
+        area,
+        state,
+    );
+    assert!(!ta.scrollbar_dragging);
+}
+
+#[test]
+fn scrollbar_render_produces_track_and_thumb() {
+    // Render a textarea with overflow and verify the scrollbar column
+    // has non-default styled cells.
+    let mut ta = TextArea::new();
+    ta.insert_str("1\n2\n3\n4\n5\n6\n7\n8\n9\n10");
+    let area = Rect::new(0, 0, 20, 5);
+    let mut buf = Buffer::empty(area);
+    let mut state = TextAreaState::default();
+    StatefulWidgetRef::render_ref(&&ta, area, &mut buf, &mut state);
+
+    let sb_col = 19u16;
+    // All cells in the scrollbar column should have the track bg color.
+    let mut has_thumb = false;
+    for row in 0..5u16 {
+        let Some(cell) = buf.cell((sb_col, row)) else {
+            panic!("expected scrollbar cell at row {row}");
+        };
+        // Track bg is Rgb(45,45,55); check bg is set.
+        assert!(cell.style().bg.is_some(), "scrollbar cell should have bg");
+        if cell.symbol() != " " {
+            has_thumb = true;
+        }
+    }
+    assert!(has_thumb, "should have at least one thumb cell");
+}
+
+#[test]
+fn no_scrollbar_column_when_content_fits() {
+    // When content fits, the rightmost column should not have
+    // scrollbar styling.
+    let mut ta = TextArea::new();
+    ta.insert_str("hello");
+    let area = Rect::new(0, 0, 20, 5);
+    let mut buf = Buffer::empty(area);
+    let mut state = TextAreaState::default();
+    StatefulWidgetRef::render_ref(&&ta, area, &mut buf, &mut state);
+
+    let last_col = 19u16;
+    let Some(cell) = buf.cell((last_col, 0u16)) else {
+        panic!("expected cell at last column");
+    };
+    // Should be default (empty space), not scrollbar styled.
+    assert!(
+        cell.style().bg.is_none() || !matches!(cell.style().bg, Some(Color::Rgb(32, 35, 53))),
+        "should not have scrollbar bg when content fits"
+    );
+}
+
+#[test]
+fn cursor_pos_accounts_for_scrollbar_width() {
+    // When scrollbar is shown, cursor position should use content width,
+    // not full area width.
+    let mut ta = TextArea::new();
+    // Fill 18 chars + enough lines to overflow.
+    ta.insert_str(&format!("{}\n2\n3\n4\n5\n6", "x".repeat(18)));
+    let _ = ta.text.set_cursor_byte(0); // at start
+    let area = Rect::new(0, 0, 20, 5);
+    let state = TextAreaState::default();
+    let pos = ta.cursor_pos_with_state(area, state);
+    // Cursor at pos 0 should be at (0, 0).
+    assert_eq!(pos, Some((0, 0)));
+}
+
