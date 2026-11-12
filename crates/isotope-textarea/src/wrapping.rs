@@ -94,3 +94,9 @@ pub struct RtOptions<'a> {
     /// language-aware machine hyphenation.
     pub word_splitter: textwrap::WordSplitter,
 }
+impl From<usize> for RtOptions<'_> {
+    fn from(width: usize) -> Self {
+        RtOptions::new(width)
+    }
+}
+
