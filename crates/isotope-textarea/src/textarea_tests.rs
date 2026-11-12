@@ -3923,3 +3923,155 @@ fn click_below_text_snaps_to_text_end() {
     assert_eq!(ta.cursor(), 5); // text.len()
 }
 
+#[test]
+fn click_clears_existing_selection() {
+    let mut ta = ta_with("hello world");
+    ta.set_selection(0, 5);
+    assert!(ta.selection_range().is_some());
+
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    ta.handle_mouse(mouse_down(8, 0), area, state);
+    assert!(ta.selection_range().is_none());
+}
+
+#[test]
+fn click_outside_area_returns_nothing() {
+    let mut ta = ta_with("hello");
+    let area = Rect::new(5, 5, 20, 3);
+    let state = TextAreaState::default();
+
+    // Click outside the area
+    let action = ta.handle_mouse(mouse_down(0, 0), area, state);
+    assert_eq!(action, MouseAction::Nothing);
+}
+
+#[test]
+fn mouse_up_clears_down_pos() {
+    let mut ta = ta_with("hello");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    ta.handle_mouse(mouse_down(2, 0), area, state);
+    assert!(ta.mouse_down_pos.is_some());
+
+    ta.handle_mouse(mouse_up(2, 0), area, state);
+    assert!(ta.mouse_down_pos.is_none());
+}
+
+#[test]
+fn click_on_second_line_multiline_text() {
+    let mut ta = ta_with("hello\nworld");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Click on row 1, col 2 → "world" starts at byte 6, so byte 8 = 'r'
+    let action = ta.handle_mouse(mouse_down(2, 1), area, state);
+    assert_eq!(action, MouseAction::CursorPlaced);
+    assert_eq!(ta.cursor(), 8); // "hello\nwo" = 8 bytes → cursor at 'r'
+}
+
+// ── M4: Drag selection tests ──
+
+fn mouse_drag(col: u16, row: u16) -> MouseEvent {
+    MouseEvent {
+        kind: MouseEventKind::Drag(MouseButton::Left),
+        column: col,
+        row,
+        modifiers: KeyModifiers::NONE,
+    }
+}
+
+#[test]
+fn drag_selects_text() {
+    let mut ta = ta_with("hello world");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Mouse down at col 0, drag to col 5
+    ta.handle_mouse(mouse_down(0, 0), area, state);
+    let action = ta.handle_mouse(mouse_drag(5, 0), area, state);
+    assert_eq!(action, MouseAction::SelectionUpdated);
+    assert_eq!(ta.selection_range(), Some(0..5));
+    assert_eq!(ta.selected_text(), Some("hello".to_string()));
+}
+
+#[test]
+fn drag_across_element_expands_to_element_boundaries() {
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    let mut ta = TextArea::new();
+    ta.insert_str("ab");
+    ta.insert_element("ELEM", ElementKind(0), None);
+    ta.insert_str("cd");
+    // buffer: "abELEMcd"
+    // element range: 2..6
+    // display cols: a(0) b(1) E(2) L(3) E(4) M(5) c(6) d(7)
+
+    // Drag from col 1 ("b") to col 7 ("d") — fully crosses the element.
+    // Raw selection: anchor=1, head=7. Element at 2..6 is fully inside.
+    ta.handle_mouse(mouse_down(1, 0), area, state);
+    ta.handle_mouse(mouse_drag(7, 0), area, state);
+    let range = ta.selection_range().unwrap();
+    assert_eq!(range, 1..7);
+
+    let mut ta = TextArea::new();
+    ta.insert_str("ab");
+    ta.insert_element("ELEM", ElementKind(0), None);
+    ta.insert_str("cd");
+
+    // Now test partial overlap: drag from col 0 to col 3 (into the element). display_col_to_buffer_pos snaps col 3 to
+    // element start (2) since dist to start (1) < dist to end (3). Raw selection 0..2 → but element at 2..6 is NOT
+    // overlapped, so no expansion.
+    ta.handle_mouse(mouse_down(0, 0), area, state);
+    ta.handle_mouse(mouse_drag(3, 0), area, state);
+    let range = ta.selection_range().unwrap();
+    assert_eq!(range, 0..2);
+
+    let mut ta = TextArea::new();
+    ta.insert_str("ab");
+    ta.insert_element("ELEM", ElementKind(0), None);
+    ta.insert_str("cd");
+
+    // Drag from col 0 to col 5 — past element midpoint, so snaps to end (6).
+    // Raw selection 0..6 → element fully covered.
+    ta.handle_mouse(mouse_down(0, 0), area, state);
+    ta.handle_mouse(mouse_drag(5, 0), area, state);
+    let range = ta.selection_range().unwrap();
+    assert_eq!(range, 0..6);
+}
+
+#[test]
+fn mouse_up_after_drag_copies_to_clipboard() {
+    let mut ta = ta_with("hello world");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    ta.handle_mouse(mouse_down(6, 0), area, state);
+    ta.handle_mouse(mouse_drag(11, 0), area, state);
+    let action = ta.handle_mouse(mouse_up(11, 0), area, state);
+    assert_eq!(action, MouseAction::SelectionFinished);
+
+    // Clipboard should contain "world"
+    assert_eq!(ta.take_clipboard(), Some("world".to_string()));
+    // take_clipboard clears it
+    assert_eq!(ta.take_clipboard(), None);
+}
+
+#[test]
+fn selection_persists_after_mouseup_by_default() {
+    let mut ta = ta_with("hello");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    ta.handle_mouse(mouse_down(0, 0), area, state);
+    ta.handle_mouse(mouse_drag(3, 0), area, state);
+    ta.handle_mouse(mouse_up(3, 0), area, state);
+
+    // Default: keep_selection_after_mouseup = true
+    assert!(ta.selection_range().is_some());
+    assert_eq!(ta.selected_text(), Some("hel".to_string()));
+}
+
