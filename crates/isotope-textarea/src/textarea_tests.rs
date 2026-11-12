@@ -6280,3 +6280,173 @@ fn cmd_c_without_selection_is_inert() {
     assert_eq!(t.cursor(), 3);
 }
 
+/// Copy over a chip-spanning highlight yields the chip's raw text.
+#[test]
+fn cmd_c_copies_chip_raw_text() {
+    let mut t = TextArea::new();
+    t.insert_str("ab");
+    t.insert_element("element_text", ElementKind(0), None);
+    t.insert_str("cd");
+    t.set_selection(0, t.text().len());
+    t.input(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::SUPER));
+    assert_eq!(t.take_clipboard().as_deref(), Some("abelement_textcd"));
+    assert!(t.selection_range().is_some());
+}
+
+/// Word moves over a highlight collapse to the edge FIRST, then move a word.
+#[test]
+fn word_move_collapses_leftward_selection_first() {
+    let mut t = ta_with("abc abc abc");
+    t.set_cursor(4);
+    t.input(KeyEvent::new(
+        KeyCode::Left,
+        KeyModifiers::ALT | KeyModifiers::SHIFT,
+    ));
+    assert_eq!(t.selection_range(), Some(0..4));
+
+    // Right edge (4), then one word right → end of the second word.
+    t.input(KeyEvent::new(KeyCode::Right, KeyModifiers::ALT));
+    assert_eq!(t.cursor(), 7);
+    assert_eq!(t.selection_range(), None);
+
+    t.set_cursor(4);
+    t.input(KeyEvent::new(
+        KeyCode::Left,
+        KeyModifiers::ALT | KeyModifiers::SHIFT,
+    ));
+    // Left edge (0), then one word left → stays at 0.
+    t.input(KeyEvent::new(KeyCode::Left, KeyModifiers::ALT));
+    assert_eq!(t.cursor(), 0);
+    assert_eq!(t.selection_range(), None);
+}
+
+#[test]
+fn word_move_collapses_rightward_selection_first() {
+    let mut t = ta_with("abc abc abc");
+    t.set_cursor(4);
+    t.input(KeyEvent::new(
+        KeyCode::Right,
+        KeyModifiers::ALT | KeyModifiers::SHIFT,
+    ));
+    assert_eq!(t.selection_range(), Some(4..7));
+
+    // Left edge (4), then one word left → 0 — NOT word-left from the
+    // head at 7 (which would land back on 4).
+    t.input(KeyEvent::new(KeyCode::Left, KeyModifiers::ALT));
+    assert_eq!(t.cursor(), 0);
+
+    t.set_cursor(4);
+    t.input(KeyEvent::new(
+        KeyCode::Right,
+        KeyModifiers::ALT | KeyModifiers::SHIFT,
+    ));
+    // Right edge (7), then one word right → end of the third word.
+    t.input(KeyEvent::new(KeyCode::Right, KeyModifiers::ALT));
+    assert_eq!(t.cursor(), 11);
+}
+
+#[test]
+fn super_arrow_collapses_multiline_selection_first() {
+    let mut t = ta_with("one two\nthree four");
+    let two = t.text().find("two").unwrap();
+    t.set_cursor(two);
+    t.input(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    let range = t.selection_range().expect("selection spans lines");
+    assert!(t.text().get(range).is_some_and(|s| s.contains('\n')));
+
+    // Cmd+Left: line start of the START edge's line, not the head's.
+    t.input(KeyEvent::new(KeyCode::Left, KeyModifiers::SUPER));
+    assert_eq!(t.cursor(), 0);
+    assert_eq!(t.selection_range(), None);
+}
+
+#[test]
+fn ctrl_f_collapses_like_plain_arrow() {
+    let mut t = ta_with_word_selected();
+    t.input(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL));
+    assert_eq!(t.cursor(), 5, "collapse to the end edge, no extra move");
+    assert_eq!(t.selection_range(), None);
+}
+
+/// Plain arrows over a leftward selection collapse to the edges, no extra move.
+#[test]
+fn plain_arrows_collapse_leftward_selection_to_edges() {
+    let mut t = ta_with("hello world");
+    let start = "hello ".len();
+    t.set_cursor(start + 2);
+    t.input(KeyEvent::new(
+        KeyCode::Left,
+        KeyModifiers::SUPER | KeyModifiers::SHIFT,
+    ));
+    assert_eq!(t.selection_range(), Some(0..start + 2));
+
+    t.input(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE));
+    assert_eq!(t.cursor(), start + 2, "Right collapses to the anchor");
+    assert_eq!(t.selection_range(), None);
+
+    t.input(KeyEvent::new(
+        KeyCode::Left,
+        KeyModifiers::SUPER | KeyModifiers::SHIFT,
+    ));
+    t.input(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE));
+    assert_eq!(t.cursor(), 0, "Left collapses to the head");
+    assert_eq!(t.selection_range(), None);
+    assert_eq!(t.text(), "hello world", "collapse never edits");
+}
+
+/// Shift+arrows extend a mouse selection from the HEAD, not the parked cursor.
+#[test]
+fn double_click_then_shift_arrows_extend_from_the_head() {
+    let mut t = ta_with("hello world");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+    t.handle_mouse(mouse_down(2, 0), area, state);
+    t.handle_mouse(mouse_down(2, 0), area, state);
+    assert_eq!(t.selection_range(), Some(0..5));
+    assert_eq!(t.cursor(), 4, "cursor on last char, one before the head");
+
+    t.input(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
+    assert_eq!(t.selection_range(), Some(0..6), "extends past the head");
+    t.input(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
+    assert_eq!(t.selection_range(), Some(0..5), "shrinks back to the head");
+}
+
+/// Vertical extends after a triple-click move from the head, not the click position.
+#[test]
+fn triple_click_then_shift_vertical_extends_from_the_head() {
+    let mut t = ta_with("one\ntwo\nthree");
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+    // Triple-click "two" (row 1) → selects "two\n" (4..8), cursor at 5.
+    for _ in 0..3 {
+        t.handle_mouse(mouse_down(1, 1), area, state);
+    }
+    assert_eq!(t.selection_range(), Some(4..8));
+    assert_eq!(t.cursor(), 5, "cursor stays at the click position");
+
+    // Down from the head (start of "three") reaches the buffer end.
+    t.input(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    assert_eq!(t.selection_range(), Some(4..t.text().len()));
+
+    // And Up from a fresh triple-click returns the head to the anchor,
+    // emptying the selection (browser semantics).
+    for _ in 0..3 {
+        t.handle_mouse(mouse_down(1, 1), area, state);
+    }
+    t.input(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT));
+    assert_eq!(t.selection_range(), None);
+}
+
+/// Shift+Home/End extend like every text field.
+#[test]
+fn shift_home_end_extend_selection() {
+    let mut t = ta_with("hello world");
+    let mid = t.text().find(' ').unwrap();
+    t.set_cursor(mid);
+    t.input(KeyEvent::new(KeyCode::End, KeyModifiers::SHIFT));
+    assert_eq!(t.selection_range(), Some(mid..t.text().len()));
+    // Crossing the anchor to the row start.
+    t.input(KeyEvent::new(KeyCode::Home, KeyModifiers::SHIFT));
+    assert_eq!(t.selection_range(), Some(0..mid));
+}
+
