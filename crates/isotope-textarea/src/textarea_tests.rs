@@ -6154,3 +6154,129 @@ fn super_shift_arrow_extends_selection_to_line_edges() {
     assert_eq!(t.selection_range(), Some(0..mid));
 }
 
+#[test]
+fn shift_extension_anchor_sticky_across_granularities() {
+    let mut t = ta_with_word_selected();
+    t.input(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
+    assert_eq!(t.selection_range(), Some(0.."alpha ".len()));
+}
+
+/// `"alpha beta"` with `"alpha"` selected via Alt+Shift+Right from 0.
+fn ta_with_word_selected() -> TextArea {
+    let mut t = ta_with("alpha beta");
+    t.set_cursor(0);
+    t.input(KeyEvent::new(
+        KeyCode::Right,
+        KeyModifiers::ALT | KeyModifiers::SHIFT,
+    ));
+    assert_eq!(t.selection_range(), Some(0..5));
+    t
+}
+
+#[test]
+fn keyboard_selection_feeds_existing_selection_actions() {
+    // Backspace deletes it, like a mouse selection would.
+    let mut t = ta_with_word_selected();
+    t.input(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+    assert_eq!(t.text(), " beta");
+
+    // Typing replaces it.
+    let mut t = ta_with_word_selected();
+    t.input(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
+    assert_eq!(t.text(), "x beta");
+
+    // A plain arrow collapses it to the corresponding edge.
+    let mut t = ta_with_word_selected();
+    t.input(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE));
+    assert_eq!(t.selection_range(), None);
+    assert_eq!(t.cursor(), 0);
+}
+
+#[test]
+fn shift_up_down_extends_selection_by_line() {
+    let mut t = ta_with("one\ntwo\nthree");
+    let two = t.text().find("two").unwrap();
+    t.set_cursor(two);
+    t.input(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    assert_eq!(
+        t.selection_range(),
+        Some(two..t.text().find("three").unwrap())
+    );
+    // Reversing crosses the anchor into the first line.
+    t.input(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT));
+    t.input(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT));
+    assert_eq!(t.selection_range(), Some(0..two));
+}
+
+/// A stray bit alongside SUPER must not degrade the chord to a plain arrow.
+#[test]
+fn super_chords_tolerate_extra_modifier_bits() {
+    let mut t = ta_with("hello world");
+    let mid = t.text().find(' ').unwrap();
+    t.set_cursor(mid);
+    t.input(KeyEvent::new(
+        KeyCode::Left,
+        KeyModifiers::SUPER | KeyModifiers::META,
+    ));
+    assert_eq!(t.cursor(), 0);
+    t.input(KeyEvent::new(
+        KeyCode::Right,
+        KeyModifiers::SUPER | KeyModifiers::META,
+    ));
+    assert_eq!(t.cursor(), t.text().len());
+}
+
+#[test]
+fn plain_up_down_collapse_selection_then_move_a_line() {
+    let mut t = ta_with("one\ntwo\nthree");
+    let two = t.text().find("two").unwrap();
+    let three = t.text().find("three").unwrap();
+    t.set_cursor(two);
+    t.input(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    assert_eq!(t.selection_range(), Some(two..three));
+
+    // Down: collapse to the end edge, then one line further.
+    t.input(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    assert_eq!(t.selection_range(), None);
+    assert!(t.cursor() > three, "moved a line past the end edge");
+
+    // Up: collapse to the start edge, then one line up.
+    t.set_cursor(two);
+    t.input(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    t.input(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
+    assert_eq!(t.selection_range(), None);
+    assert!(t.cursor() < two, "moved a line above the start edge");
+}
+
+#[test]
+fn cmd_c_copies_selection_and_keeps_it() {
+    let mut t = ta_with_word_selected();
+    t.input(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::SUPER));
+    assert_eq!(t.take_clipboard().as_deref(), Some("alpha"));
+    assert_eq!(
+        t.selection_range(),
+        Some(0..5),
+        "highlight survives the copy"
+    );
+    assert_eq!(t.text(), "alpha beta");
+}
+
+#[test]
+fn cmd_x_cuts_selection() {
+    let mut t = ta_with_word_selected();
+    t.input(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::SUPER));
+    assert_eq!(t.take_clipboard().as_deref(), Some("alpha"));
+    assert_eq!(t.text(), " beta");
+    assert_eq!(t.selection_range(), None);
+}
+
+#[test]
+fn cmd_c_without_selection_is_inert() {
+    let mut t = ta_with("alpha beta");
+    t.set_cursor(3);
+    t.input(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::SUPER));
+    assert_eq!(t.take_clipboard(), None);
+    assert_eq!(t.text(), "alpha beta");
+    assert_eq!(t.cursor(), 3);
+}
+
