@@ -2941,3 +2941,127 @@ fn buffer_pos_at_screen_empty_textarea() {
 
 // ── Mouse M2: Selection state + rendering tests ──
 
+#[test]
+fn selection_range_normalizes_anchor_head() {
+    let mut t = ta_with("hello world");
+    // anchor > head → range should be normalized to start..end
+    t.set_selection(8, 3);
+    let range = t.selection_range().unwrap();
+    assert_eq!(range, 3..8);
+}
+
+#[test]
+fn selection_range_anchor_equals_head_is_none() {
+    let mut t = ta_with("hello");
+    t.set_selection(3, 3);
+    assert!(t.selection_range().is_none());
+}
+
+#[test]
+fn selected_text_returns_buffer_substring() {
+    let mut t = ta_with("hello world");
+    t.set_selection(6, 11);
+    assert_eq!(t.selected_text().unwrap(), "world");
+}
+
+#[test]
+fn selection_expands_to_element_boundaries() {
+    let mut t = TextArea::new();
+    t.insert_str("ab");
+    t.insert_element("element_text", ElementKind(0), None);
+    t.insert_str("cd");
+    // Buffer: "abelement_textcd", element range 2..14
+    assert_eq!(t.text(), "abelement_textcd");
+
+    // Select only part of the element (bytes 5..10) → should expand to 2..14
+    t.set_selection(5, 10);
+    let range = t.selection_range().unwrap();
+    assert_eq!(range.start, 2); // expanded to element start
+    assert_eq!(range.end, 14); // expanded to element end
+    assert_eq!(t.selected_text().unwrap(), "element_text");
+}
+
+#[test]
+fn clear_selection_clears() {
+    let mut t = ta_with("hello");
+    t.set_selection(0, 3);
+    assert!(t.selection_range().is_some());
+    t.clear_selection();
+    assert!(t.selection_range().is_none());
+}
+
+#[test]
+fn take_clipboard_returns_and_clears() {
+    let mut t = TextArea::new();
+    t.set_clipboard_text("copied text".to_string());
+    let text = t.take_clipboard();
+    assert_eq!(text, Some("copied text".to_string()));
+    // Second take returns None
+    assert_eq!(t.take_clipboard(), None);
+}
+
+#[test]
+fn no_selection_returns_none() {
+    let t = ta_with("hello");
+    assert!(t.selection_range().is_none());
+    assert!(t.selected_text().is_none());
+}
+
+#[test]
+fn selection_rendering_applies_default_selection_style() {
+    let mut t = ta_with("hello");
+    t.set_selection(1, 4); // select "ell"
+
+    let area = Rect::new(0, 0, 10, 1);
+    let mut buf = ratatui::buffer::Buffer::empty(area);
+    ratatui::widgets::WidgetRef::render_ref(&(&t), area, &mut buf);
+
+    let default_bg = Color::Rgb(49, 62, 115);
+    let default_fg = Color::Rgb(192, 202, 245);
+    // Cells 1, 2, 3 should have the default selection bg + fg
+    for col in 1..4u16 {
+        let Some(cell) = buf.cell((col, 0)) else {
+            panic!("expected cell at col {col}");
+        };
+        assert_eq!(
+            cell.bg, default_bg,
+            "cell at col {col} should have default selection bg"
+        );
+        assert_eq!(
+            cell.fg, default_fg,
+            "cell at col {col} should have default selection fg"
+        );
+    }
+    // Cell 0 ('h') and cell 4 ('o') should NOT have selection bg
+    assert_ne!(buf.cell((0, 0)).map(|c| c.bg), Some(default_bg));
+    assert_ne!(buf.cell((4, 0)).map(|c| c.bg), Some(default_bg));
+}
+
+// ── Phase 1: Undo/Redo plumbing tests ──
+
+#[test]
+fn redo_after_undo_restores() {
+    let mut ta = TextArea::new();
+    ta.insert_str("hello");
+    ta.insert_str(" ");
+    ta.insert_str("world");
+    assert_eq!(ta.text(), "hello world");
+
+    // With word boundary batching: "hello" / " " / "world" = 3 steps.
+    ta.undo(); // undo "world"
+    assert_eq!(ta.text(), "hello ");
+    ta.undo(); // undo " "
+    assert_eq!(ta.text(), "hello");
+    ta.undo(); // undo "hello"
+    assert_eq!(ta.text(), "");
+
+    // Redo walks forward.
+    ta.redo();
+    assert_eq!(ta.text(), "hello");
+    ta.redo();
+    assert_eq!(ta.text(), "hello ");
+    ta.redo();
+    assert_eq!(ta.text(), "hello world");
+    assert_eq!(ta.cursor(), 11);
+}
+
