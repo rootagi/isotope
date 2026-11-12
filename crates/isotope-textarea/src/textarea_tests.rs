@@ -6450,3 +6450,138 @@ fn shift_home_end_extend_selection() {
     assert_eq!(t.selection_range(), Some(0..mid));
 }
 
+/// Home/End with a selection collapse to the edge first, like Cmd+Left/Right.
+#[test]
+fn home_end_collapse_to_selection_edge_before_moving() {
+    let mut t = ta_with("one\ntwo\nthree");
+    let w = t.text().find('w').unwrap();
+    t.set_cursor(w);
+    t.input(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    let head = t.selection_range().unwrap().end;
+    assert!(head > w);
+
+    t.input(KeyEvent::new(KeyCode::End, KeyModifiers::NONE));
+    assert_eq!(t.selection_range(), None);
+    assert_eq!(t.cursor(), t.text().len(), "end of the END edge's line");
+
+    t.set_cursor(w);
+    t.input(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    t.input(KeyEvent::new(KeyCode::Home, KeyModifiers::NONE));
+    assert_eq!(t.cursor(), w - 1, "start of the START edge's line");
+}
+
+/// Kill chords over a highlight delete just the selection and stash it for yank.
+#[test]
+fn kill_chords_delete_only_the_selection_and_stash_for_yank() {
+    let mut t = ta_with_word_selected();
+    t.input(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
+    assert_eq!(t.text(), " beta", "Ctrl+K deletes the selection only");
+    t.input(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::CONTROL));
+    assert_eq!(t.text(), "alpha beta", "yank restores what was killed");
+
+    let mut t = ta_with_word_selected();
+    t.input(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL));
+    assert_eq!(t.text(), " beta", "Ctrl+W deletes the selection only");
+}
+
+/// Yank over a highlight replaces it as one undo step.
+#[test]
+fn ctrl_y_yank_replaces_selection() {
+    let mut t = ta_with("alpha beta");
+    t.set_cursor(5);
+    t.input(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
+    assert_eq!(t.text(), "alpha", "Ctrl+K stashed \" beta\"");
+    t.set_cursor(5);
+    t.set_selection(0, 5);
+    t.input(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::CONTROL));
+    assert_eq!(t.text(), " beta", "yank replaced the selection");
+    assert_eq!(t.selection_range(), None);
+    t.undo();
+    assert_eq!(t.text(), "alpha", "replace is a single undo step");
+}
+
+/// Internal-clipboard paste (Ctrl+V) over a highlight replaces it.
+#[test]
+fn ctrl_v_paste_replaces_selection() {
+    let mut t = ta_with("hello world");
+    t.set_clipboard_text("X".to_owned());
+    t.set_cursor(t.text().len());
+    t.set_selection(6, t.text().len());
+    t.input(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL));
+    assert_eq!(t.text(), "hello X");
+    assert_eq!(t.selection_range(), None);
+}
+
+/// Shift-extended emacs line chords (Cocoa supports these).
+#[test]
+fn ctrl_shift_a_e_extend_to_logical_line_edges() {
+    let mut t = ta_with("hello world");
+    let mid = t.text().find(' ').unwrap();
+    t.set_cursor(mid);
+    t.input(KeyEvent::new(
+        KeyCode::Char('e'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    ));
+    assert_eq!(t.selection_range(), Some(mid..t.text().len()));
+    t.input(KeyEvent::new(
+        KeyCode::Char('a'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    ));
+    assert_eq!(t.selection_range(), Some(0..mid));
+}
+
+/// Windows Win32 input reports shifted letters uppercase (`Char('E')` +
+/// CTRL|SHIFT); the intercept folds case so emacs extends work there.
+#[test]
+fn ctrl_shift_uppercase_letter_extends_like_lowercase() {
+    let mut t = ta_with("hello world");
+    let mid = t.text().find(' ').unwrap();
+    t.set_cursor(mid);
+    t.input(KeyEvent::new(
+        KeyCode::Char('E'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    ));
+    assert_eq!(t.selection_range(), Some(mid..t.text().len()));
+    // Plain typed capitals are untouched: Shift+X still inserts 'X'.
+    let mut t = ta_with("");
+    t.input(KeyEvent::new(KeyCode::Char('X'), KeyModifiers::SHIFT));
+    assert_eq!(t.text(), "X");
+}
+
+/// Ctrl+P/N are movement rows in the shared table.
+#[test]
+fn ctrl_p_n_move_by_visual_row() {
+    let mut t = ta_with("one\ntwo");
+    t.set_cursor(0);
+    t.input(KeyEvent::new(KeyCode::Char('n'), KeyModifiers::CONTROL));
+    assert_eq!(t.cursor(), t.text().find("two").unwrap());
+    t.input(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL));
+    assert_eq!(t.cursor(), 0);
+}
+
+/// Extending over a chip hops it atomically.
+#[test]
+fn shift_right_extends_across_a_chip_atomically() {
+    let mut t = TextArea::new();
+    t.insert_str("ab");
+    t.insert_element("element_text", ElementKind(0), None);
+    t.insert_str("cd");
+    t.set_cursor(2);
+    t.input(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
+    assert_eq!(t.selected_text().as_deref(), Some("element_text"));
+}
+
+/// The collapse path shares the Super arms' stray-bit tolerance.
+#[test]
+fn super_chords_with_stray_bits_collapse_to_edge_then_move() {
+    let mut t = ta_with("hello world");
+    t.set_cursor(8);
+    t.set_selection(3, 8);
+    t.input(KeyEvent::new(
+        KeyCode::Left,
+        KeyModifiers::SUPER | KeyModifiers::META,
+    ));
+    assert_eq!(t.selection_range(), None);
+    assert_eq!(t.cursor(), 0, "line start from the START edge");
+}
+
