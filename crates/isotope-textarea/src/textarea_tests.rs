@@ -5572,3 +5572,212 @@ fn cursor_pos_accounts_for_scrollbar_width() {
     assert_eq!(pos, Some((0, 0)));
 }
 
+#[test]
+fn click_on_scrollbar_thumb_does_not_jump() {
+    // With 10 lines in a 5-row viewport, the thumb is near the top
+    // when scroll is at 0.  Clicking on the thumb should NOT jump —
+    // it should just start a drag from the current position.
+    let mut ta = TextArea::new();
+    ta.insert_str("1\n2\n3\n4\n5\n6\n7\n8\n9\n10");
+    let area = Rect::new(0, 0, 20, 5);
+    let state = TextAreaState::default();
+
+    // Scroll is at 0 — thumb should be at the top of the track.
+    // Click on row 0 (top of track = on the thumb).
+    let action = ta.handle_mouse(
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 19,
+            row: 0,
+            modifiers: KeyModifiers::NONE,
+        },
+        area,
+        state,
+    );
+    assert_eq!(action, MouseAction::Scrolled);
+    assert!(ta.scrollbar_dragging);
+    // The scroll should NOT have changed — thumb click = no jump.
+    assert!(
+        ta.scroll_override.is_none() || ta.scroll_override == Some(0),
+        "thumb click should not jump: {:?}",
+        ta.scroll_override,
+    );
+}
+
+#[test]
+fn click_on_scrollbar_track_jumps() {
+    // Clicking on the track (outside the thumb) should jump.
+    let mut ta = TextArea::new();
+    ta.insert_str("1\n2\n3\n4\n5\n6\n7\n8\n9\n10");
+    let area = Rect::new(0, 0, 20, 5);
+    let state = TextAreaState::default();
+
+    // Scroll at 0, thumb near top.  Click at bottom of track (row 4)
+    // which should be on the track, not the thumb.
+    let action = ta.handle_mouse(
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 19,
+            row: 4,
+            modifiers: KeyModifiers::NONE,
+        },
+        area,
+        state,
+    );
+    assert_eq!(action, MouseAction::Scrolled);
+    // Should have jumped to a non-zero scroll position.
+    assert!(
+        ta.scroll_override.unwrap_or(0) > 0,
+        "track click should jump"
+    );
+}
+
+// ── Clipboard provider tests ──
+
+#[test]
+fn default_clipboard_provider_round_trips() {
+    let mut ta = TextArea::new();
+    ta.insert_str("hello world");
+    // Select all via set_selection and cut
+    ta.set_selection(0, 5);
+    ta.input(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
+    // take_clipboard returns the cut text
+    assert_eq!(ta.take_clipboard(), Some("hello".to_string()));
+    // Ctrl-V pastes it back
+    ta.input(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL));
+    assert_eq!(ta.text(), "hello world");
+}
+
+#[test]
+fn custom_clipboard_provider() {
+    #[derive(Debug)]
+    struct TestClip {
+        stored: Option<String>,
+    }
+    impl ClipboardProvider for TestClip {
+        fn get(&mut self) -> Option<String> {
+            self.stored.clone()
+        }
+        fn set(&mut self, text: &str) {
+            self.stored = Some(format!("CUSTOM:{text}"));
+        }
+    }
+
+    let mut ta = TextArea::new();
+    ta.set_clipboard_provider(Box::new(TestClip { stored: None }));
+    ta.insert_str("abc");
+    ta.set_selection(0, 3);
+    // Ctrl-X should call provider.set with "abc"
+    ta.input(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
+    // Ctrl-V should paste from provider.get → "CUSTOM:abc"
+    ta.input(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL));
+    assert_eq!(ta.text(), "CUSTOM:abc");
+}
+
+#[test]
+fn ctrl_v_pastes_from_provider() {
+    #[derive(Debug)]
+    struct PreloadedClip;
+    impl ClipboardProvider for PreloadedClip {
+        fn get(&mut self) -> Option<String> {
+            Some("pasted!".to_string())
+        }
+        fn set(&mut self, _text: &str) {}
+    }
+
+    let mut ta = TextArea::new();
+    ta.set_clipboard_provider(Box::new(PreloadedClip));
+    ta.input(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL));
+    assert_eq!(ta.text(), "pasted!");
+}
+
+#[test]
+fn copy_on_selection_finalized_sets_provider() {
+    // Drag-select → mouse up should call provider.set
+    #[derive(Debug)]
+    struct RecordingClip {
+        last_set: Option<String>,
+    }
+    impl ClipboardProvider for RecordingClip {
+        fn get(&mut self) -> Option<String> {
+            self.last_set.clone()
+        }
+        fn set(&mut self, text: &str) {
+            self.last_set = Some(text.to_string());
+        }
+    }
+
+    let mut ta = TextArea::new();
+    ta.set_clipboard_provider(Box::new(RecordingClip { last_set: None }));
+    ta.insert_str("hello");
+    ta.set_cursor(0);
+
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Click at 0, drag to 5, release
+    ta.handle_mouse(mouse_down(0, 0), area, state);
+    ta.handle_mouse(mouse_drag(5, 0), area, state);
+    ta.handle_mouse(mouse_up(5, 0), area, state);
+
+    // Mouse-up copies to the provider; drop the highlight so Ctrl+V inserts
+    // instead of replacing the selection.
+    ta.clear_selection();
+    ta.set_cursor(5);
+    ta.input(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL));
+    assert_eq!(ta.text(), "hellohello");
+}
+
+// ── Hover / element event tests ──
+
+fn mouse_moved(col: u16, row: u16) -> MouseEvent {
+    MouseEvent {
+        kind: MouseEventKind::Moved,
+        column: col,
+        row,
+        modifiers: KeyModifiers::NONE,
+    }
+}
+
+#[test]
+fn hover_enter_on_element() {
+    let mut ta = TextArea::new();
+    ta.insert_str("hi ");
+    let id = ta.insert_element("elem", ElementKind(0), None);
+    ta.insert_str(" bye");
+
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Move over plain text — no event
+    ta.handle_mouse(mouse_moved(0, 0), area, state);
+    assert!(ta.poll_element_event().is_none());
+
+    // Move over element (col 3)
+    ta.handle_mouse(mouse_moved(3, 0), area, state);
+    let ev = ta.poll_element_event().expect("should emit HoverEnter");
+    assert_eq!(ev.id, id);
+    assert_eq!(ev.kind, TextElementEventKind::HoverEnter);
+}
+
+#[test]
+fn hover_leave_on_element() {
+    let mut ta = TextArea::new();
+    ta.insert_str("hi ");
+    let id = ta.insert_element("elem", ElementKind(0), None);
+    ta.insert_str(" bye");
+
+    let area = Rect::new(0, 0, 40, 5);
+    let state = TextAreaState::default();
+
+    // Enter the element
+    ta.handle_mouse(mouse_moved(3, 0), area, state);
+    ta.poll_element_event(); // consume
+
+    // Leave the element
+    ta.handle_mouse(mouse_moved(0, 0), area, state);
+    let ev = ta.poll_element_event().expect("should emit HoverLeave");
+    assert_eq!(ev.id, id);
+    assert_eq!(ev.kind, TextElementEventKind::HoverLeave);
+}
+
