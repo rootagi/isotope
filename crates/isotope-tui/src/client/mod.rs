@@ -73,3 +73,17 @@ enum NetCommand {
     Shutdown,
 }
 
+/// Events delivered from the background network worker (or demo simulator) to the UI loop.
+enum NetEvent {
+    Status(String),
+    Encryption { level: String, epoch: u64, msgs_until_rekey: u64 },
+    Log(String),
+    Toast(String, ToastLevel),
+    Message(WireMessage),
+    Connected { tx: mpsc::Sender<NetCommand> },
+    Disconnected,
+    RekeyCompleted { epoch: u64 },
+    Progress(String, f64),
+    TransferComplete(String),
+}
+
