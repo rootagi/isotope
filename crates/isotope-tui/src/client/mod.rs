@@ -1452,3 +1452,11 @@ async fn run_tui_loop(
     }
 }
 
+enum KeyOutcome {
+    Redraw,
+    Noop,
+    Quit,
+    LockAndSwitchHub,
+    Panic,
+}
+
