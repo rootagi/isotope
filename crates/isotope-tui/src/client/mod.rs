@@ -1460,3 +1460,10 @@ enum KeyOutcome {
     Panic,
 }
 
+enum MouseOutcome {
+    Noop,
+    Redraw,
+    LockAndSwitchHub,
+    RunCommand(String),
+}
+
