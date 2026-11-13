@@ -2705,3 +2705,9 @@ async fn handle_key_event(
     }
 }
 
+fn rect_contains(rect: Option<ratatui::layout::Rect>, col: u16, row: u16) -> bool {
+    rect.is_some_and(|r| {
+        r.width > 0 && r.height > 0 && col >= r.x && col < r.right() && row >= r.y && row < r.bottom()
+    })
+}
+
