@@ -100,3 +100,13 @@ struct SharedTelemetry {
     cover_enabled: AtomicBool,
 }
 
+impl SharedTelemetry {
+    fn new(cover_enabled: bool) -> Self {
+        Self {
+            tx_bytes: AtomicU64::new(0),
+            rx_bytes: AtomicU64::new(0),
+            cover_enabled: AtomicBool::new(cover_enabled),
+        }
+    }
+}
+
