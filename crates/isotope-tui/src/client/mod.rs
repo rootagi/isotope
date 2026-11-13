@@ -3939,3 +3939,363 @@ async fn execute_command(
     None
 }
 
+/// Handle an inbound `WireMessage`. Returns `true` if the client was kicked and must exit.
+#[allow(clippy::too_many_arguments)]
+async fn handle_wire_message(
+    app: &mut AppState,
+    msg: WireMessage,
+    net_tx: &Option<mpsc::Sender<NetCommand>>,
+    ev_tx: &mpsc::Sender<NetEvent>,
+    upload_queue: &mut HashMap<u32, PathBuf>,
+    download_whitelist: &mut HashSet<u32>,
+    pending_offers: &mut HashMap<u32, (String, String, [u8; 32])>,
+    active_downloads: &mut HashMap<u32, ActiveDownload>,
+) -> bool {
+    match msg {
+        WireMessage::Join { username, group, .. } => {
+            app.add_log(format!("{} joined #{}", username, group));
+        }
+        WireMessage::PeerList { mut peers } => {
+            peers.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b)));
+            app.peers = peers;
+        }
+        WireMessage::ChannelMembers { channel, members } => {
+            app.channel_members.insert(channel, members);
+        }
+        WireMessage::DirectMessageAck {
+            local_id,
+            message_id,
+        } => {
+            if let Some(m) = app.messages.iter_mut().find(|m| m.id == local_id) {
+                m.id = message_id;
+            }
+        }
+        WireMessage::Chat {
+            id,
+            channel,
+            sender,
+            content,
+            ttl,
+            ..
+        } => {
+            let (reply_to, body) = decode_reply_wire_content(&content);
+            let target_ch = if channel.trim().is_empty() {
+                app.group.clone()
+            } else {
+                channel.trim().trim_start_matches('#').to_string()
+            };
+            let target = ConversationTarget::Channel(target_ch.clone());
+            let mentioned = sender != app.username
+                && crate::ui::widgets::chat::content_mentions_user(&body, &app.username);
+            app.add_msg_in_room(
+                id,
+                sender.clone(),
+                body,
+                MessageKind::Normal,
+                ttl,
+                target,
+                reply_to,
+            );
+            if mentioned {
+                app.show_toast(
+                    format!("@{sender} mentioned you in #{target_ch}"),
+                    ToastLevel::Warning,
+                );
+            }
+            if sender != app.username {
+                if let Some(ref tx) = net_tx {
+                    let _ = tx
+                        .try_send(NetCommand::Send(WireMessage::ReadReceipt {
+                            message_id: id,
+                            reader: app.username.clone(),
+                        }));
+                }
+            }
+        }
+        WireMessage::AnonRingMessage {
+            id,
+            channel,
+            payload,
+            ring_keys,
+            signature,
+            ..
+        } => {
+            let ring_vecs: Vec<Vec<u8>> = ring_keys.iter().map(|k| k.to_vec()).collect();
+            if isotope_crypto::ring_verify(&payload, &signature, &ring_vecs) {
+                let raw = String::from_utf8_lossy(&payload).to_string();
+                let (reply_to, body) = decode_reply_wire_content(&raw);
+                app.add_msg_in_room(
+                    id,
+                    format!("Anonymous (1/{} · #{})", ring_keys.len(), channel),
+                    body,
+                    MessageKind::AnonRing,
+                    None,
+                    ConversationTarget::Channel(channel),
+                    reply_to,
+                );
+            }
+        }
+        WireMessage::MessagePin {
+            message_id,
+            pinned_by,
+            pinned,
+            ..
+        } => {
+            if pinned {
+                app.pinned_ids.insert(message_id);
+                app.show_toast(format!("{pinned_by} pinned #{message_id}"), ToastLevel::Info);
+            } else {
+                app.pinned_ids.remove(&message_id);
+            }
+        }
+        WireMessage::MessageEdit {
+            message_id,
+            new_content,
+            ..
+        } => {
+            if let Some(m) = app.messages.iter_mut().find(|m| m.id == message_id) {
+                m.content = format!("{new_content} *(edited)*");
+                m.reveal = crate::ui::smooth_text::MessageReveal::new(
+                    &m.content,
+                    app.settings.reveal_mode,
+                    true,
+                );
+            }
+        }
+        WireMessage::MessageRetract { message_id, .. } => {
+            app.messages.retain(|m| m.id != message_id);
+            app.pinned_ids.remove(&message_id);
+        }
+        WireMessage::System { content } => {
+            app.add_log(format!("HUB: {}", content));
+            app.add_msg("SYSTEM".into(), content);
+        }
+        WireMessage::DuressAlert { sender, group } => {
+            let alert = format!(
+                "EMERGENCY DURESS SIGNAL received from **{}** in #{}! Assume peer device may be compromised.",
+                sender, group
+            );
+            app.add_log(format!("[!] DURESS from {} (#{})", sender, group));
+            let local_id = app.next_local_id;
+            app.next_local_id += 1;
+            app.add_msg_with_id(local_id, sender, alert, MessageKind::DuressAlert, None);
+            app.show_toast("EMERGENCY DURESS ALERT RECEIVED!", ToastLevel::Error);
+        }
+        WireMessage::DirectMessage {
+            id,
+            sender,
+            content,
+            ttl,
+            ..
+        } => {
+            let (reply_to, body) = decode_reply_wire_content(&content);
+            let target = ConversationTarget::Direct(sender.clone());
+            app.add_msg_in_room(
+                id,
+                sender.clone(),
+                body,
+                MessageKind::DirectMessage,
+                ttl,
+                target,
+                reply_to,
+            );
+            if sender != app.username {
+                if let Some(ref tx) = net_tx {
+                    let _ = tx
+                        .try_send(NetCommand::Send(WireMessage::ReadReceipt {
+                            message_id: id,
+                            reader: app.username.clone(),
+                        }));
+                }
+            }
+        }
+        WireMessage::Reaction {
+            message_id,
+            emoji,
+            sender,
+        } => {
+            app.add_reaction(message_id, emoji, sender);
+        }
+        WireMessage::ReadReceipt { message_id, reader } => {
+            app.mark_read(message_id, reader);
+        }
+        WireMessage::Typing { user, is_typing } => {
+            if user != app.username {
+                app.set_typing(user, is_typing);
+            }
+        }
+        WireMessage::AdminCommand { command, target } => {
+            if target == app.username && command == "kick" {
+                return true;
+            }
+            app.add_log(format!("ADMIN: {} on {}", command, target));
+        }
+        WireMessage::VoicePacket { data } => {
+            if let Ok(len) = decode_voice_frame(&data) {
+                app.add_log(format!("Voice packet decoded ({} samples)", len));
+            }
+        }
+        WireMessage::FileOffer {
+            sender,
+            file_name,
+            file_size,
+            id,
+            blake3_hash,
+        } => {
+            if file_size > MAX_FILE_SIZE {
+                app.add_msg(
+                    "SYSTEM".into(),
+                    format!("Ignored oversized file offer ({} B > 10 MB)", file_size),
+                );
+            } else if sender != app.username {
+                if let Some(safe_name) = sanitize_filename(&file_name) {
+                    pending_offers.insert(id, (safe_name.clone(), sender.clone(), blake3_hash));
+                    app.add_msg(
+                        "SYSTEM".into(),
+                        format!(
+                            "**{}** offered `{}` ({} B). Select & press `a` (or run `/get {}`) to accept.",
+                            sender, safe_name, file_size, id
+                        ),
+                    );
+                    if let Some(last) = app.messages.last_mut() {
+                        last.file_offer_id = Some(id);
+                    }
+                }
+            }
+        }
+        WireMessage::FileRequest { file_id, receiver } => {
+            if let Some(path) = upload_queue.get(&file_id).cloned() {
+                let file_name_display = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("file")
+                    .to_string();
+                app.add_msg(
+                    "SYSTEM".into(),
+                    format!("Uploading **{}** to {}...", file_name_display, receiver),
+                );
+                if let Some(tx_net_task) = net_tx.clone() {
+                    let tx_ev = ev_tx.clone();
+                    tokio::spawn(async move {
+                        if let Ok(buffer) = tokio::fs::read(&path).await {
+                            let chunk_size = 1024usize;
+                            if buffer.is_empty() {
+                                let _ = tx_net_task
+                                    .send(NetCommand::Send(WireMessage::FileChunk {
+                                        file_id,
+                                        chunk_index: 0,
+                                        total_chunks: 1,
+                                        data: vec![],
+                                    }))
+                                    .await;
+                            } else {
+                                let total = buffer.len().div_ceil(chunk_size) as u32;
+                                for (i, chunk) in buffer.chunks(chunk_size).enumerate() {
+                                    if tx_net_task
+                                        .send(NetCommand::Send(WireMessage::FileChunk {
+                                            file_id,
+                                            chunk_index: i as u32,
+                                            total_chunks: total,
+                                            data: chunk.to_vec(),
+                                        }))
+                                        .await
+                                        .is_err()
+                                    {
+                                        return;
+                                    }
+                                    if i % 8 == 0 || i as u32 + 1 == total {
+                                        let pct = (i + 1) as f64 / total as f64;
+                                        let _ = tx_ev
+                                            .send(NetEvent::Progress(file_name_display.clone(), pct))
+                                            .await;
+                                    }
+                                    tokio::time::sleep(Duration::from_millis(2)).await;
+                                }
+                            }
+                            let _ = tx_ev
+                                .send(NetEvent::TransferComplete(file_name_display))
+                                .await;
+                        }
+                    });
+                }
+            }
+        }
+        WireMessage::FileChunk {
+            file_id,
+            chunk_index,
+            total_chunks,
+            data,
+        } => {
+            if download_whitelist.contains(&file_id) && total_chunks > 0 {
+                let entry = active_downloads.entry(file_id).or_insert_with(|| {
+                    let (name, _, hash) = pending_offers
+                        .get(&file_id)
+                        .cloned()
+                        .unwrap_or_else(|| (format!("file_{}.bin", file_id), String::new(), [0u8; 32]));
+                    ActiveDownload {
+                        name,
+                        expected_hash: hash,
+                        total_chunks,
+                        chunks: HashMap::new(),
+                    }
+                });
+
+                entry.chunks.insert(chunk_index, data);
+                let pct = entry.chunks.len() as f64 / entry.total_chunks as f64;
+                app.file_progress = Some((entry.name.clone(), pct));
+
+                if entry.chunks.len() as u32 >= entry.total_chunks {
+                    if let Some(done) = active_downloads.remove(&file_id) {
+                        download_whitelist.remove(&file_id);
+                        app.file_progress = None;
+
+                        let mut assembled = Vec::new();
+                        let mut complete = true;
+                        for idx in 0..done.total_chunks {
+                            if let Some(part) = done.chunks.get(&idx) {
+                                assembled.extend_from_slice(part);
+                            } else {
+                                complete = false;
+                                break;
+                            }
+                        }
+
+                        if !complete {
+                            app.show_toast("Download incomplete — missing chunks", ToastLevel::Error);
+                        } else {
+                            let actual_hash = *blake3::hash(&assembled).as_bytes();
+                            if done.expected_hash != [0u8; 32] && actual_hash != done.expected_hash {
+                                app.add_msg(
+                                    "SYSTEM".into(),
+                                    format!(
+                                        "CRITICAL: BLAKE3 integrity mismatch for `{}` — discarded!",
+                                        done.name
+                                    ),
+                                );
+                                app.show_toast("File integrity check FAILED!", ToastLevel::Error);
+                            } else if let Some(safe) = sanitize_filename(&done.name) {
+                                if fs::create_dir_all("downloads").is_ok() {
+                                    let out = Path::new("downloads").join(&safe);
+                                    if fs::write(&out, &assembled).is_ok() {
+                                        app.add_msg(
+                                            "SYSTEM".into(),
+                                            format!(
+                                                "Download verified (BLAKE3 OK): `downloads/{}` ({} B)",
+                                                safe,
+                                                assembled.len()
+                                            ),
+                                        );
+                                        app.show_toast(format!("Downloaded {}", safe), ToastLevel::Success);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    false
+}
+
