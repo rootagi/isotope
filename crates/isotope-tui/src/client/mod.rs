@@ -3155,3 +3155,787 @@ fn handle_mouse_event(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+async fn execute_command(
+    app: &mut AppState,
+    raw_cmd: &str,
+    vault: &mut Option<HiddenVault>,
+    net_tx: &Option<mpsc::Sender<NetCommand>>,
+    ev_tx: &mpsc::Sender<NetEvent>,
+    upload_queue: &mut HashMap<u32, PathBuf>,
+    download_whitelist: &mut HashSet<u32>,
+    pending_offers: &mut HashMap<u32, (String, String, [u8; 32])>,
+    behavior: &mut BehaviorProfile,
+) -> Option<KeyOutcome> {
+    let cmd = raw_cmd.trim();
+    if cmd.starts_with('/') {
+        behavior.record_command();
+        if app.sent_command_history.last().map(|s| s.as_str()) != Some(cmd) {
+            app.sent_command_history.push(cmd.to_string());
+            if app.sent_command_history.len() > 200 {
+                app.sent_command_history.remove(0);
+            }
+        }
+    } else {
+        behavior.record_message();
+    }
+
+    if cmd == "/quit" {
+        return Some(KeyOutcome::Quit);
+    }
+    if cmd == "/nuke" {
+        return Some(KeyOutcome::Panic);
+    }
+    if cmd == "/settings" {
+        app.active_modal = ActiveModal::Settings;
+        return None;
+    }
+    if cmd == "/help" {
+        app.help_search.clear();
+        app.help_scroll = 0;
+        app.active_modal = ActiveModal::Help;
+        return None;
+    }
+    if cmd == "/clear" {
+        app.messages.clear();
+        app.scroll_offset = 0;
+        app.follow_tail = true;
+        app.show_toast("Cleared local chat buffer", ToastLevel::Info);
+        return None;
+    }
+    if cmd == "/browse" {
+        app.open_browser(false);
+        return None;
+    }
+    if cmd == "/rekey" {
+        if app.is_demo_mode {
+            app.dashboard_state.rekey_epoch += 1;
+            app.dashboard_state.msgs_until_rekey = isotope_crypto::noise::REKEY_MESSAGE_THRESHOLD;
+            app.show_toast(
+                format!("Demo rotated Kyber-1024 · Epoch #{}", app.dashboard_state.rekey_epoch),
+                ToastLevel::Success,
+            );
+            return None;
+        }
+        if let Some(ref tx) = net_tx {
+            let _ = tx.send(NetCommand::ForceRekey).await;
+            app.show_toast("Initiated Kyber-1024 key rotation...", ToastLevel::Info);
+        } else {
+            app.show_toast("Not connected to hub", ToastLevel::Warning);
+        }
+        return None;
+    }
+    if cmd == "/debug fps" || cmd == "/fps" {
+        let next = !(app.show_fps_hud || app.settings.show_fps_hud);
+        app.show_fps_hud = next;
+        app.settings.show_fps_hud = next;
+        app.show_toast(
+            format!("Render HUD: {}", if next { "ON" } else { "OFF" }),
+            ToastLevel::Info,
+        );
+        return None;
+    }
+    if let Some(ch_raw) = cmd.strip_prefix("/join ") {
+        let ch = ch_raw.trim().trim_start_matches('#').to_string();
+        if !ch.is_empty() {
+            app.switch_channel(&ch);
+            if let Some(ref tx) = net_tx {
+                let _ = tx
+                    .send(NetCommand::Send(WireMessage::ChannelSubscribe {
+                        channel: ch.clone(),
+                    }))
+                    .await;
+            }
+            app.show_toast(format!("Joined channel #{ch}"), ToastLevel::Success);
+        }
+        return None;
+    }
+    if cmd == "/leave" || cmd.starts_with("/leave ") {
+        let ch_req = cmd
+            .strip_prefix("/leave")
+            .unwrap_or("")
+            .trim()
+            .trim_start_matches('#')
+            .to_string();
+        let target_ch = if ch_req.is_empty() {
+            app.active_target
+                .channel_name()
+                .map(|s| s.to_string())
+                .unwrap_or_default()
+        } else {
+            ch_req
+        };
+        if let Some(left) = app.leave_channel(&target_ch) {
+            if let Some(ref tx) = net_tx {
+                let _ = tx
+                    .send(NetCommand::Send(WireMessage::ChannelUnsubscribe {
+                        channel: left.clone(),
+                    }))
+                    .await;
+            }
+            app.show_toast(format!("Left channel #{left}"), ToastLevel::Info);
+        } else {
+            app.show_toast(
+                "Cannot leave primary channel (use /join <name> to open another)",
+                ToastLevel::Warning,
+            );
+        }
+        return None;
+    }
+    if cmd == "/pins" {
+        app.pinned_drawer_selected = 0;
+        app.active_modal = ActiveModal::PinnedDrawer;
+        return None;
+    }
+    if let Some(id_raw) = cmd.strip_prefix("/retract ") {
+        if let Ok(mid) = id_raw.trim().parse::<u64>() {
+            let retract_info = app.messages.iter().find(|m| m.id == mid).and_then(|m| {
+                let is_own = (m.sender == app.username || m.sender.starts_with("You -> "))
+                    && m.kind != MessageKind::System
+                    && m.kind != MessageKind::AnonRing;
+                if is_own {
+                    let ch_key = match &m.target {
+                        ConversationTarget::Channel(ch) => ch.clone(),
+                        ConversationTarget::Direct(peer) => format!("@{peer}"),
+                    };
+                    Some(ch_key)
+                } else {
+                    None
+                }
+            });
+            if let Some(ch_key) = retract_info {
+                app.messages.retain(|m| m.id != mid);
+                app.pinned_ids.remove(&mid);
+                app.selected_msg_index = None;
+                if let Some(ref tx) = net_tx {
+                    let _ = tx
+                        .send(NetCommand::Send(WireMessage::MessageRetract {
+                            message_id: mid,
+                            channel: ch_key,
+                            sender: app.username.clone(),
+                        }))
+                        .await;
+                }
+                app.show_toast(format!("Retracted message #{mid}"), ToastLevel::Info);
+            } else {
+                app.show_toast("You can only retract your own messages", ToastLevel::Warning);
+            }
+        }
+        return None;
+    }
+    if let Some(body) = cmd.strip_prefix("/anon ") {
+        let body = body.trim();
+        if !body.is_empty() {
+            // Construct a real Ristretto255 SAG ring signature over a decoy + self anonymity ring
+            let my_seed: [u8; 32] = rand::random();
+            let my_pk = isotope_crypto::derive_ring_public_key(&my_seed);
+            let mut ring_vecs = vec![my_pk];
+            for _ in 0..app.peers.len().max(2) {
+                ring_vecs.push(RingKeypair::generate().public.to_vec());
+            }
+            let sig = ring_sign(body.as_bytes(), &my_seed, &ring_vecs);
+            {
+                if app.is_demo_mode {
+                    let lid = app.next_local_id;
+                    app.next_local_id += 1;
+                    app.add_msg_with_id(
+                        lid,
+                        format!("Anonymous (1/{})", ring_vecs.len()),
+                        body.to_string(),
+                        MessageKind::AnonRing,
+                        None,
+                    );
+                } else if let Some(ref tx) = net_tx {
+                    let ring_keys: Vec<[u8; 32]> = ring_vecs
+                        .iter()
+                        .filter_map(|v| v.as_slice().try_into().ok())
+                        .collect();
+                    let _ = tx
+                        .send(NetCommand::Send(WireMessage::AnonRingMessage {
+                            id: 0,
+                            channel: app.group.clone(),
+                            payload: body.as_bytes().to_vec(),
+                            ring_keys,
+                            signature: sig,
+                            timestamp: Utc::now(),
+                        }))
+                        .await;
+                }
+                app.show_toast("Dispatched Ristretto255 ring-signed anonymous frame", ToastLevel::Success);
+            }
+        }
+        return None;
+    }
+    if let Some(peer_raw) = cmd.strip_prefix("/verify ") {
+        let peer = peer_raw.trim().trim_start_matches('@').to_string();
+        if !peer.is_empty() {
+            let local_bytes = blake3::hash(app.identity_fp.as_bytes());
+            let peer_bytes = blake3::hash(peer.as_bytes());
+            let sn = SafetyNumber::compute(local_bytes.as_bytes(), peer_bytes.as_bytes());
+            app.safety_verify = Some(SafetyVerifyModalState {
+                peer_handle: peer.clone(),
+                peer_fp: hex::encode(&peer_bytes.as_bytes()[..16]),
+                safety: sn,
+                trust_state: TrustState::TofuPinned,
+            });
+            app.active_modal = ActiveModal::SafetyVerify;
+        }
+        return None;
+    }
+    if cmd == "/backup-shards" {
+        let seed = blake3::hash(app.identity_fp.as_bytes());
+        if let Ok(shards) = split_secret(seed.as_bytes(), 3, 5) {
+            let formatted = shards
+                .iter()
+                .map(RecoveryShard::encode)
+                .collect::<Vec<_>>()
+                .join("\n");
+            let lid = app.next_local_id;
+            app.next_local_id += 1;
+            app.add_msg_with_id(
+                lid,
+                "Shamir Vault".into(),
+                format!("**GF(256) 3-of-5 Recovery Shards** (store offline in separate locations):\n```text\n{formatted}\n```"),
+                MessageKind::System,
+                Some(120),
+            );
+            app.show_toast("Generated 3-of-5 recovery shards (auto-burns in 120s)", ToastLevel::Warning);
+        }
+        return None;
+    }
+    if let Some(fname_raw) = cmd.strip_prefix("/preview ") {
+        let fname = fname_raw.trim().to_string();
+        if !fname.is_empty() {
+            if let Some(v) = vault.as_mut() {
+                match v.read_file(&fname) {
+                    Ok(bytes) => {
+                        app.vault_preview = Some(VaultPreviewState::new(fname, bytes));
+                        app.active_modal = ActiveModal::VaultPreview;
+                    }
+                    Err(e) => app.show_toast(format!("Vault preview failed: {e}"), ToastLevel::Error),
+                }
+            } else if app.is_demo_mode {
+                let sample = format!(
+                    "# Demo Encrypted Vault File: {fname}\n\n- **Volume**: Dual-Region HiddenVault\n- **Zero-Disk RAM Preview**: Active\n\n```rust\nprintln!(\"Decrypted strictly in zeroized RAM!\");\n```"
+                );
+                app.vault_preview = Some(VaultPreviewState::new(fname, sample.into_bytes()));
+                app.active_modal = ActiveModal::VaultPreview;
+            } else {
+                app.show_toast("Vault is locked or Ghost mode active", ToastLevel::Warning);
+            }
+        }
+        return None;
+    }
+    if let Some(id_raw) = cmd.strip_prefix("/pin ") {
+        if let Ok(mid) = id_raw.trim().parse::<u64>() {
+            let pinned = if app.pinned_ids.contains(&mid) {
+                app.pinned_ids.remove(&mid);
+                false
+            } else {
+                app.pinned_ids.insert(mid);
+                true
+            };
+            if let Some(ref tx) = net_tx {
+                let _ = tx
+                    .send(NetCommand::Send(WireMessage::MessagePin {
+                        message_id: mid,
+                        channel: app.group.clone(),
+                        pinned_by: app.username.clone(),
+                        pinned,
+                    }))
+                    .await;
+            }
+            app.show_toast(
+                if pinned { format!("Pinned #{mid}") } else { format!("Unpinned #{mid}") },
+                ToastLevel::Info,
+            );
+        }
+        return None;
+    }
+    if let Some(name) = cmd.strip_prefix("/theme ") {
+        if let Some(kind) = ThemeKind::from_name(name) {
+            app.settings.theme_kind = kind;
+            app.theme = kind.resolve();
+            app.show_toast(format!("Theme: {}", kind.display_name()), ToastLevel::Success);
+        } else {
+            app.show_toast(
+                "Themes: night | oscura | tokyonight | rosepine | day | terminal",
+                ToastLevel::Warning,
+            );
+        }
+        return None;
+    }
+    if cmd == "/theme" {
+        app.active_modal = ActiveModal::Settings;
+        app.settings_selected = 0;
+        return None;
+    }
+    if let Some(query) = cmd.strip_prefix("/search ") {
+        app.open_inline_search();
+        app.perform_search(query.to_string());
+        return None;
+    }
+    if cmd == "/search" {
+        app.open_inline_search();
+        return None;
+    }
+    if let Some(rest) = cmd.strip_prefix("/react ") {
+        let parts: Vec<&str> = rest.splitn(2, ' ').collect();
+        if parts.len() == 2 {
+            if let Ok(msg_id) = parts[0].trim().parse::<u64>() {
+                let emoji = parts[1].trim().to_string();
+                if !emoji.is_empty() {
+                    if app.is_demo_mode {
+                        app.add_reaction(msg_id, emoji, app.username.clone());
+                    } else if let Some(ref tx) = net_tx {
+                        let _ = tx
+                            .send(NetCommand::Send(WireMessage::Reaction {
+                                message_id: msg_id,
+                                emoji,
+                                sender: app.username.clone(),
+                            }))
+                            .await;
+                    }
+                    return None;
+                }
+            }
+        }
+        app.show_toast("Usage: /react <msg_id> <emoji>", ToastLevel::Warning);
+        return None;
+    }
+    if let Some(rest) = cmd.strip_prefix("/msg ") {
+        let parts: Vec<&str> = rest.splitn(2, ' ').collect();
+        if parts.len() == 2 {
+            let target = parts[0].trim().trim_start_matches('@');
+            let content = parts[1].trim();
+            let local_id = app.next_local_id;
+            app.next_local_id += 1;
+            if let Some(ref tx) = net_tx {
+                let _ = tx
+                    .send(NetCommand::Send(WireMessage::DirectMessage {
+                        id: local_id,
+                        sender: app.username.clone(),
+                        target: target.to_string(),
+                        content: content.to_string(),
+                        timestamp: Utc::now(),
+                        ttl: None,
+                    }))
+                    .await;
+            }
+            app.add_msg_in_room(
+                local_id,
+                app.username.clone(),
+                content.to_string(),
+                MessageKind::DirectMessage,
+                None,
+                ConversationTarget::Direct(target.to_string()),
+                None,
+            );
+            app.open_dm(target);
+        } else {
+            app.show_toast("Usage: /msg <user> <message>", ToastLevel::Warning);
+        }
+        return None;
+    }
+    if let Some(rest) = cmd.strip_prefix("/ttl ") {
+        let parts: Vec<&str> = rest.splitn(3, ' ').collect();
+        if parts.len() == 3 {
+            let target = parts[0].trim().trim_start_matches('@');
+            let seconds = parts[1].trim().parse::<u64>().unwrap_or(30);
+            let content = parts[2].trim();
+            let local_id = app.next_local_id;
+            app.next_local_id += 1;
+            if let Some(ref tx) = net_tx {
+                let _ = tx
+                    .send(NetCommand::Send(WireMessage::DirectMessage {
+                        id: local_id,
+                        sender: app.username.clone(),
+                        target: target.to_string(),
+                        content: content.to_string(),
+                        timestamp: Utc::now(),
+                        ttl: Some(seconds),
+                    }))
+                    .await;
+            }
+            app.add_msg_in_room(
+                local_id,
+                app.username.clone(),
+                content.to_string(),
+                MessageKind::DirectMessage,
+                Some(seconds),
+                ConversationTarget::Direct(target.to_string()),
+                None,
+            );
+            app.open_dm(target);
+        } else {
+            app.show_toast("Usage: /ttl <user> <seconds> <message>", ToastLevel::Warning);
+        }
+        return None;
+    }
+    if let Some(path_part) = cmd.strip_prefix("/send") {
+        let path_part = path_part.trim();
+        if path_part.is_empty() {
+            app.open_browser(false);
+            return None;
+        }
+        let path = expand_path(path_part);
+        if let Ok(metadata) = fs::metadata(&path) {
+            if path.is_file() {
+                let size = metadata.len();
+                if size > MAX_FILE_SIZE {
+                    app.show_toast(format!("File too large ({} MB > 10 MB)", size / 1024 / 1024), ToastLevel::Error);
+                } else if let Ok(raw) = fs::read(&path) {
+                    let blake3_hash = *blake3::hash(&raw).as_bytes();
+                    let id = rand::thread_rng().gen_range(1000..9999);
+                    let name = path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("unknown_file")
+                        .to_string();
+                    upload_queue.insert(id, path);
+                    app.add_msg(
+                        "SYSTEM".into(),
+                        format!("Offered **{}** ({} B, ID `{}`)", name, size, id),
+                    );
+                    if let Some(ref tx) = net_tx {
+                        let _ = tx
+                            .send(NetCommand::Send(WireMessage::FileOffer {
+                                sender: app.username.clone(),
+                                file_name: name,
+                                file_size: size,
+                                id,
+                                blake3_hash,
+                            }))
+                            .await;
+                    }
+                }
+            } else {
+                app.show_toast("Path is not a regular file", ToastLevel::Error);
+            }
+        } else {
+            app.show_toast(format!("File not found: {}", path_part), ToastLevel::Error);
+        }
+        return None;
+    }
+    if let Some(id_str) = cmd.strip_prefix("/get ") {
+        if let Ok(id) = id_str.trim().parse::<u32>() {
+            if let Some((name, sender_name, _)) = pending_offers.get(&id).cloned() {
+                download_whitelist.insert(id);
+                app.add_msg(
+                    "SYSTEM".into(),
+                    format!("Requesting **{}** (ID `{}`) from {}", name, id, sender_name),
+                );
+                if let Some(ref tx) = net_tx {
+                    let _ = tx
+                        .send(NetCommand::Send(WireMessage::FileRequest {
+                            receiver: sender_name,
+                            file_id: id,
+                        }))
+                        .await;
+                }
+            } else {
+                app.show_toast(format!("Unknown file ID: {}", id), ToastLevel::Warning);
+            }
+        }
+        return None;
+    }
+    if let Some(path_str) = cmd.strip_prefix("/vault_put ") {
+        let path = expand_path(path_str.trim());
+        if path.exists() && path.is_file() {
+            if let Some(v) = vault.as_mut() {
+                match fs::read(&path) {
+                    Ok(data) => {
+                        let filename = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+                        match v.write_file(filename, &data) {
+                            Ok(_) => {
+                                app.vault_files = v.list_files_with_sizes();
+                                app.add_log(format!("Stored '{}' ({} B) in Vault", filename, data.len()));
+                                app.show_toast(format!("Encrypted '{}' into Vault", filename), ToastLevel::Success);
+                            }
+                            Err(e) => app.show_toast(format!("Vault write error: {}", e), ToastLevel::Error),
+                        }
+                    }
+                    Err(e) => app.show_toast(format!("Read error: {}", e), ToastLevel::Error),
+                }
+            } else {
+                app.show_toast("Vault not unlocked (disabled in --temp/demo)", ToastLevel::Warning);
+            }
+        } else {
+            app.show_toast("File not found", ToastLevel::Error);
+        }
+        return None;
+    }
+    if let Some(filename) = cmd.strip_prefix("/vault_get ") {
+        let raw_name = filename.trim();
+        let Some(safe_name) = sanitize_filename(raw_name) else {
+            app.show_toast("Invalid filename", ToastLevel::Error);
+            return None;
+        };
+        if let Some(v) = vault.as_mut() {
+            match v.read_file(&safe_name) {
+                Ok(data) => {
+                    if let Err(e) = fs::create_dir_all("downloads") {
+                        app.show_toast(format!("mkdir error: {}", e), ToastLevel::Error);
+                        return None;
+                    }
+                    let out_path = Path::new("downloads").join(&safe_name);
+                    match fs::write(&out_path, data) {
+                        Ok(_) => {
+                            app.show_toast(format!("Extracted to downloads/{}", safe_name), ToastLevel::Success);
+                            app.add_log(format!("Extracted vault file to {:?}", out_path));
+                        }
+                        Err(e) => app.show_toast(format!("Write error: {}", e), ToastLevel::Error),
+                    }
+                }
+                Err(e) => app.show_toast(format!("Vault read error: {}", e), ToastLevel::Error),
+            }
+        } else if app.is_demo_mode {
+            app.show_toast(format!("[Demo] Simulated extract of {}", safe_name), ToastLevel::Info);
+        } else {
+            app.show_toast("Vault not available", ToastLevel::Warning);
+        }
+        return None;
+    }
+    if let Some(filename) = cmd.strip_prefix("/vault_del ") {
+        let raw_name = filename.trim();
+        if isotope_vault::is_protected_vault_entry(raw_name) {
+            app.show_toast(
+                format!("Protected ISOTOPE system file '{}' cannot be shredded", raw_name),
+                ToastLevel::Error,
+            );
+            return None;
+        }
+        if let Some(v) = vault.as_mut() {
+            match v.delete_file(raw_name) {
+                Ok(_) => {
+                    app.vault_files = v.list_files_with_sizes();
+                    app.show_toast(format!("Shredded '{}' from Vault", raw_name), ToastLevel::Success);
+                    app.add_log(format!("Shredded vault file '{}'", raw_name));
+                }
+                Err(e) => app.show_toast(format!("Vault delete error: {}", e), ToastLevel::Error),
+            }
+        } else if app.is_demo_mode {
+            app.vault_files.retain(|(n, _)| n != raw_name);
+            app.show_toast(format!("[Demo] Removed '{}'", raw_name), ToastLevel::Info);
+        } else {
+            app.show_toast("Vault not available", ToastLevel::Warning);
+        }
+        return None;
+    }
+    if cmd == "/vault_list" {
+        if let Some(v) = vault.as_ref() {
+            app.vault_files = v.list_files_with_sizes();
+            let names: Vec<String> = app.vault_files.iter().map(|(n, _)| n.clone()).collect();
+            app.add_msg("SYSTEM".into(), format!("Vault contents: `{:?}`", names));
+        } else {
+            app.show_toast("Vault not available", ToastLevel::Warning);
+        }
+        return None;
+    }
+    if let Some(target) = cmd.strip_prefix("/kick ") {
+        let target = target.trim().trim_start_matches('@');
+        if !target.is_empty() {
+            if let Some(ref tx) = net_tx {
+                let _ = tx
+                    .send(NetCommand::Send(WireMessage::AdminCommand {
+                        command: "kick".into(),
+                        target: target.into(),
+                    }))
+                    .await;
+            }
+        }
+        return None;
+    }
+    if let Some(target) = cmd.strip_prefix("/ban ") {
+        let target = target.trim().trim_start_matches('@');
+        if !target.is_empty() {
+            if let Some(ref tx) = net_tx {
+                let _ = tx
+                    .send(NetCommand::Send(WireMessage::AdminCommand {
+                        command: "ban".into(),
+                        target: target.into(),
+                    }))
+                    .await;
+            }
+        }
+        return None;
+    }
+    if cmd == "/voice_sim" {
+        app.add_log("Encoding simulated voice packet...".into());
+        let pcm = simulate_audio_capture();
+        if let Ok(encoded) = encode_voice_frame(&pcm) {
+            let len = encoded.len();
+            if let Some(ref tx) = net_tx {
+                let _ = tx
+                    .send(NetCommand::Send(WireMessage::VoicePacket { data: encoded }))
+                    .await;
+            }
+            app.show_toast(format!("Sent voice frame ({} B)", len), ToastLevel::Info);
+        }
+        return None;
+    }
+
+    // Standard outgoing message — honors Composer Mode Chips (`anon_mode`, `composer_ttl`),
+    // active quoted Reply Banner (`reply_to`), and automatic `@DM` room routing!
+    let active_reply = app.reply_to.take();
+    app.reply_to_id = None;
+    let active_ttl = app.composer_ttl;
+    let active_target = app.active_target.clone();
+
+    if app.anon_mode {
+        let wire_body = encode_reply_wire_content(active_reply.as_ref(), cmd);
+        let my_seed: [u8; 32] = rand::random();
+        let my_pk = isotope_crypto::derive_ring_public_key(&my_seed);
+        let mut ring_vecs = vec![my_pk];
+        for _ in 0..app.peers.len().max(2) {
+            ring_vecs.push(RingKeypair::generate().public.to_vec());
+        }
+        let sig = ring_sign(wire_body.as_bytes(), &my_seed, &ring_vecs);
+        if app.is_demo_mode {
+            let lid = app.next_local_id;
+            app.next_local_id += 1;
+            app.add_msg_in_room(
+                lid,
+                format!("Anonymous (1/{})", ring_vecs.len()),
+                cmd.to_string(),
+                MessageKind::AnonRing,
+                active_ttl,
+                active_target,
+                active_reply,
+            );
+        } else if let Some(ref tx) = net_tx {
+            let ring_keys: Vec<[u8; 32]> = ring_vecs
+                .iter()
+                .filter_map(|v| v.as_slice().try_into().ok())
+                .collect();
+            let _ = tx
+                .send(NetCommand::Send(WireMessage::AnonRingMessage {
+                    id: 0,
+                    channel: app.group.clone(),
+                    payload: wire_body.as_bytes().to_vec(),
+                    ring_keys,
+                    signature: sig,
+                    timestamp: Utc::now(),
+                }))
+                .await;
+        } else {
+            app.show_toast("Not connected yet — anonymous frame not sent", ToastLevel::Warning);
+        }
+        app.show_toast("Dispatched Ristretto255 ring-signed anonymous frame", ToastLevel::Success);
+        return None;
+    }
+
+    if let ConversationTarget::Direct(peer) = active_target.clone() {
+        let wire_body = encode_reply_wire_content(active_reply.as_ref(), cmd);
+        let local_id = app.next_local_id;
+        app.next_local_id += 1;
+        if let Some(ref tx) = net_tx {
+            let _ = tx
+                .send(NetCommand::Send(WireMessage::DirectMessage {
+                    id: local_id,
+                    sender: app.username.clone(),
+                    target: peer.clone(),
+                    content: wire_body,
+                    timestamp: Utc::now(),
+                    ttl: active_ttl,
+                }))
+                .await;
+        }
+        app.add_msg_in_room(
+            local_id,
+            app.username.clone(),
+            cmd.to_string(),
+            MessageKind::DirectMessage,
+            active_ttl,
+            ConversationTarget::Direct(peer.clone()),
+            active_reply,
+        );
+        if app.is_demo_mode {
+            app.mark_read(local_id, peer.clone());
+            let reply_tx = ev_tx.clone();
+            let echo_preview: String = cmd.chars().take(60).collect();
+            let reply_id = rand::thread_rng().gen_range(100..999);
+            let peer_clone = peer.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(600)).await;
+                let _ = reply_tx
+                    .send(NetEvent::Message(WireMessage::DirectMessage {
+                        id: reply_id,
+                        sender: peer_clone,
+                        target: "You".into(),
+                        content: format!("E2EE DM ack: *\"{}\"*", echo_preview),
+                        timestamp: Utc::now(),
+                        ttl: active_ttl,
+                    }))
+                    .await;
+            });
+        }
+        return None;
+    }
+
+    // Channel message (explicitly scoped to active channel + supports channel Self-Destruct TTL!)
+    let active_channel_name = active_target
+        .channel_name()
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| app.group.clone());
+    if app.is_demo_mode {
+        let id = app.next_local_id;
+        app.next_local_id += 1;
+        app.add_msg_in_room(
+            id,
+            app.username.clone(),
+            cmd.to_string(),
+            MessageKind::Normal,
+            active_ttl,
+            active_target,
+            active_reply,
+        );
+        app.mark_read(id, "Cipher".into());
+        let reply_tx = ev_tx.clone();
+        let echo_preview: String = cmd.chars().take(60).collect();
+        let reply_id = rand::thread_rng().gen_range(100..999);
+        let reply_ch = active_channel_name.clone();
+        tokio::spawn(async move {
+            let _ = reply_tx
+                .send(NetEvent::Message(WireMessage::Typing {
+                    user: "Cipher".into(),
+                    is_typing: true,
+                }))
+                .await;
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            let _ = reply_tx
+                .send(NetEvent::Message(WireMessage::Typing {
+                    user: "Cipher".into(),
+                    is_typing: false,
+                }))
+                .await;
+            let _ = reply_tx
+                .send(NetEvent::Message(WireMessage::Chat {
+                    id: reply_id,
+                    channel: reply_ch,
+                    sender: "Cipher".into(),
+                    content: format!("Copy that — received encrypted payload: *\"{}\"*", echo_preview),
+                    timestamp: Utc::now(),
+                    ttl: active_ttl,
+                }))
+                .await;
+        });
+    } else if let Some(ref tx) = net_tx {
+        let wire_body = encode_reply_wire_content(active_reply.as_ref(), cmd);
+        let _ = tx
+            .send(NetCommand::Send(WireMessage::Chat {
+                id: 0,
+                channel: active_channel_name,
+                sender: app.username.clone(),
+                content: wire_body,
+                timestamp: Utc::now(),
+                ttl: active_ttl,
+            }))
+            .await;
+    } else {
+        app.show_toast("Not connected yet — message not sent", ToastLevel::Warning);
+    }
+
+    None
+}
+
