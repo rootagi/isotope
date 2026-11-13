@@ -94,3 +94,9 @@ struct ActiveDownload {
     chunks: HashMap<u32, Vec<u8>>,
 }
 
+struct SharedTelemetry {
+    tx_bytes: AtomicU64,
+    rx_bytes: AtomicU64,
+    cover_enabled: AtomicBool,
+}
+
