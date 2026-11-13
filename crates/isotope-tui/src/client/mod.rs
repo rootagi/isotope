@@ -264,3 +264,147 @@ pub async fn run_interactive(data_dir: PathBuf) -> Result<()> {
     }
 }
 
+pub async fn run(
+    address: String,
+    username: String,
+    peer_fp: String,
+    proxy: String,
+    identity: String,
+    group: String,
+    temp: bool,
+    direct: bool,
+) -> Result<()> {
+    set_panic_hook();
+
+    let (host, port) = parse_target_address(&address, direct)?;
+    let proxies = if direct {
+        vec![]
+    } else {
+        parse_proxy_chain(&proxy)?
+    };
+
+    // Ephemeral mode never touches disk for identity or vault!
+    let (id, user_pass, created_duress_pass): (Identity, Option<Zeroizing<String>>, Option<Zeroizing<String>>) =
+        if temp {
+            (Identity::generate("temp")?, None, None)
+        } else {
+            let path = Path::new(&identity);
+            if path.exists() {
+                println!("Enter identity password:");
+                let pass = Zeroizing::new(rpassword::read_password()?);
+                let loaded_id = Identity::load(&identity, &pass)?;
+                (loaded_id, Some(pass), None)
+            } else {
+                println!("Identity file not found. Creating dual-slot identity.");
+                println!("Set REAL password (min 8 chars, 1 uppercase, 1 digit):");
+                let pass_ops = Zeroizing::new(rpassword::read_password()?);
+                validate_password(&pass_ops)?;
+                println!("Set DURESS password (distinct decoy password, same rules):");
+                let pass_casual = Zeroizing::new(rpassword::read_password()?);
+                validate_password(&pass_casual)?;
+
+                Identity::setup_dual(&identity, &pass_ops, &pass_casual)?;
+                println!("Dual-slot identity created. Logging in with REAL profile...");
+                let loaded_id = Identity::load(&identity, &pass_ops)?;
+                (loaded_id, Some(pass_ops), Some(pass_casual))
+            }
+        };
+
+    let mut app = AppState::new(
+        username.clone(),
+        id.fingerprint()[..8.min(id.fingerprint().len())].to_string(),
+        group.clone(),
+    );
+    app.status = "CONNECTING...".to_string();
+    app.encryption_level = "NOISE_XX".to_string();
+    app.is_direct_mode = direct;
+    app.is_temp_mode = temp;
+    app.dashboard_state.proxy_hops = proxies.len().max(1);
+    app.dashboard_state.tor_status = if direct {
+        "DIRECT".to_string()
+    } else {
+        "CONNECTING".to_string()
+    };
+
+    if temp {
+        app.add_log("Ephemeral (--temp) mode: zero-trace RAM identity; disk vault disabled.".to_string());
+        app.vault_volume_label = "EPHEMERAL (DISABLED)".to_string();
+    }
+
+    // Open or initialize dual-region HiddenVault in persistent mode
+    let vault_path = "isotope.vault";
+    let mut vault: Option<HiddenVault> = if temp {
+        None
+    } else if let Some(ref pass) = user_pass {
+        let opened = if !Path::new(vault_path).exists() {
+            if let Some(ref duress) = created_duress_pass {
+                // Outer = decoy (duress), Inner = real hidden volume!
+                HiddenVault::create(vault_path, duress, pass, DEFAULT_HIDDEN_VAULT_BLOCKS)
+            } else {
+                // Create standard single vault if identity already existed without a vault
+                isotope_vault::Vault::open(vault_path, pass).and_then(|_| HiddenVault::open(vault_path, pass))
+            }
+        } else {
+            HiddenVault::open(vault_path, pass)
+        };
+        match opened {
+            Ok(v) => {
+                app.vault_files = v.list_files_with_sizes();
+                app.vault_available = true;
+                app.vault_volume_label = if v.is_inner() {
+                    "HIDDEN VOLUME".to_string()
+                } else {
+                    "OUTER VOLUME".to_string()
+                };
+                app.add_log(format!(
+                    "Encrypted Vault unlocked ({}, {} files)",
+                    app.vault_volume_label,
+                    app.vault_files.len()
+                ));
+                Some(v)
+            }
+            Err(e) => {
+                app.vault_volume_label = "LOCKED".to_string();
+                app.add_log(format!("Vault unlock skipped: {}", e));
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    let telemetry = Arc::new(SharedTelemetry::new(app.settings.cover_traffic));
+    let (ev_tx, ev_rx) = mpsc::channel::<NetEvent>(256);
+
+    // Spawn non-blocking background connection & reconnect manager so the TUI never freezes
+    let id_arc = Arc::new(id);
+    let worker_handle = tokio::spawn(network_worker(
+        host,
+        port,
+        proxies,
+        direct,
+        username.clone(),
+        group.clone(),
+        peer_fp,
+        id_arc,
+        telemetry.clone(),
+        ev_tx.clone(),
+    ));
+
+    let res = run_tui_loop(
+        &mut app,
+        &mut vault,
+        Some(telemetry),
+        ev_tx,
+        ev_rx,
+        &identity,
+    )
+    .await;
+
+    worker_handle.abort();
+    app.clear_vault_live_preview();
+    app.vault_preview = None;
+    drop(vault);
+    res.map(|_| ())
+}
+
