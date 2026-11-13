@@ -110,3 +110,20 @@ impl SharedTelemetry {
     }
 }
 
+/// Real OS process resident set size (RSS) in MiB.
+fn read_process_rss_mb() -> f64 {
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(statm) = fs::read_to_string("/proc/self/statm") {
+            if let Some(rss_pages) = statm.split_whitespace().nth(1).and_then(|s| s.parse::<u64>().ok()) {
+                return (rss_pages * 4096) as f64 / (1024.0 * 1024.0);
+            }
+        }
+        0.0
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        0.0
+    }
+}
+
