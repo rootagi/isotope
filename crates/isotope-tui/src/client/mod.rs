@@ -127,3 +127,15 @@ fn read_process_rss_mb() -> f64 {
     }
 }
 
+fn restore_terminal<W: std::io::Write>(writer: &mut W) {
+    let _ = disable_raw_mode();
+    let _ = execute!(
+        writer,
+        EndSynchronizedUpdate,
+        DisableBracketedPaste,
+        DisableMouseCapture,
+        LeaveAlternateScreen,
+        cursor::Show
+    );
+}
+
