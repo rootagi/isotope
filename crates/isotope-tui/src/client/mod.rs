@@ -66,3 +66,10 @@ use zeroize::Zeroizing;
 
 const MAX_FILE_SIZE: u64 = 10 * 1024 * 1024;
 
+/// Commands sent from the UI thread to the background network worker.
+enum NetCommand {
+    Send(WireMessage),
+    ForceRekey,
+    Shutdown,
+}
+
