@@ -2711,3 +2711,447 @@ fn rect_contains(rect: Option<ratatui::layout::Rect>, col: u16, row: u16) -> boo
     })
 }
 
+fn handle_mouse_event(
+    app: &mut AppState,
+    me: MouseEvent,
+    scroll_norm: &mut ScrollNormalizer,
+) -> MouseOutcome {
+    let col = me.column;
+    let row = me.row;
+    let now = Instant::now();
+
+    match me.kind {
+        MouseEventKind::Moved => {
+            app.mouse_pos = Some((col, row));
+            if app.slash_dropdown.open {
+                app.slash_dropdown.hovered = app.slash_dropdown.hit_test(col, row);
+            }
+            MouseOutcome::Redraw
+        }
+        MouseEventKind::ScrollUp => {
+            match app.active_modal {
+                ActiveModal::Help => app.help_scroll = app.help_scroll.saturating_sub(2),
+                ActiveModal::MessageInspect => app.inspect_scroll = app.inspect_scroll.saturating_sub(2),
+                ActiveModal::None
+                    if app.current_tab == Tab::Comms
+                        && app.slash_dropdown.open
+                        && app.slash_dropdown.contains_point(col, row) =>
+                {
+                    app.slash_dropdown.move_up();
+                }
+                ActiveModal::None if app.current_tab == Tab::Comms => {
+                    let delta = scroll_norm.on_wheel(-1, now);
+                    app.scroll_lines(delta.min(-1));
+                }
+                ActiveModal::None if app.current_tab == Tab::Vault => app.vault_navigate(true),
+                _ => return MouseOutcome::Noop,
+            }
+            MouseOutcome::Redraw
+        }
+        MouseEventKind::ScrollDown => {
+            match app.active_modal {
+                ActiveModal::Help => app.help_scroll = app.help_scroll.saturating_add(2),
+                ActiveModal::MessageInspect => app.inspect_scroll = app.inspect_scroll.saturating_add(2),
+                ActiveModal::None
+                    if app.current_tab == Tab::Comms
+                        && app.slash_dropdown.open
+                        && app.slash_dropdown.contains_point(col, row) =>
+                {
+                    app.slash_dropdown.move_down();
+                }
+                ActiveModal::None if app.current_tab == Tab::Comms => {
+                    let delta = scroll_norm.on_wheel(1, now);
+                    app.scroll_lines(delta.max(1));
+                }
+                ActiveModal::None if app.current_tab == Tab::Vault => app.vault_navigate(false),
+                _ => return MouseOutcome::Noop,
+            }
+            MouseOutcome::Redraw
+        }
+        MouseEventKind::Down(MouseButton::Left) => {
+            // 1. Active Modal clicks (`[✗]`, outside to close, or settings row)
+            if app.active_modal != ActiveModal::None {
+                if app.hit_areas.modal_hits.clicked_close(col, row)
+                    || app.hit_areas.modal_hits.clicked_outside(col, row)
+                {
+                    if app.active_modal == ActiveModal::VaultPreview {
+                        app.vault_preview = None;
+                    }
+                    app.active_modal = ActiveModal::None;
+                    return MouseOutcome::Redraw;
+                }
+                if app.active_modal == ActiveModal::Settings {
+                    for (idx, rect) in app.settings_row_rects.clone().iter().enumerate() {
+                        if rect.width > 0 && col >= rect.x && col < rect.right() && row == rect.y {
+                            app.settings_selected = idx;
+                            if let Some(msg) = step_setting(app, idx, true) {
+                                app.show_toast(msg, ToastLevel::Info);
+                            }
+                            return MouseOutcome::Redraw;
+                        }
+                    }
+                }
+                if app.active_modal == ActiveModal::PinnedDrawer {
+                    for (mid, rect) in app.hit_areas.pinned_row_rects.clone() {
+                        if rect.width > 0 && col >= rect.x && col < rect.right() && row == rect.y {
+                            app.active_modal = ActiveModal::None;
+                            if app.jump_to_message_id(mid) {
+                                app.show_toast(
+                                    format!("Jumped to pinned message #{mid}"),
+                                    ToastLevel::Info,
+                                );
+                            }
+                            return MouseOutcome::Redraw;
+                        }
+                    }
+                }
+                return MouseOutcome::Noop;
+            }
+
+            // 2. Top Bar Tab & `[Ctrl+K]` Quick Switcher Clicks
+            for (tab, rect) in app.hit_areas.tab_rects {
+                if rect.width > 0 && col >= rect.x && col < rect.right() && row == rect.y {
+                    app.set_tab(tab);
+                    return MouseOutcome::Redraw;
+                }
+            }
+            if rect_contains(app.hit_areas.palette_btn, col, row) {
+                app.open_command_palette();
+                return MouseOutcome::Redraw;
+            }
+
+            // 3. Split-Pane Vault Studio Clicks
+            if app.current_tab == Tab::Vault {
+                if rect_contains(app.hit_areas.vault_sys_toggle_btn, col, row) {
+                    app.vault_show_system_files = !app.vault_show_system_files;
+                    app.vault_confirm_delete = None;
+                    app.vault_state.select(Some(0));
+                    app.clear_vault_live_preview();
+                    app.show_toast(
+                        if app.vault_show_system_files {
+                            "Showing internal Vault system files (protected)"
+                        } else {
+                            "Hiding internal Vault system files"
+                        },
+                        ToastLevel::Info,
+                    );
+                    return MouseOutcome::Redraw;
+                }
+                if rect_contains(app.hit_areas.vault_add_btn, col, row) {
+                    if app.vault_available && !app.is_demo_mode {
+                        app.open_browser(true);
+                    } else {
+                        app.show_toast("Vault write unavailable in ephemeral/demo mode", ToastLevel::Warning);
+                    }
+                    return MouseOutcome::Redraw;
+                }
+                if rect_contains(app.hit_areas.vault_mode_btn, col, row) {
+                    let next_lbl = if let Some(ref mut prev) = app.vault_live_preview {
+                        prev.mode = prev.mode.next();
+                        prev.scroll = 0;
+                        Some(prev.mode.label())
+                    } else {
+                        None
+                    };
+                    if let Some(lbl) = next_lbl {
+                        app.show_toast(format!("Preview mode: {lbl}"), ToastLevel::Info);
+                    }
+                    return MouseOutcome::Redraw;
+                }
+                if rect_contains(app.hit_areas.vault_extract_btn, col, row) {
+                    if let Some(name) = app.selected_vault_file() {
+                        return MouseOutcome::RunCommand(format!("/vault_get {name}"));
+                    }
+                }
+                if rect_contains(app.hit_areas.vault_shred_btn, col, row) {
+                    if let Some(name) = app.selected_vault_file() {
+                        if isotope_vault::is_protected_vault_entry(&name) {
+                            app.vault_confirm_delete = None;
+                            app.show_toast(
+                                format!("Protected ISOTOPE system file '{name}' cannot be shredded"),
+                                ToastLevel::Error,
+                            );
+                            return MouseOutcome::Redraw;
+                        } else if app.vault_confirm_delete.as_deref() == Some(name.as_str()) {
+                            app.vault_confirm_delete = None;
+                            return MouseOutcome::RunCommand(format!("/vault_del {name}"));
+                        } else {
+                            app.vault_confirm_delete = Some(name.clone());
+                            app.show_toast(
+                                format!("Click Shred or press 'd' again to shred '{name}'"),
+                                ToastLevel::Warning,
+                            );
+                            return MouseOutcome::Redraw;
+                        }
+                    }
+                }
+                for (vis_idx, rect) in app.hit_areas.vault_row_rects.clone() {
+                    if col >= rect.x && col < rect.right() && row == rect.y {
+                        app.vault_state.select(Some(vis_idx));
+                        app.vault_confirm_delete = None;
+                        return MouseOutcome::Redraw;
+                    }
+                }
+                return MouseOutcome::Noop;
+            }
+
+            if app.current_tab != Tab::Comms {
+                return MouseOutcome::Noop;
+            }
+
+            // 4. Unified Slash / User-Arg / `@mention` Dropdown Click
+            if app.slash_dropdown.open {
+                if let Some(idx) = app.slash_dropdown.hit_test(col, row) {
+                    app.slash_dropdown.selected = idx;
+                    let current = app.composer.value();
+                    if let Some((new_text, _)) = app.slash_dropdown.apply_selected(&current) {
+                        app.composer.set_text(&new_text);
+                        app.refresh_composer_dropdown();
+                        app.focus = Focus::Input;
+                    }
+                    return MouseOutcome::Redraw;
+                }
+            }
+
+            // 5. Sidebar Clicks (`#channels`, `[x]` leave button, `[+]` join button, `@DM` peers)
+            if rect_contains(app.hit_areas.join_channel_btn, col, row) {
+                app.inline_search_open = false;
+                app.selected_msg_index = None;
+                app.focus = Focus::Input;
+                app.composer.set_text("/join ");
+                app.slash_dropdown.open = false;
+                return MouseOutcome::Redraw;
+            }
+            for (ch, rect) in app.hit_areas.channel_close_rects.clone() {
+                if col >= rect.x && col < rect.right() && row == rect.y {
+                    return MouseOutcome::RunCommand(format!("/leave {ch}"));
+                }
+            }
+            for (ch, rect) in app.hit_areas.channel_rects.clone() {
+                if col >= rect.x && col < rect.right() && row == rect.y {
+                    app.switch_channel(&ch);
+                    app.focus = Focus::Input;
+                    return MouseOutcome::Redraw;
+                }
+            }
+            for (peer, rect) in app.hit_areas.dm_rects.clone() {
+                if col >= rect.x && col < rect.right() && row == rect.y {
+                    app.open_dm(&peer);
+                    app.focus = Focus::Input;
+                    return MouseOutcome::Redraw;
+                }
+            }
+
+            // 6. Room Header Quick Buttons (`◆ N pinned`, `[⌕ Ctrl+F]`, `[◆ Verify]`, `[Lock]`)
+            if rect_contains(app.hit_areas.room_pinned_btn, col, row) {
+                app.pinned_drawer_selected = 0;
+                app.active_modal = ActiveModal::PinnedDrawer;
+                return MouseOutcome::Redraw;
+            }
+            if rect_contains(app.hit_areas.room_search_btn, col, row) {
+                if app.inline_search_open {
+                    app.close_inline_search();
+                } else {
+                    app.open_inline_search();
+                }
+                return MouseOutcome::Redraw;
+            }
+            if rect_contains(app.hit_areas.room_verify_btn, col, row) {
+                let target_peer = app
+                    .active_target
+                    .peer_name()
+                    .map(|s| s.to_string())
+                    .or_else(|| app.peers.first().cloned());
+                if let Some(peer) = target_peer {
+                    return MouseOutcome::RunCommand(format!("/verify {peer}"));
+                } else {
+                    app.show_toast("No peers online to verify", ToastLevel::Warning);
+                    return MouseOutcome::Redraw;
+                }
+            }
+            if rect_contains(app.hit_areas.room_lock_btn, col, row) {
+                app.clear_vault_live_preview();
+                app.vault_preview = None;
+                return MouseOutcome::LockAndSwitchHub;
+            }
+
+            // 7. Inline Search Bar Buttons (`[Scope ▾]`, `[↑ Prev]`, `[↓ Next]`, `[✗ Esc]`)
+            if app.inline_search_open {
+                if rect_contains(app.hit_areas.search_scope_btn, col, row) {
+                    app.inline_search_scope = app.inline_search_scope.next();
+                    let q = app.inline_search_query.clone();
+                    app.perform_search(q);
+                    return MouseOutcome::Redraw;
+                }
+                if rect_contains(app.hit_areas.search_prev_btn, col, row) {
+                    app.prev_match();
+                    return MouseOutcome::Redraw;
+                }
+                if rect_contains(app.hit_areas.search_next_btn, col, row) {
+                    app.next_match();
+                    return MouseOutcome::Redraw;
+                }
+                if rect_contains(app.hit_areas.search_close_btn, col, row) {
+                    app.close_inline_search();
+                    return MouseOutcome::Redraw;
+                }
+            }
+
+            // 8. Clickable `SelectionBox` Action Pills (`[a Accept] [y Copy] [r Reply] [e Edit] [x Del] [p Pin] [o Inspect]`)
+            if let Some(sel_idx) = app.selected_msg_index {
+                let pills = app.hit_areas.selection_pills;
+                if rect_contains(pills.accept_pill, col, row) {
+                    if let Some(fid) = app.messages.get(sel_idx).and_then(|m| m.file_offer_id) {
+                        app.selected_msg_index = None;
+                        app.focus = Focus::Input;
+                        return MouseOutcome::RunCommand(format!("/get {fid}"));
+                    }
+                }
+                if rect_contains(pills.edit_pill, col, row) {
+                    app.start_edit_message(sel_idx);
+                    return MouseOutcome::Redraw;
+                }
+                if rect_contains(pills.delete_pill, col, row) {
+                    if let Some(mid) = app.messages.get(sel_idx).map(|m| m.id) {
+                        return MouseOutcome::RunCommand(format!("/retract {mid}"));
+                    }
+                }
+                if rect_contains(pills.copy_pill, col, row) {
+                    if let Some(m) = app.messages.get(sel_idx) {
+                        let _ = crate::ui::terminal::copy_to_clipboard(&m.content);
+                        app.show_toast("Copied message to clipboard + OSC 52", ToastLevel::Success);
+                    }
+                    return MouseOutcome::Redraw;
+                }
+                if rect_contains(pills.reply_pill, col, row) {
+                    app.set_reply_to_message(sel_idx);
+                    return MouseOutcome::Redraw;
+                }
+                if rect_contains(pills.pin_pill, col, row) {
+                    if let Some(mid) = app.messages.get(sel_idx).map(|m| m.id) {
+                        return MouseOutcome::RunCommand(format!("/pin {mid}"));
+                    }
+                }
+                if rect_contains(pills.inspect_pill, col, row) {
+                    app.inspect_scroll = 0;
+                    app.active_modal = ActiveModal::MessageInspect;
+                    return MouseOutcome::Redraw;
+                }
+            }
+
+            // 9. Reply/Edit Banner `[Esc clear]` & Composer Mode Chips (`[◈ ANON] [◷ TTL] [+ File] [/ Cmds]`)
+            let chips = app.hit_areas.composer_chips;
+            if rect_contains(chips.reply_clear_btn, col, row) {
+                if app.editing_msg_id.is_some() {
+                    app.clear_editing();
+                    app.composer.clear();
+                } else {
+                    app.clear_reply_to();
+                }
+                return MouseOutcome::Redraw;
+            }
+            if rect_contains(chips.anon_chip, col, row) {
+                app.anon_mode = !app.anon_mode;
+                app.show_toast(
+                    if app.anon_mode {
+                        "Anonymous Ring Mode (Ristretto255 SAG): ON"
+                    } else {
+                        "Anonymous Ring Mode: OFF"
+                    },
+                    if app.anon_mode {
+                        ToastLevel::Success
+                    } else {
+                        ToastLevel::Info
+                    },
+                );
+                return MouseOutcome::Redraw;
+            }
+            if rect_contains(chips.ttl_chip, col, row) {
+                app.cycle_composer_ttl();
+                app.show_toast(
+                    format!("Self-Destruct TTL: {}", app.composer_ttl_label()),
+                    ToastLevel::Info,
+                );
+                return MouseOutcome::Redraw;
+            }
+            if rect_contains(chips.attach_chip, col, row) {
+                app.open_browser(false);
+                return MouseOutcome::Redraw;
+            }
+            if rect_contains(chips.cmds_chip, col, row) {
+                app.focus = Focus::Input;
+                app.selected_msg_index = None;
+                app.composer.set_text("/");
+                app.refresh_composer_dropdown();
+                return MouseOutcome::Redraw;
+            }
+
+            // 10. Scrollbar Click-to-Jump
+            if let Some(sb) = app.hit_areas.scrollbar_rect {
+                if col >= sb.x.saturating_sub(1)
+                    && col <= sb.right()
+                    && row >= sb.y
+                    && row < sb.bottom()
+                {
+                    let res = scrollbar_click_to_offset(
+                        row - sb.y,
+                        sb.height,
+                        app.hit_areas.chat_total_lines,
+                        app.hit_areas.chat_viewport_lines,
+                    );
+                    match res {
+                        ScrollbarClickResult::Top => {
+                            app.scroll_offset = 0;
+                            app.follow_tail = false;
+                        }
+                        ScrollbarClickResult::Bottom => app.jump_to_bottom(),
+                        ScrollbarClickResult::Offset(off) => {
+                            app.scroll_offset = off;
+                            app.follow_tail = false;
+                        }
+                    }
+                    return MouseOutcome::Redraw;
+                }
+            }
+
+            // 11. Click any quoted reply card -> jump straight to the original message!
+            for (parent_id, rect) in app.hit_areas.reply_jump_rects.clone() {
+                if col >= rect.x && col < rect.right() && row >= rect.y && row < rect.bottom() {
+                    if app.jump_to_message_id(parent_id) {
+                        app.show_toast(format!("Jumped to original message #{parent_id}"), ToastLevel::Info);
+                    } else {
+                        app.show_toast("Original message not in current buffer", ToastLevel::Warning);
+                    }
+                    return MouseOutcome::Redraw;
+                }
+            }
+
+            // 12. Click any rendered message -> enter Message Action Mode on that message!
+            for (msg_idx, rect) in app.hit_areas.message_rects.clone() {
+                if col >= rect.x && col < rect.right() && row >= rect.y && row < rect.bottom() {
+                    app.selected_msg_index = Some(msg_idx);
+                    app.focus = Focus::Chat;
+                    app.follow_tail = false;
+                    return MouseOutcome::Redraw;
+                }
+            }
+
+            // 12. Composer vs Chat Focus Click
+            let comp = app.hit_areas.composer_rect;
+            if col >= comp.x && col < comp.right() && row >= comp.y && row < comp.bottom() {
+                app.selected_msg_index = None;
+                app.inline_search_open = false;
+                app.focus = Focus::Input;
+                return MouseOutcome::Redraw;
+            }
+            let chat = app.hit_areas.chat_area;
+            if col >= chat.x && col < chat.right() && row >= chat.y && row < chat.bottom() {
+                app.focus = Focus::Chat;
+                return MouseOutcome::Redraw;
+            }
+            MouseOutcome::Noop
+        }
+        _ => MouseOutcome::Noop,
+    }
+}
+
