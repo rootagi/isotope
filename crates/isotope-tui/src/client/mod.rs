@@ -1,1 +1,66 @@
 pub mod panic;
+pub mod voice;
+
+use isotope_crypto::defaults::HANDSHAKE_TIMEOUT_SEC;
+use isotope_crypto::{BehaviorProfile, Identity, NoiseSession, validate_password};
+use isotope_net::{
+    connect_multi_hop, parse_proxy_chain, parse_target_address, read_packet, write_packet_as_client,
+};
+use isotope_protocol::{IsotopePacket, SignalType, WireMessage};
+use crate::ui::render::draw_ui;
+use crate::ui::sync_render::{draw_synced, CursorTracker, ScrollNormalizer};
+use crate::ui::widgets::logo::shimmer_frame;
+use crate::ui::widgets::palette::PaletteAction;
+use crate::ui::widgets::scrollbar::{scrollbar_click_to_offset, ScrollbarClickResult};
+use crate::ui::widgets::settings_modal::{step_setting, SETTINGS_COUNT};
+use crate::ui::widgets::shortcuts_bar::PendingConfirmKind;
+use crate::ui::widgets::toast::ToastLevel;
+use crate::ui::widgets::vault_preview::{SafetyVerifyModalState, VaultPreviewState};
+use crate::ui::wizards::auth::{run_auth_wizard, AuthOutcome};
+use crate::ui::app::{decode_reply_wire_content, encode_reply_wire_content};
+use crate::ui::{
+    ActiveModal, AppState, ConversationTarget, Focus, MessageKind, SearchScope, Tab, ThemeKind,
+};
+use isotope_crypto::{
+    ring_sign, split_secret, RecoveryShard, RingKeypair, SafetyNumber, TrustState,
+};
+use isotope_vault::{HiddenVault, TransportKind, DEFAULT_HIDDEN_VAULT_BLOCKS};
+
+use panic::{expand_path, nuke_everything, sanitize_filename, set_panic_hook};
+use voice::{decode_voice_frame, encode_voice_frame, simulate_audio_capture};
+
+use anyhow::{bail, Result};
+use base64::prelude::*;
+use blake3::Hasher;
+use chrono::Utc;
+use crossterm::{
+    cursor,
+    event::{
+        DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+        Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
+        MouseEventKind,
+    },
+    execute,
+    terminal::{
+        disable_raw_mode, enable_raw_mode, EndSynchronizedUpdate, EnterAlternateScreen,
+        LeaveAlternateScreen,
+    },
+};
+use futures_util::StreamExt;
+use pqcrypto_kyber::kyber1024::*;
+use pqcrypto_traits::kem::{Ciphertext, PublicKey, SharedSecret};
+use rand::Rng;
+use ratatui::{backend::CrosstermBackend, Terminal};
+use snow::Builder;
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::net::TcpStream;
+use tokio::sync::mpsc;
+use tokio::time::timeout;
+use zeroize::Zeroizing;
+
