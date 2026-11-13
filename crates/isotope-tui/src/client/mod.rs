@@ -602,3 +602,33 @@ fn demo_vault_sample_bytes(fname: &str) -> Vec<u8> {
     }
 }
 
+/// Synchronize the Split-Pane Vault Studio right-pane live RAM preview whenever the
+/// selected Vault file changes. Automatically zeroizes previous RAM buffers on Drop.
+fn sync_vault_live_preview(app: &mut AppState, vault: &mut Option<HiddenVault>) {
+    if app.current_tab != Tab::Vault {
+        if app.vault_live_preview.is_some() {
+            app.clear_vault_live_preview();
+        }
+        return;
+    }
+    let selected = app.selected_vault_file();
+    if selected == app.vault_preview_filename {
+        return;
+    }
+    // Drop & zeroize previous buffer first
+    app.vault_live_preview = None;
+    app.vault_preview_filename = selected.clone();
+
+    let Some(fname) = selected else {
+        return;
+    };
+    if let Some(v) = vault.as_mut() {
+        if let Ok(bytes) = v.read_file(&fname) {
+            app.vault_live_preview = Some(VaultPreviewState::new(fname, bytes));
+        }
+    } else if app.is_demo_mode {
+        let bytes = demo_vault_sample_bytes(&fname);
+        app.vault_live_preview = Some(VaultPreviewState::new(fname, bytes));
+    }
+}
+
