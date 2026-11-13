@@ -416,3 +416,153 @@ pub async fn run_demo(username: String, group: String) -> Result<()> {
     Ok(())
 }
 
+async fn run_demo_inner(username: String, group: String) -> Result<LoopExit> {
+    set_panic_hook();
+
+    let id = Identity::generate("demo")?;
+    let mut app = AppState::new(
+        username.clone(),
+        id.fingerprint()[..8].to_string(),
+        group.clone(),
+    );
+    app.is_demo_mode = true;
+    app.is_temp_mode = true;
+    app.status = "ONLINE".to_string();
+    app.encryption_level = "KYBER-1024".to_string();
+    app.peers = vec!["Cipher".into(), "Valkyrie".into(), "Nyx".into()];
+    app.dashboard_state.rekey_epoch = 3;
+    app.dashboard_state.msgs_until_rekey = 84;
+    app.dashboard_state.tor_status = "SIMULATED".to_string();
+    app.vault_volume_label = "DEMO HIDDEN VOLUME".to_string();
+    app.vault_available = true;
+    app.vault_files = vec![
+        ("kyber-audit-report.md".into(), 48_910),
+        ("exfil-coordinates.enc".into(), 14_320),
+        ("recovery-shards.bin".into(), 4_096),
+    ];
+    app.vault_state.select(Some(0));
+    app.add_log("ISOTOPE v6.1.0 Fluid Workspace Demo initialized (offline simulation).".into());
+    app.add_log("Zero-Knowledge E2EE · Noise_XX + Kyber-1024 + Double Ratchet active (Epoch #3).".into());
+    app.add_log("Try Ctrl+K (Switch), Ctrl+F (Search), Ctrl+E (Anon), Ctrl+B (Sidebar), Alt+2 (Vault Studio).".into());
+    app.channels = vec![group.clone(), "ops".into(), "cryptography".into()];
+    app.active_target = ConversationTarget::Channel(group.clone());
+
+    // Pre-seed a background channel message so unread badge shows immediately
+    let bg_id = app.next_local_id;
+    app.next_local_id += 1;
+    app.add_msg_in_room(
+        bg_id,
+        "Valkyrie".into(),
+        "Ops brief ready: Kyber-1024 ratchet rotated cleanly across 3 relays.".into(),
+        MessageKind::Normal,
+        None,
+        ConversationTarget::Channel("ops".into()),
+        None,
+    );
+
+    let (ev_tx, ev_rx) = mpsc::channel::<NetEvent>(256);
+    let demo_tx = ev_tx.clone();
+    let demo_group = group.clone();
+    let demo_handle = tokio::spawn(async move {
+        let script = [
+            (
+                450u64,
+                Some("Cipher"),
+                1u64,
+                "Cipher",
+                "Zero-knowledge E2EE tunnel online on **Epoch #3**. Security matrix:\n\n| Layer | Primitive | Status |\n|---|---|---|\n| Transport | `Noise_XX + Kyber-1024` | Active |\n| DM E2EE | `PQXDH + Double Ratchet` | Verified |\n| Anon | `Ristretto255 SAG Ring` | Ready |",
+                None,
+            ),
+            (
+                1800u64,
+                Some("Valkyrie"),
+                2u64,
+                "Valkyrie",
+                "Verified the GF(256) Shamir polynomial $f(x) = s + \\sum_{i=1}^{k-1} a_i x^i$ and Dual-Region `HiddenVault`.\n```rust\nfn ratchet_pq(chain: &[u8; 32], ss: &[u8], epoch: u64) -> [u8; 32] {\n    let mut h = blake3::Hasher::new();\n    h.update(b\"ISOTOPE_PQ_CHAIN_V6\");\n    h.update(chain);\n    h.update(ss);\n    *h.finalize().as_bytes()\n}\n```",
+                None,
+            ),
+            (
+                2200u64,
+                Some("Nyx"),
+                3u64,
+                "Nyx",
+                "\x1eREPLY|2|Valkyrie|Verified the GF(256) Shamir polynomial and Dual-Region HiddenVault.\x1eTry **`Ctrl+K`** (Quick Switcher), **`Ctrl+F`** (Inline Search), **`Ctrl+E`** (Anon Ring Mode), **`Ctrl+B`** (Zen Sidebar), or click the quoted reply card above (or press **`g`**) to jump straight to Valkyrie's original message!",
+                None,
+            ),
+            (
+                1600u64,
+                None,
+                4u64,
+                "Cipher",
+                "Burn-after-reading check: this DM auto-shreds in 90 seconds.",
+                Some(90u64),
+            ),
+        ];
+
+        for (delay_ms, typing_user, id, sender, text, ttl) in script {
+            if let Some(u) = typing_user {
+                let _ = demo_tx
+                    .send(NetEvent::Message(WireMessage::Typing {
+                        user: u.to_string(),
+                        is_typing: true,
+                    }))
+                    .await;
+            }
+            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+            if let Some(u) = typing_user {
+                let _ = demo_tx
+                    .send(NetEvent::Message(WireMessage::Typing {
+                        user: u.to_string(),
+                        is_typing: false,
+                    }))
+                    .await;
+            }
+            if let Some(secs) = ttl {
+                let _ = demo_tx
+                    .send(NetEvent::Message(WireMessage::DirectMessage {
+                        id,
+                        sender: sender.to_string(),
+                        target: "You".to_string(),
+                        content: text.to_string(),
+                        timestamp: Utc::now(),
+                        ttl: Some(secs),
+                    }))
+                    .await;
+            } else {
+                let _ = demo_tx
+                    .send(NetEvent::Message(WireMessage::Chat {
+                        id,
+                        channel: demo_group.clone(),
+                        sender: sender.to_string(),
+                        content: text.to_string(),
+                        timestamp: Utc::now(),
+                        ttl: None,
+                    }))
+                    .await;
+            }
+        }
+
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        let _ = demo_tx
+            .send(NetEvent::Message(WireMessage::Reaction {
+                message_id: 2,
+                emoji: "◆".to_string(),
+                sender: "Cipher".to_string(),
+            }))
+            .await;
+        let _ = demo_tx
+            .send(NetEvent::Message(WireMessage::Reaction {
+                message_id: 2,
+                emoji: "✓".to_string(),
+                sender: "Nyx".to_string(),
+            }))
+            .await;
+    });
+
+    let mut no_vault: Option<HiddenVault> = None;
+    let res = run_tui_loop(&mut app, &mut no_vault, None, ev_tx, ev_rx, "").await;
+    demo_handle.abort();
+    app.clear_vault_live_preview();
+    res
+}
+
