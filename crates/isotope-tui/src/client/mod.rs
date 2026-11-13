@@ -139,3 +139,9 @@ fn restore_terminal<W: std::io::Write>(writer: &mut W) {
     );
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LoopExit {
+    Quit,
+    LockAndSwitchHub,
+}
+
