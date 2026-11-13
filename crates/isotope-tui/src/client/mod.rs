@@ -566,3 +566,39 @@ async fn run_demo_inner(username: String, group: String) -> Result<LoopExit> {
     res
 }
 
+fn demo_vault_sample_bytes(fname: &str) -> Vec<u8> {
+    if fname.ends_with(".md") {
+        format!(
+            "# Post-Quantum Audit Report ({fname})\n\n\
+             - **Transport**: `Noise_XX + Kyber-1024`\n\
+             - **DM Layer**: `PQXDH + Double Ratchet`\n\
+             - **Vault Volume**: Dual-Region XChaCha20-Poly1305 (Zero-Disk RAM Preview)\n\n\
+             ```rust\n\
+             fn ratchet_pq(chain: &[u8; 32], ss: &[u8]) -> [u8; 32] {{\n\
+                 let mut h = blake3::Hasher::new();\n\
+                 h.update(b\"ISOTOPE_PQ_V6\");\n\
+                 h.update(chain);\n\
+                 h.update(ss);\n\
+                 *h.finalize().as_bytes()\n\
+             }}\n\
+             ```\n"
+        )
+        .into_bytes()
+    } else if fname.ends_with(".bin") {
+        // Structured binary header + shard bytes -> auto-opens in Hex Dump mode!
+        let mut raw = vec![0x49, 0x53, 0x4F, 0x54, 0x06, 0x01, 0x00, 0xFF];
+        for i in 0u8..120 {
+            raw.push(i.wrapping_mul(37).wrapping_add(0xA5));
+        }
+        raw
+    } else {
+        format!(
+            "ISOTOPE ENCRYPTED PAYLOAD: {fname}\n\
+             COORD: 64.1466 N, 21.9426 W\n\
+             RELAY: 3-hop Onion Circuit Verified\n\
+             STATUS: Decrypted strictly in zeroized RAM\n"
+        )
+        .into_bytes()
+    }
+}
+
