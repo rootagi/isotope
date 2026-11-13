@@ -408,3 +408,11 @@ pub async fn run(
     res.map(|_| ())
 }
 
+/// Launch a standalone offline showcase of the upgraded Fluid Workspace TUI with simulated
+/// peers, channels & DMs, smoothly streaming encrypted messages, Markdown/code blocks,
+/// Split-Pane Vault Studio live RAM preview, and live telemetry.
+pub async fn run_demo(username: String, group: String) -> Result<()> {
+    let _ = run_demo_inner(username, group).await?;
+    Ok(())
+}
+
