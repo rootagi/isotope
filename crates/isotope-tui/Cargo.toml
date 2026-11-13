@@ -1,0 +1,62 @@
+[package]
+name = "isotope-tui"
+version.workspace = true
+edition = "2021"
+license.workspace = true
+
+[features]
+default = []
+voice-opus = ["dep:audiopus"]
+
+[dependencies]
+anstyle = { workspace = true }
+anyhow = { workspace = true }
+audiopus = { workspace = true, optional = true }
+base64 = { workspace = true }
+bincode = { workspace = true }
+blake3 = { workspace = true }
+chrono = { workspace = true }
+crossterm = { workspace = true }
+dark-light = { workspace = true }
+dirs = { workspace = true }
+futures-util = { workspace = true }
+fuzzy-matcher = { workspace = true }
+hex = { workspace = true }
+image = { workspace = true }
+isotope-crypto = { workspace = true }
+isotope-inline = { workspace = true }
+isotope-markdown = { workspace = true }
+isotope-net = { workspace = true }
+isotope-protocol = { workspace = true }
+isotope-server = { workspace = true }
+isotope-textarea = { workspace = true }
+isotope-vault = { workspace = true }
+libc = { workspace = true }
+linkify = { workspace = true }
+pqcrypto-kyber = { workspace = true }
+pqcrypto-traits = { workspace = true }
+pulldown-cmark = { workspace = true }
+qrcode = { workspace = true }
+rand = { workspace = true }
+ratatui = { workspace = true }
+ratatui-core = { workspace = true }
+rpassword = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+similar = { workspace = true }
+snow = { workspace = true }
+supports-color = { workspace = true }
+syntect = { workspace = true }
+textwrap = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tui-scrollbar = { workspace = true }
+unicode-bidi = { workspace = true }
+unicode-bidi-mirroring = { workspace = true }
+unicode-segmentation = { workspace = true }
+unicode-width = { workspace = true }
+uuid = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
