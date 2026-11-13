@@ -1093,3 +1093,362 @@ async fn network_worker(
     }
 }
 
+async fn run_tui_loop(
+    app: &mut AppState,
+    vault: &mut Option<HiddenVault>,
+    telemetry: Option<Arc<SharedTelemetry>>,
+    ev_tx: mpsc::Sender<NetEvent>,
+    mut ev_rx: mpsc::Receiver<NetEvent>,
+    identity_path: &str,
+) -> Result<LoopExit> {
+    enable_raw_mode()?;
+    let mut stdout = std::io::stdout();
+    execute!(
+        stdout,
+        EnterAlternateScreen,
+        EnableMouseCapture,
+        EnableBracketedPaste
+    )?;
+    let backend = CrosstermBackend::new(stdout);
+    let mut terminal = Terminal::new(backend)?;
+
+    let mut cursor_tracker = CursorTracker::default();
+    let mut scroll_norm = ScrollNormalizer::new();
+    let mut event_stream = EventStream::new();
+
+    let mut net_tx: Option<mpsc::Sender<NetCommand>> = None;
+    let mut upload_queue: HashMap<u32, PathBuf> = HashMap::new();
+    let mut download_whitelist: HashSet<u32> = HashSet::new();
+    let mut pending_offers: HashMap<u32, (String, String, [u8; 32])> = HashMap::new();
+    let mut active_downloads: HashMap<u32, ActiveDownload> = HashMap::new();
+
+    let mut behavior = BehaviorProfile::new();
+    behavior.start_session();
+
+    let mut last_activity = Instant::now();
+    let mut last_typing_sent = Instant::now() - Duration::from_secs(10);
+    let mut last_telemetry_at = Instant::now();
+    let mut last_tx_bytes = 0u64;
+    let mut last_rx_bytes = 0u64;
+    let mut last_shimmer = shimmer_frame();
+
+    let mut dirty = true;
+    let mut quit = false;
+    let mut lock_and_switch = false;
+    let mut trigger_panic = false;
+    let mut kicked_exit = false;
+
+    // 60 FPS tick for smooth text reveal, animations, and telemetry
+    let mut anim_interval = tokio::time::interval(Duration::from_millis(16));
+    anim_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+    let mut drag_selection = crate::ui::selection::DragSelection::default();
+
+    while !quit {
+        if app.mouse_capture_dirty {
+            app.mouse_capture_dirty = false;
+            if app.settings.mouse_capture {
+                let _ = execute!(terminal.backend_mut(), EnableMouseCapture);
+            } else {
+                let _ = execute!(terminal.backend_mut(), DisableMouseCapture);
+            }
+        }
+
+        if let Some(ref tel) = telemetry {
+            tel.cover_enabled
+                .store(app.settings.cover_traffic, Ordering::Relaxed);
+        }
+
+        // Keep Split-Pane Vault Studio live RAM preview synced (auto-zeroizes on change/leave!)
+        sync_vault_live_preview(app, vault);
+
+        if dirty {
+            let mut cursor_pos = None;
+            let theme = app.theme;
+            draw_synced(&mut terminal, &mut cursor_tracker, None, |f| {
+                cursor_pos = draw_ui(f, app);
+                drag_selection.capture_buffer(f.buffer_mut());
+                if app.settings.auto_copy_select {
+                    drag_selection.render_highlight(f.buffer_mut(), &theme);
+                }
+                if let Some((cx, cy)) = cursor_pos {
+                    f.set_cursor_position((cx, cy));
+                }
+            })?;
+            dirty = false;
+        }
+
+        tokio::select! {
+            biased;
+
+            maybe_ev = event_stream.next() => {
+                let Some(Ok(ev)) = maybe_ev else { break };
+                last_activity = Instant::now();
+
+                match ev {
+                    Event::Resize(_, _) => {
+                        dirty = true;
+                    }
+                    Event::Paste(text) => {
+                        if app.active_modal == ActiveModal::None && app.current_tab == Tab::Comms {
+                            if app.inline_search_open {
+                                app.inline_search_query.push_str(text.trim());
+                                let q = app.inline_search_query.clone();
+                                app.perform_search(q);
+                            } else {
+                                app.selected_msg_index = None;
+                                app.focus = Focus::Input;
+                                app.composer.insert_paste(&text);
+                                app.refresh_composer_dropdown();
+                            }
+                            dirty = true;
+                        } else if app.active_modal == ActiveModal::None && app.current_tab == Tab::Vault && app.vault_filter_active {
+                            app.vault_filter.push_str(text.trim());
+                            app.vault_state.select(Some(0));
+                            dirty = true;
+                        } else if app.active_modal == ActiveModal::CommandPalette {
+                            app.palette.query.push_str(text.trim());
+                            app.palette.selected = 0;
+                            dirty = true;
+                        } else if app.active_modal == ActiveModal::HistorySearch {
+                            app.history_search.query.push_str(text.trim());
+                            app.history_search.selected = 0;
+                            dirty = true;
+                        }
+                    }
+                    Event::Mouse(me) => {
+                        if app.settings.auto_copy_select {
+                            if let Some(copied) = drag_selection.handle_mouse(me) {
+                                app.show_toast(
+                                    format!("Copied {} chars to clipboard", copied.chars().count()),
+                                    ToastLevel::Success,
+                                );
+                                dirty = true;
+                            } else if drag_selection.active {
+                                dirty = true;
+                            }
+                        }
+                        match handle_mouse_event(app, me, &mut scroll_norm) {
+                            MouseOutcome::Noop => {}
+                            MouseOutcome::Redraw => dirty = true,
+                            MouseOutcome::LockAndSwitchHub => {
+                                lock_and_switch = true;
+                                quit = true;
+                            }
+                            MouseOutcome::RunCommand(cmd) => {
+                                execute_command(
+                                    app,
+                                    &cmd,
+                                    vault,
+                                    &net_tx,
+                                    &ev_tx,
+                                    &mut upload_queue,
+                                    &mut download_whitelist,
+                                    &mut pending_offers,
+                                    &mut behavior,
+                                )
+                                .await;
+                                dirty = true;
+                            }
+                        }
+                    }
+                    Event::Key(key) if key.kind == KeyEventKind::Press || key.kind == KeyEventKind::Repeat => {
+                        let outcome = handle_key_event(
+                            app,
+                            key,
+                            vault,
+                            &net_tx,
+                            &ev_tx,
+                            &mut upload_queue,
+                            &mut download_whitelist,
+                            &mut pending_offers,
+                            &mut behavior,
+                            &mut last_typing_sent,
+                        ).await;
+
+                        match outcome {
+                            KeyOutcome::Redraw => dirty = true,
+                            KeyOutcome::Noop => {}
+                            KeyOutcome::Quit => {
+                                quit = true;
+                            }
+                            KeyOutcome::LockAndSwitchHub => {
+                                lock_and_switch = true;
+                                quit = true;
+                            }
+                            KeyOutcome::Panic => {
+                                trigger_panic = true;
+                                quit = true;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+
+            Some(net_ev) = ev_rx.recv() => {
+                dirty = true;
+                match net_ev {
+                    NetEvent::Status(s) => {
+                        app.status = s;
+                    }
+                    NetEvent::Encryption { level, epoch, msgs_until_rekey } => {
+                        app.encryption_level = level;
+                        app.dashboard_state.rekey_epoch = epoch;
+                        app.dashboard_state.msgs_until_rekey = msgs_until_rekey;
+                    }
+                    NetEvent::Log(l) => app.add_log(l),
+                    NetEvent::Toast(msg, level) => app.show_toast(msg, level),
+                    NetEvent::Connected { tx } => {
+                        net_tx = Some(tx);
+                        app.dashboard_state.tor_status = if app.is_direct_mode {
+                            "DIRECT".into()
+                        } else {
+                            "CONNECTED".into()
+                        };
+                    }
+                    NetEvent::Disconnected => {
+                        net_tx = None;
+                        if !app.is_demo_mode {
+                            app.status = "RECONNECTING...".into();
+                        }
+                    }
+                    NetEvent::RekeyCompleted { epoch } => {
+                        app.dashboard_state.rekey_epoch = epoch;
+                        app.dashboard_state.msgs_until_rekey = isotope_crypto::noise::REKEY_MESSAGE_THRESHOLD;
+                        app.add_log(format!("Kyber-1024 key rotation complete (Epoch #{})", epoch));
+                        app.show_toast(format!("Rekeyed Kyber-1024 · Epoch #{}", epoch), ToastLevel::Success);
+                    }
+                    NetEvent::Progress(name, pct) => {
+                        app.file_progress = Some((name, pct));
+                    }
+                    NetEvent::TransferComplete(name) => {
+                        app.file_progress = None;
+                        app.add_msg("SYSTEM".into(), format!("Transfer complete: **{}**", name));
+                        app.show_toast(format!("Sent {}", name), ToastLevel::Success);
+                    }
+                    NetEvent::Message(msg) => {
+                        if handle_wire_message(
+                            app,
+                            msg,
+                            &net_tx,
+                            &ev_tx,
+                            &mut upload_queue,
+                            &mut download_whitelist,
+                            &mut pending_offers,
+                            &mut active_downloads,
+                        ).await {
+                            kicked_exit = true;
+                            quit = true;
+                        }
+                    }
+                }
+            }
+
+            _ = anim_interval.tick() => {
+                let now = Instant::now();
+                app.tick = app.tick.wrapping_add(1);
+
+                // Dead Man's Switch (A2) — respects Settings timeout (0 = disabled)
+                if !app.is_demo_mode && app.settings.dead_man_secs > 0 {
+                    if last_activity.elapsed() > Duration::from_secs(app.settings.dead_man_secs) {
+                        trigger_panic = true;
+                        quit = true;
+                        continue;
+                    }
+                }
+
+                // Smooth text reveal advancement (60 FPS when animating)
+                if app.tick_reveals(now) {
+                    dirty = true;
+                }
+
+                // 12 FPS logo shimmer redraw when Hero card is visible
+                let cur_shimmer = shimmer_frame();
+                if cur_shimmer != last_shimmer {
+                    last_shimmer = cur_shimmer;
+                    if app.current_tab == Tab::Comms && app.active_room_message_indices().is_empty() {
+                        dirty = true;
+                    }
+                }
+
+                // Expire toasts, double-press banners, typing indicators, TTL messages
+                let before_msgs = app.messages.len();
+                let had_toast = app.toast.is_some();
+                let had_pending = app.pending_confirm.is_some();
+                app.expire_transient_ui();
+                if app.messages.len() != before_msgs
+                    || (had_toast && app.toast.is_none())
+                    || (had_pending && app.pending_confirm.is_none())
+                {
+                    dirty = true;
+                }
+
+                // Refresh real OS RSS + measured network throughput + clock once per second
+                if last_telemetry_at.elapsed() >= Duration::from_secs(1) {
+                    let dt = last_telemetry_at.elapsed().as_secs_f64().max(0.001);
+                    last_telemetry_at = now;
+                    app.dashboard_state.ram_usage_mb = read_process_rss_mb();
+
+                    if let Some(ref tel) = telemetry {
+                        let cur_tx = tel.tx_bytes.load(Ordering::Relaxed);
+                        let cur_rx = tel.rx_bytes.load(Ordering::Relaxed);
+                        app.dashboard_state.upload_bps = (cur_tx.saturating_sub(last_tx_bytes)) as f64 / dt;
+                        app.dashboard_state.download_bps = (cur_rx.saturating_sub(last_rx_bytes)) as f64 / dt;
+                        app.dashboard_state.total_tx_bytes = cur_tx;
+                        app.dashboard_state.total_rx_bytes = cur_rx;
+                        last_tx_bytes = cur_tx;
+                        last_rx_bytes = cur_rx;
+                    }
+
+                    let anomalies: Vec<String> = behavior
+                        .check_anomalies()
+                        .into_iter()
+                        .map(|a| a.to_string())
+                        .collect();
+                    if anomalies.len() > app.dashboard_state.anomalies.len() {
+                        if let Some(latest) = anomalies.last() {
+                            app.add_log(format!("ANOMALY (D1): {}", latest));
+                        }
+                    }
+                    app.dashboard_state.anomalies = anomalies;
+                    dirty = true;
+                }
+            }
+        }
+    }
+
+    behavior.end_session();
+
+    if trigger_panic {
+        if let Some(ref tx) = net_tx {
+            let _ = tx
+                .send(NetCommand::Send(WireMessage::Signal(SignalType::Duress)))
+                .await;
+            tokio::time::sleep(Duration::from_millis(120)).await;
+        }
+        restore_terminal(terminal.backend_mut());
+        if app.is_demo_mode {
+            println!("\n\x1b[33;1m[DEMO] Panic protocol simulated — no files were wiped.\x1b[0m");
+        } else {
+            println!("\n\x1b[31;1m[!] PANIC PROTOCOL TRIGGERED. SHREDDING LOCAL DATA...\x1b[0m");
+            nuke_everything(identity_path);
+        }
+        return Ok(LoopExit::Quit);
+    }
+
+    if let Some(ref tx) = net_tx {
+        let _ = tx.send(NetCommand::Shutdown).await;
+    }
+
+    restore_terminal(terminal.backend_mut());
+    if kicked_exit {
+        println!("\n\x1b[31;1m[!] YOU HAVE BEEN KICKED BY AN ADMINISTRATOR.\x1b[0m");
+    }
+    if lock_and_switch {
+        Ok(LoopExit::LockAndSwitchHub)
+    } else {
+        Ok(LoopExit::Quit)
+    }
+}
+
