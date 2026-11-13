@@ -64,3 +64,5 @@ use tokio::sync::mpsc;
 use tokio::time::timeout;
 use zeroize::Zeroizing;
 
+const MAX_FILE_SIZE: u64 = 10 * 1024 * 1024;
+
