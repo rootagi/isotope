@@ -87,3 +87,10 @@ enum NetEvent {
     TransferComplete(String),
 }
 
+struct ActiveDownload {
+    name: String,
+    expected_hash: [u8; 32],
+    total_chunks: u32,
+    chunks: HashMap<u32, Vec<u8>>,
+}
+
