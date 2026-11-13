@@ -632,3 +632,464 @@ fn sync_vault_live_preview(app: &mut AppState, vault: &mut Option<HiddenVault>) 
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+async fn network_worker(
+    host: String,
+    port: u16,
+    proxies: Vec<SocketAddr>,
+    direct: bool,
+    username: String,
+    group: String,
+    peer_fp: String,
+    id: Arc<Identity>,
+    telemetry: Arc<SharedTelemetry>,
+    ev_tx: mpsc::Sender<NetEvent>,
+) {
+    let mut retry_count: u32 = 0;
+
+    loop {
+        if retry_count > 0 {
+            let delay = std::cmp::min(10, retry_count * 2) as u64;
+            let _ = ev_tx.send(NetEvent::Status(format!("RETRYING ({}s)", delay))).await;
+            let _ = ev_tx
+                .send(NetEvent::Log(format!("Reconnecting in {}s...", delay)))
+                .await;
+            tokio::time::sleep(Duration::from_secs(delay)).await;
+        }
+
+        let _ = ev_tx.send(NetEvent::Status("CONNECTING...".into())).await;
+
+        let mut stream = if direct {
+            match TcpStream::connect((host.as_str(), port)).await {
+                Ok(s) => s,
+                Err(e) => {
+                    let _ = ev_tx
+                        .send(NetEvent::Log(format!("Direct connect failed: {}", e)))
+                        .await;
+                    retry_count += 1;
+                    continue;
+                }
+            }
+        } else {
+            match connect_multi_hop(&proxies, &host, port).await {
+                Ok(s) => s,
+                Err(e) => {
+                    let _ = ev_tx
+                        .send(NetEvent::Log(format!("SOCKS5 connect failed: {}", e)))
+                        .await;
+                    retry_count += 1;
+                    continue;
+                }
+            }
+        };
+
+        let _ = ev_tx.send(NetEvent::Status("HANDSHAKING...".into())).await;
+
+        let builder = match Builder::new("Noise_XX_25519_ChaChaPoly_BLAKE2b".parse().unwrap())
+            .local_private_key(&id.keypair.private)
+            .build_initiator()
+        {
+            Ok(h) => h,
+            Err(e) => {
+                let _ = ev_tx
+                    .send(NetEvent::Log(format!("Noise init failed: {}", e)))
+                    .await;
+                retry_count += 1;
+                continue;
+            }
+        };
+        let mut handshake = builder;
+        let mut buf = vec![0u8; 65535];
+
+        let hs_res: Result<()> = async {
+            let len = handshake.write_message(&[], &mut buf)?;
+            write_packet_as_client(&mut stream, &buf[..len]).await?;
+            let msg = timeout(Duration::from_secs(HANDSHAKE_TIMEOUT_SEC), read_packet(&mut stream)).await??;
+            handshake.read_message(&msg, &mut buf)?;
+            let len = handshake.write_message(&[], &mut buf)?;
+            write_packet_as_client(&mut stream, &buf[..len]).await?;
+            Ok(())
+        }
+        .await;
+
+        if let Err(e) = hs_res {
+            let _ = ev_tx
+                .send(NetEvent::Log(format!("Noise handshake error: {}", e)))
+                .await;
+            retry_count += 1;
+            continue;
+        }
+
+        let session = match NoiseSession::new(handshake) {
+            Ok(s) => Arc::new(Mutex::new(s)),
+            Err(e) => {
+                let _ = ev_tx
+                    .send(NetEvent::Log(format!("Session init error: {}", e)))
+                    .await;
+                retry_count += 1;
+                continue;
+            }
+        };
+
+        // Pin server static public key fingerprint (MITM protection)
+        let server_fp = {
+            let Ok(lock) = session.lock() else {
+                retry_count += 1;
+                continue;
+            };
+            let Some(remote) = lock.transport.get_remote_static() else {
+                retry_count += 1;
+                continue;
+            };
+            let mut h = Hasher::new();
+            h.update(remote);
+            BASE64_STANDARD.encode(h.finalize().as_bytes())
+        };
+
+        if server_fp != peer_fp {
+            let _ = ev_tx
+                .send(NetEvent::Log(format!(
+                    "CRITICAL: Server fingerprint mismatch! Expected {}, got {}",
+                    &peer_fp[..peer_fp.len().min(12)],
+                    &server_fp[..server_fp.len().min(12)]
+                )))
+                .await;
+            let _ = ev_tx
+                .send(NetEvent::Toast(
+                    "Fingerprint mismatch — possible MITM!".into(),
+                    ToastLevel::Error,
+                ))
+                .await;
+            retry_count += 1;
+            continue;
+        }
+
+        let _ = ev_tx
+            .send(NetEvent::Status("KYBER-1024 KEM...".into()))
+            .await;
+
+        let pq_res: Result<()> = async {
+            let wire_buf = timeout(Duration::from_secs(HANDSHAKE_TIMEOUT_SEC), read_packet(&mut stream)).await??;
+            let decrypted = session
+                .lock()
+                .map_err(|e| anyhow::anyhow!("Lock poisoned: {}", e))?
+                .decrypt(&wire_buf)?;
+            let packet = IsotopePacket::from_bytes(&decrypted)?;
+            match bincode::deserialize(&packet.payload) {
+                Ok(WireMessage::PQInit { public_key }) => {
+                    if public_key.len() != pqcrypto_kyber::kyber1024::public_key_bytes() {
+                        bail!("Invalid Kyber-1024 public key length: {}", public_key.len());
+                    }
+                    let pk = PublicKey::from_bytes(&public_key)
+                        .map_err(|e| anyhow::anyhow!("Invalid Kyber PK: {}", e))?;
+                    let (ss, ct) = encapsulate(&pk);
+                    let pq_msg = WireMessage::PQFinish {
+                        ciphertext: ct.as_bytes().to_vec(),
+                    };
+                    let data = bincode::serialize(&pq_msg)?;
+                    let pkt = IsotopePacket::new(&data)?;
+                    let enc = session
+                        .lock()
+                        .map_err(|e| anyhow::anyhow!("Lock poisoned: {}", e))?
+                        .encrypt(&pkt.to_bytes()?)?;
+                    write_packet_as_client(&mut stream, &enc).await?;
+                    session
+                        .lock()
+                        .map_err(|e| anyhow::anyhow!("Lock poisoned: {}", e))?
+                        .upgrade_to_pq(ss.as_bytes(), true);
+                    Ok(())
+                }
+                _ => bail!("Expected PQInit"),
+            }
+        }
+        .await;
+
+        if let Err(e) = pq_res {
+            let _ = ev_tx
+                .send(NetEvent::Log(format!("Kyber-1024 KEM failed: {}", e)))
+                .await;
+            retry_count += 1;
+            continue;
+        }
+
+        // Send Join
+        let join_msg = WireMessage::Join {
+            username: username.clone(),
+            did: id.did(),
+            group: group.clone(),
+        };
+        let join_ok: Result<()> = async {
+            let data = bincode::serialize(&join_msg)?;
+            let pkt = IsotopePacket::new(&data)?;
+            let enc = session
+                .lock()
+                .map_err(|e| anyhow::anyhow!("Lock poisoned: {}", e))?
+                .encrypt(&pkt.to_bytes()?)?;
+            write_packet_as_client(&mut stream, &enc).await?;
+            Ok(())
+        }
+        .await;
+
+        if let Err(e) = join_ok {
+            let _ = ev_tx
+                .send(NetEvent::Log(format!("Join failed: {}", e)))
+                .await;
+            retry_count += 1;
+            continue;
+        }
+
+        retry_count = 0;
+        let _ = ev_tx
+            .send(NetEvent::Encryption {
+                level: "KYBER-1024".into(),
+                epoch: 1,
+                msgs_until_rekey: isotope_crypto::noise::REKEY_MESSAGE_THRESHOLD,
+            })
+            .await;
+        let _ = ev_tx.send(NetEvent::Status("ONLINE".into())).await;
+        let _ = ev_tx
+            .send(NetEvent::Log("Quantum shield established (Noise_XX + Kyber-1024).".into()))
+            .await;
+        let _ = ev_tx
+            .send(NetEvent::Toast("Connected · Kyber-1024 active".into(), ToastLevel::Success))
+            .await;
+
+        let (mut reader, mut writer) = stream.into_split();
+        let (cmd_tx, mut cmd_rx) = mpsc::channel::<NetCommand>(256);
+        let _ = ev_tx.send(NetEvent::Connected { tx: cmd_tx.clone() }).await;
+
+        // Shared pending Kyber secret key for in-flight rekey
+        let pending_rekey_sk: Arc<Mutex<Option<SecretKey>>> = Arc::new(Mutex::new(None));
+        let (rekey_ack_tx, mut rekey_ack_rx) = mpsc::channel::<Vec<u8>>(8);
+
+        // Heartbeat task
+        let hb_tx = cmd_tx.clone();
+        let hb_handle = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(10)).await;
+                if hb_tx.send(NetCommand::Send(WireMessage::Heartbeat)).await.is_err() {
+                    break;
+                }
+            }
+        });
+
+        // Cover traffic task (aborted cleanly on disconnect + respects live settings toggle)
+        let cover_tx = cmd_tx.clone();
+        let cover_tel = telemetry.clone();
+        let cover_handle = tokio::spawn(async move {
+            loop {
+                let interval = rand::thread_rng().gen_range(2..8);
+                tokio::time::sleep(Duration::from_secs(interval)).await;
+                if !cover_tel.cover_enabled.load(Ordering::Relaxed) {
+                    continue;
+                }
+                let noise: Vec<u8> = (0..256).map(|_| rand::thread_rng().gen()).collect();
+                if cover_tx
+                    .send(NetCommand::Send(WireMessage::Dummy { noise }))
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+
+        // Automatic PQ Rekey watchdog (C2: rotates every 100 msgs or 5 min)
+        let rekey_sess = session.clone();
+        let rekey_tx = cmd_tx.clone();
+        let rekey_handle = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                let needs = rekey_sess
+                    .lock()
+                    .map(|l| l.needs_rekey())
+                    .unwrap_or(false);
+                if needs {
+                    if rekey_tx.send(NetCommand::ForceRekey).await.is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+
+        // Reader task
+        let sess_read = session.clone();
+        let read_ev_tx = ev_tx.clone();
+        let read_tel = telemetry.clone();
+        let read_sk = pending_rekey_sk.clone();
+        let reader_handle = tokio::spawn(async move {
+            loop {
+                let Ok(wire) = read_packet(&mut reader).await else {
+                    break;
+                };
+                read_tel
+                    .rx_bytes
+                    .fetch_add(wire.len() as u64, Ordering::Relaxed);
+
+                let (plain, epoch, remaining) = {
+                    let Ok(mut lock) = sess_read.lock() else { break };
+                    match lock.decrypt(&wire) {
+                        Ok(p) => (p, lock.rekey_epoch, lock.messages_until_rekey()),
+                        Err(_) => break, // Fatal AEAD tamper/desync -> reconnect
+                    }
+                };
+
+                let Ok(pkt) = IsotopePacket::from_bytes(&plain) else { continue };
+                let Ok(msg) = bincode::deserialize::<WireMessage>(&pkt.payload) else { continue };
+
+                match msg {
+                    WireMessage::Heartbeat | WireMessage::Dummy { .. } => {}
+                    WireMessage::PQRekeyFinish { ciphertext } => {
+                        let sk_opt = read_sk.lock().ok().and_then(|mut g| g.take());
+                        if let Some(sk) = sk_opt {
+                            if let Ok(ct) = Ciphertext::from_bytes(&ciphertext) {
+                                let ss = decapsulate(&ct, &sk);
+                                let ss_bytes = ss.as_bytes().to_vec();
+                                let new_epoch = {
+                                    let Ok(mut lock) = sess_read.lock() else { break };
+                                    // Immediately upgrade client RX so next server packet decrypts cleanly
+                                    lock.upgrade_pq_rx(&ss_bytes, true);
+                                    lock.rekey_epoch
+                                };
+                                // Instruct writer to send PQRekeyAck under old TX, then upgrade client TX
+                                let _ = rekey_ack_tx.send(ss_bytes).await;
+                                let _ = read_ev_tx
+                                    .send(NetEvent::RekeyCompleted { epoch: new_epoch })
+                                    .await;
+                            }
+                        }
+                    }
+                    other => {
+                        let _ = read_ev_tx
+                            .send(NetEvent::Encryption {
+                                level: "KYBER-1024".into(),
+                                epoch,
+                                msgs_until_rekey: remaining,
+                            })
+                            .await;
+                        if read_ev_tx.send(NetEvent::Message(other)).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+
+        // Writer task
+        let sess_write = session.clone();
+        let write_tel = telemetry.clone();
+        let write_sk = pending_rekey_sk.clone();
+        let mut shutdown_requested = false;
+        let writer_handle = tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    biased;
+                    Some(ss_bytes) = rekey_ack_rx.recv() => {
+                        if let Ok(data) = bincode::serialize(&WireMessage::PQRekeyAck) {
+                            if let Ok(pkt) = IsotopePacket::new(&data) {
+                                if let Ok(bytes) = pkt.to_bytes() {
+                                    let enc = {
+                                        let Ok(mut lock) = sess_write.lock() else { break };
+                                        let r = lock.encrypt(&bytes);
+                                        if r.is_ok() {
+                                            lock.upgrade_pq_tx(&ss_bytes, true);
+                                        }
+                                        r
+                                    };
+                                    if let Ok(enc_bytes) = enc {
+                                        write_tel.tx_bytes.fetch_add(enc_bytes.len() as u64, Ordering::Relaxed);
+                                        if write_packet_as_client(&mut writer, &enc_bytes).await.is_err() {
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    cmd_opt = cmd_rx.recv() => {
+                        let Some(cmd) = cmd_opt else { break };
+                        match cmd {
+                            NetCommand::Shutdown => {
+                                shutdown_requested = true;
+                                break;
+                            }
+                            NetCommand::ForceRekey => {
+                                let can_start = write_sk.lock().map(|g| g.is_none()).unwrap_or(false);
+                                if !can_start {
+                                    continue;
+                                }
+                                let (pk, sk) = keypair();
+                                if let Ok(mut guard) = write_sk.lock() {
+                                    *guard = Some(sk);
+                                }
+                                let msg = WireMessage::PQRekey {
+                                    public_key: pk.as_bytes().to_vec(),
+                                };
+                                if let Ok(data) = bincode::serialize(&msg) {
+                                    if let Ok(pkt) = IsotopePacket::new(&data) {
+                                        if let Ok(bytes) = pkt.to_bytes() {
+                                            let enc = {
+                                                let Ok(mut lock) = sess_write.lock() else { break };
+                                                lock.encrypt(&bytes)
+                                            };
+                                            if let Ok(enc_bytes) = enc {
+                                                write_tel.tx_bytes.fetch_add(enc_bytes.len() as u64, Ordering::Relaxed);
+                                                if write_packet_as_client(&mut writer, &enc_bytes).await.is_err() {
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            NetCommand::Send(msg) => {
+                                if let Ok(data) = bincode::serialize(&msg) {
+                                    if let Ok(pkt) = IsotopePacket::new(&data) {
+                                        if let Ok(bytes) = pkt.to_bytes() {
+                                            let enc = {
+                                                let Ok(mut lock) = sess_write.lock() else { break };
+                                                lock.encrypt(&bytes)
+                                            };
+                                            if let Ok(enc_bytes) = enc {
+                                                write_tel.tx_bytes.fetch_add(enc_bytes.len() as u64, Ordering::Relaxed);
+                                                if write_packet_as_client(&mut writer, &enc_bytes).await.is_err() {
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            shutdown_requested
+        });
+
+        let mut reader_h = reader_handle;
+        let mut writer_h = writer_handle;
+
+        let clean_exit = tokio::select! {
+            _ = &mut reader_h => {
+                writer_h.abort();
+                false
+            }
+            res = &mut writer_h => {
+                reader_h.abort();
+                res.unwrap_or(false)
+            }
+        };
+
+        hb_handle.abort();
+        cover_handle.abort();
+        rekey_handle.abort();
+
+        let _ = ev_tx.send(NetEvent::Disconnected).await;
+        if clean_exit {
+            break;
+        }
+        retry_count += 1;
+    }
+}
+
