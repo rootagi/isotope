@@ -145,3 +145,122 @@ enum LoopExit {
     LockAndSwitchHub,
 }
 
+#[allow(clippy::too_many_arguments)]
+/// Interactive Big-Logo Client entrypoint: launches the full TUI Welcome / Unlock /
+/// Ghost / Shamir Recovery / Encrypted Hub Bookmarks Wizard, then boots the E2EE workspace!
+/// Pressing `Ctrl+L` inside the workspace cleanly zeroizes unlocked Vault keys and loops
+/// right back to the Big-Logo Auth / Hub Switcher without exiting the process.
+pub async fn run_interactive(data_dir: PathBuf) -> Result<()> {
+    set_panic_hook();
+    let caps = crate::ui::terminal::probe_terminal_caps();
+
+    loop {
+        match run_auth_wizard(&data_dir)? {
+            AuthOutcome::Quit => return Ok(()),
+            AuthOutcome::LaunchDemo => {
+                match run_demo_inner("Operative".into(), "general".into()).await? {
+                    LoopExit::Quit => return Ok(()),
+                    LoopExit::LockAndSwitchHub => continue,
+                }
+            }
+            AuthOutcome::Connect(params) => {
+                let (host, port, direct, proxies) = match &params.transport {
+                    TransportKind::Direct => {
+                        let (h, p) = parse_target_address(&params.address, true)?;
+                        (h, p, true, Vec::new())
+                    }
+                    TransportKind::TorSocks5(proxy_str)
+                    | TransportKind::MultiHopChain(proxy_str) => {
+                        let (h, p) = parse_target_address(&params.address, false)?;
+                        let chain = parse_proxy_chain(proxy_str)?;
+                        (h, p, false, chain)
+                    }
+                };
+
+                let fp = params.identity.fingerprint();
+                let mut app = AppState::new(
+                    params.username.clone(),
+                    fp[..fp.len().min(8)].to_string(),
+                    params.channel.clone(),
+                );
+                app.channels = vec![params.channel.clone()];
+                app.active_target = ConversationTarget::Channel(params.channel.clone());
+                app.is_direct_mode = direct;
+                app.is_temp_mode = params.is_ghost;
+                app.transcript_logging = params.transcript_logging;
+                app.settings.transcript_logging = params.transcript_logging;
+                app.settings.cover_traffic = params.cover_traffic;
+                app.frame_telemetry.target_hz = caps.refresh_hz;
+                app.dashboard_state.proxy_hops = if direct { 0 } else { proxies.len().max(1) };
+                app.dashboard_state.tor_status = if direct {
+                    "DIRECT LOCAL".into()
+                } else {
+                    format!("CONNECTING ({}-HOP TOR)", proxies.len().max(1))
+                };
+
+                let mut vault = params.vault;
+                if let Some(ref v) = vault {
+                    app.vault_available = true;
+                    app.vault_volume_label = if params.is_duress {
+                        "OUTER VOLUME".into()
+                    } else {
+                        "HIDDEN VOLUME".into()
+                    };
+                    app.vault_files = v.list_files_with_sizes();
+                } else {
+                    app.vault_volume_label = if params.is_ghost {
+                        "GHOST RAM-ONLY".into()
+                    } else {
+                        "LOCKED".into()
+                    };
+                }
+
+                let telemetry = Arc::new(SharedTelemetry::new(app.settings.cover_traffic));
+                let (ev_tx, ev_rx) = mpsc::channel::<NetEvent>(256);
+                let id_arc = Arc::new(params.identity);
+                let id_path_str = params
+                    .data_dir
+                    .join("isotope.id")
+                    .to_string_lossy()
+                    .to_string();
+
+                let worker_handle = tokio::spawn(network_worker(
+                    host,
+                    port,
+                    proxies,
+                    direct,
+                    params.username.clone(),
+                    params.channel.clone(),
+                    params.peer_fingerprint,
+                    id_arc,
+                    telemetry.clone(),
+                    ev_tx.clone(),
+                ));
+
+                crate::ui::terminal::push_kitty_keyboard(&caps);
+                let res = run_tui_loop(
+                    &mut app,
+                    &mut vault,
+                    Some(telemetry),
+                    ev_tx,
+                    ev_rx,
+                    &id_path_str,
+                )
+                .await;
+                crate::ui::terminal::pop_kitty_keyboard();
+                worker_handle.abort();
+
+                // Explicitly zeroize all unlocked Vault keys & decrypted RAM previews
+                app.clear_vault_live_preview();
+                app.vault_preview = None;
+                drop(vault);
+
+                match res? {
+                    LoopExit::Quit => return Ok(()),
+                    LoopExit::LockAndSwitchHub => continue,
+                }
+            }
+        }
+    }
+}
+
