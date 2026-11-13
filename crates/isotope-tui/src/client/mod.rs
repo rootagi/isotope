@@ -4299,3 +4299,329 @@ async fn handle_wire_message(
     false
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::backend::TestBackend;
+
+    fn make_key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
+        KeyEvent::new(code, modifiers)
+    }
+
+    fn make_click(col: u16, row: u16) -> MouseEvent {
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: col,
+            row,
+            modifiers: KeyModifiers::NONE,
+        }
+    }
+
+    #[tokio::test]
+    async fn test_unified_shortcuts_message_action_mode_and_ctrl_l_lock() {
+        let mut app = AppState::new("ghost".into(), "A1B2C3D4".into(), "ops".into());
+        app.is_demo_mode = true;
+        app.channels = vec!["general".into(), "ops".into()];
+        app.peers = vec!["Cipher".into(), "Valkyrie".into()];
+        app.active_target = ConversationTarget::Channel("ops".into());
+        app.add_msg_in_room(
+            10,
+            "Cipher".into(),
+            "Kyber-1024 ratchet verified.".into(),
+            MessageKind::Normal,
+            None,
+            ConversationTarget::Channel("ops".into()),
+            None,
+        );
+        app.vault_available = true;
+        app.vault_files = vec![("audit.md".into(), 128)];
+        app.vault_state.select(Some(0));
+
+        let mut vault: Option<HiddenVault> = None;
+        let net_tx: Option<mpsc::Sender<NetCommand>> = None;
+        let (ev_tx, _ev_rx) = mpsc::channel::<NetEvent>(32);
+        let mut upload_queue = HashMap::new();
+        let mut download_whitelist = HashSet::new();
+        let mut pending_offers = HashMap::new();
+        let mut behavior = BehaviorProfile::new();
+        let mut last_typing = Instant::now() - Duration::from_secs(10);
+
+        macro_rules! send_key {
+            ($code:expr, $mods:expr) => {
+                handle_key_event(
+                    &mut app,
+                    make_key($code, $mods),
+                    &mut vault,
+                    &net_tx,
+                    &ev_tx,
+                    &mut upload_queue,
+                    &mut download_whitelist,
+                    &mut pending_offers,
+                    &mut behavior,
+                    &mut last_typing,
+                )
+                .await
+            };
+        }
+
+        // Ctrl+E toggles ANON mode
+        assert!(!app.anon_mode);
+        let _ = send_key!(KeyCode::Char('e'), KeyModifiers::CONTROL);
+        assert!(app.anon_mode);
+
+        // Ctrl+T cycles TTL (OFF -> 30s -> 5m -> 1h -> OFF)
+        let _ = send_key!(KeyCode::Char('t'), KeyModifiers::CONTROL);
+        assert_eq!(app.composer_ttl, Some(30));
+        let _ = send_key!(KeyCode::Char('t'), KeyModifiers::CONTROL);
+        assert_eq!(app.composer_ttl, Some(300));
+
+        // Ctrl+B toggles Zen Sidebar
+        app.sidebar_visible_last_frame = true;
+        let _ = send_key!(KeyCode::Char('b'), KeyModifiers::CONTROL);
+        assert_eq!(app.settings.sidebar_mode, crate::ui::SidebarMode::Hidden);
+
+        // Ctrl+K opens Quick Switcher
+        let _ = send_key!(KeyCode::Char('k'), KeyModifiers::CONTROL);
+        assert_eq!(app.active_modal, ActiveModal::CommandPalette);
+        let _ = send_key!(KeyCode::Esc, KeyModifiers::NONE);
+        assert_eq!(app.active_modal, ActiveModal::None);
+
+        // Ctrl+F opens Inline Search Bar, live filters, Tab cycles scope, Esc closes
+        let _ = send_key!(KeyCode::Char('f'), KeyModifiers::CONTROL);
+        assert!(app.inline_search_open);
+        let _ = send_key!(KeyCode::Char('k'), KeyModifiers::NONE);
+        let _ = send_key!(KeyCode::Char('y'), KeyModifiers::NONE);
+        assert_eq!(app.search_matches.len(), 1);
+        let _ = send_key!(KeyCode::Tab, KeyModifiers::NONE);
+        assert_eq!(app.inline_search_scope, SearchScope::All);
+        let _ = send_key!(KeyCode::Esc, KeyModifiers::NONE);
+        assert!(!app.inline_search_open);
+
+        // Up on empty composer enters Message Action Mode -> p pins, o inspects, r replies
+        assert!(app.composer.is_empty());
+        let _ = send_key!(KeyCode::Up, KeyModifiers::NONE);
+        assert_eq!(app.selected_msg_index, Some(0));
+        let _ = send_key!(KeyCode::Char('p'), KeyModifiers::NONE);
+        assert!(app.pinned_ids.contains(&10));
+        let _ = send_key!(KeyCode::Char('o'), KeyModifiers::NONE);
+        assert_eq!(app.active_modal, ActiveModal::MessageInspect);
+        let _ = send_key!(KeyCode::Esc, KeyModifiers::NONE);
+        let _ = send_key!(KeyCode::Char('v'), KeyModifiers::NONE);
+        assert_eq!(app.active_modal, ActiveModal::SafetyVerify);
+        let _ = send_key!(KeyCode::Esc, KeyModifiers::NONE);
+        let _ = send_key!(KeyCode::Char('r'), KeyModifiers::NONE);
+        assert!(app.reply_to.is_some());
+        assert_eq!(app.focus, Focus::Input);
+        assert!(app.selected_msg_index.is_none());
+
+        // Alt+2 opens Vault Studio and syncs live RAM preview; Ctrl+L locks & zeroizes preview!
+        let _ = send_key!(KeyCode::Char('2'), KeyModifiers::ALT);
+        assert_eq!(app.current_tab, Tab::Vault);
+        sync_vault_live_preview(&mut app, &mut vault);
+        assert!(app.vault_live_preview.is_some());
+
+        let outcome = send_key!(KeyCode::Char('l'), KeyModifiers::CONTROL);
+        assert!(matches!(outcome, KeyOutcome::LockAndSwitchHub));
+        assert!(app.vault_live_preview.is_none());
+    }
+
+    #[test]
+    fn test_mouse_clicks_on_selection_pills_composer_chips_and_lock_button() {
+        let mut app = AppState::new("ghost".into(), "A1B2C3D4".into(), "ops".into());
+        app.channels = vec!["general".into(), "ops".into()];
+        app.peers = vec!["Cipher".into()];
+        app.active_target = ConversationTarget::Channel("ops".into());
+        app.add_msg_in_room(
+            7,
+            "Cipher".into(),
+            "Click-test message payload.".into(),
+            MessageKind::Normal,
+            None,
+            ConversationTarget::Channel("ops".into()),
+            None,
+        );
+        app.selected_msg_index = Some(0);
+
+        let backend = TestBackend::new(130, 40);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+
+        let mut scroll_norm = ScrollNormalizer::new();
+
+        // Click `[◈ ANON]` composer chip
+        let anon_rect = app.hit_areas.composer_chips.anon_chip.expect("anon chip hitbox");
+        let _ = handle_mouse_event(&mut app, make_click(anon_rect.x + 1, anon_rect.y), &mut scroll_norm);
+        assert!(app.anon_mode);
+
+        // Click `[p Pin]` SelectionBox pill -> emits RunCommand("/pin 7")
+        let pin_rect = app.hit_areas.selection_pills.pin_pill.expect("pin pill hitbox");
+        let res = handle_mouse_event(&mut app, make_click(pin_rect.x + 1, pin_rect.y), &mut scroll_norm);
+        assert!(matches!(res, MouseOutcome::RunCommand(ref c) if c == "/pin 7"));
+
+        // Click `[r Reply]` SelectionBox pill -> sets Reply Banner
+        let reply_rect = app.hit_areas.selection_pills.reply_pill.expect("reply pill hitbox");
+        let _ = handle_mouse_event(&mut app, make_click(reply_rect.x + 1, reply_rect.y), &mut scroll_norm);
+        assert!(app.reply_to.is_some());
+
+        // Add a reply message referencing #7, draw, and click its Quoted Reply Card -> jumps to #7!
+        app.add_msg_in_room(
+            8,
+            "ghost".into(),
+            "Replying right back!".into(),
+            MessageKind::Normal,
+            None,
+            ConversationTarget::Channel("ops".into()),
+            Some((7, "Cipher".into(), "Click-test message payload.".into())),
+        );
+        app.selected_msg_index = Some(1);
+        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        let (jump_id, jump_rect) = app.hit_areas.reply_jump_rects[0];
+        assert_eq!(jump_id, 7);
+        let _ = handle_mouse_event(&mut app, make_click(jump_rect.x + 2, jump_rect.y), &mut scroll_norm);
+        assert_eq!(app.selected_msg_index, Some(0));
+
+        // Click `[Lock]` in Room Header -> returns MouseOutcome::LockAndSwitchHub
+        let lock_rect = app.hit_areas.room_lock_btn.expect("lock button hitbox");
+        let res = handle_mouse_event(&mut app, make_click(lock_rect.x + 1, lock_rect.y), &mut scroll_norm);
+        assert!(matches!(res, MouseOutcome::LockAndSwitchHub));
+    }
+
+    #[tokio::test]
+    async fn test_p0_anon_suppresses_typing_vault_dotfile_guard_and_edit_retract() {
+        let mut app = AppState::new("Charlie".into(), "A1B2C3D4".into(), "ops".into());
+        app.channels = vec!["general".into(), "ops".into()];
+        app.active_target = ConversationTarget::Channel("ops".into());
+        let mut vault: Option<HiddenVault> = None;
+        let (net_tx_chan, mut net_rx) = mpsc::channel::<NetCommand>(32);
+        let net_tx = Some(net_tx_chan);
+        let (ev_tx, _ev_rx) = mpsc::channel::<NetEvent>(32);
+        let mut upload_queue = HashMap::new();
+        let mut download_whitelist = HashSet::new();
+        let mut pending_offers = HashMap::new();
+        let mut behavior = BehaviorProfile::new();
+        let mut last_typing = Instant::now() - Duration::from_secs(10);
+
+        // 1. P0 #2: When anon_mode is ON, typing must NEVER emit WireMessage::Typing!
+        app.anon_mode = true;
+        handle_key_event(
+            &mut app,
+            make_key(KeyCode::Char('h'), KeyModifiers::NONE),
+            &mut vault,
+            &net_tx,
+            &ev_tx,
+            &mut upload_queue,
+            &mut download_whitelist,
+            &mut pending_offers,
+            &mut behavior,
+            &mut last_typing,
+        )
+        .await;
+        assert!(
+            net_rx.try_recv().is_err(),
+            "P0 #2 REGRESSION: Typing indicator leaked while ANON mode was ON!"
+        );
+
+        // When anon_mode is OFF, typing emits WireMessage::Typing normally
+        app.anon_mode = false;
+        handle_key_event(
+            &mut app,
+            make_key(KeyCode::Char('i'), KeyModifiers::NONE),
+            &mut vault,
+            &net_tx,
+            &ev_tx,
+            &mut upload_queue,
+            &mut download_whitelist,
+            &mut pending_offers,
+            &mut behavior,
+            &mut last_typing,
+        )
+        .await;
+        assert!(
+            matches!(net_rx.try_recv(), Ok(NetCommand::Send(WireMessage::Typing { .. }))),
+            "Typing indicator should fire normally when ANON mode is OFF"
+        );
+
+        // 2. P0 #5: /vault_del blocks protected system dotfiles
+        app.vault_files = vec![(".isotope_profile.json".into(), 128)];
+        execute_command(
+            &mut app,
+            "/vault_del .isotope_profile.json",
+            &mut vault,
+            &net_tx,
+            &ev_tx,
+            &mut upload_queue,
+            &mut download_whitelist,
+            &mut pending_offers,
+            &mut behavior,
+        )
+        .await;
+        assert_eq!(app.vault_files.len(), 1, "Protected system dotfile must never be deleted");
+
+        // 3. Recommended #4: Edit (`e`) and Retract (`x`) own message in Message Action Mode
+        app.add_msg_in_room(
+            42,
+            "Charlie".into(),
+            "Initial text".into(),
+            MessageKind::Normal,
+            None,
+            ConversationTarget::Channel("ops".into()),
+            None,
+        );
+        app.composer.clear();
+        app.selected_msg_index = Some(0);
+        handle_key_event(
+            &mut app,
+            make_key(KeyCode::Char('e'), KeyModifiers::NONE),
+            &mut vault,
+            &net_tx,
+            &ev_tx,
+            &mut upload_queue,
+            &mut download_whitelist,
+            &mut pending_offers,
+            &mut behavior,
+            &mut last_typing,
+        )
+        .await;
+        assert_eq!(app.editing_msg_id, Some((42, "ops".into())));
+        assert_eq!(app.composer.value(), "Initial text");
+        app.composer.set_text("Edited text");
+        handle_key_event(
+            &mut app,
+            make_key(KeyCode::Enter, KeyModifiers::NONE),
+            &mut vault,
+            &net_tx,
+            &ev_tx,
+            &mut upload_queue,
+            &mut download_whitelist,
+            &mut pending_offers,
+            &mut behavior,
+            &mut last_typing,
+        )
+        .await;
+        assert!(app.messages[0].content.contains("Edited text"));
+        assert!(matches!(
+            net_rx.try_recv(),
+            Ok(NetCommand::Send(WireMessage::MessageEdit { message_id: 42, .. }))
+        ));
+
+        app.selected_msg_index = Some(0);
+        handle_key_event(
+            &mut app,
+            make_key(KeyCode::Char('x'), KeyModifiers::NONE),
+            &mut vault,
+            &net_tx,
+            &ev_tx,
+            &mut upload_queue,
+            &mut download_whitelist,
+            &mut pending_offers,
+            &mut behavior,
+            &mut last_typing,
+        )
+        .await;
+        assert!(app.messages.is_empty(), "Retracted message must be removed locally");
+        assert!(matches!(
+            net_rx.try_recv(),
+            Ok(NetCommand::Send(WireMessage::MessageRetract { message_id: 42, .. }))
+        ));
+    }
+}
