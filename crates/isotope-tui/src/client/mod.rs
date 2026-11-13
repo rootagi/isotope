@@ -1467,3 +1467,1241 @@ enum MouseOutcome {
     RunCommand(String),
 }
 
+#[allow(clippy::too_many_arguments)]
+async fn handle_key_event(
+    app: &mut AppState,
+    key: KeyEvent,
+    vault: &mut Option<HiddenVault>,
+    net_tx: &Option<mpsc::Sender<NetCommand>>,
+    ev_tx: &mpsc::Sender<NetEvent>,
+    upload_queue: &mut HashMap<u32, PathBuf>,
+    download_whitelist: &mut HashSet<u32>,
+    pending_offers: &mut HashMap<u32, (String, String, [u8; 32])>,
+    behavior: &mut BehaviorProfile,
+    last_typing_sent: &mut Instant,
+) -> KeyOutcome {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+
+    // 1. Global Ctrl+X (Panic Protocol — Double-press by default, Instant toggleable in Settings)
+    if key.code == KeyCode::Char('x') && ctrl {
+        if !app.settings.panic_double_press || app.request_confirm(PendingConfirmKind::PanicNuke) {
+            return KeyOutcome::Panic;
+        }
+        return KeyOutcome::Redraw;
+    }
+
+    // 2. Global Ctrl+C (Double-press Safe Quit)
+    if key.code == KeyCode::Char('c') && ctrl {
+        if app.request_confirm(PendingConfirmKind::Quit) {
+            return KeyOutcome::Quit;
+        }
+        return KeyOutcome::Redraw;
+    }
+
+    // 3. Global Ctrl+L (Lock Vault & Return to Big-Logo Sign-In / Hub Switcher)
+    if key.code == KeyCode::Char('l') && ctrl {
+        app.clear_vault_live_preview();
+        app.vault_preview = None;
+        return KeyOutcome::LockAndSwitchHub;
+    }
+
+    // 4. Global Ctrl+V / Ctrl+Shift+V clipboard paste
+    if (key.code == KeyCode::Char('v') || key.code == KeyCode::Char('V')) && ctrl {
+        if let Some(clip) = crate::ui::terminal::read_from_clipboard() {
+            if app.active_modal == ActiveModal::None && app.current_tab == Tab::Comms {
+                if app.inline_search_open {
+                    app.inline_search_query.push_str(clip.trim());
+                    let q = app.inline_search_query.clone();
+                    app.perform_search(q);
+                } else {
+                    app.selected_msg_index = None;
+                    app.focus = Focus::Input;
+                    app.composer.insert_paste(&clip);
+                    app.refresh_composer_dropdown();
+                }
+                return KeyOutcome::Redraw;
+            } else if app.active_modal == ActiveModal::None
+                && app.current_tab == Tab::Vault
+                && app.vault_filter_active
+            {
+                app.vault_filter.push_str(clip.trim());
+                app.vault_state.select(Some(0));
+                return KeyOutcome::Redraw;
+            } else if app.active_modal == ActiveModal::CommandPalette {
+                app.palette.query.push_str(clip.trim());
+                app.palette.selected = 0;
+                return KeyOutcome::Redraw;
+            } else if app.active_modal == ActiveModal::HistorySearch {
+                app.history_search.query.push_str(clip.trim());
+                app.history_search.selected = 0;
+                return KeyOutcome::Redraw;
+            }
+        }
+    }
+
+    // 5. Global Quick Switcher (`Ctrl+K` / `Ctrl+P`), Inline Search (`Ctrl+F`),
+    //    History Search (`Ctrl+R`), Settings (`Ctrl+,`), Help (`Ctrl+/` / `F1`),
+    //    Message Inspector (`Ctrl+O`), Sidebar Zen Toggle (`Ctrl+B`),
+    //    New Room/DM (`Ctrl+N`), Anon Ring Toggle (`Ctrl+E`), TTL Cycle (`Ctrl+T`), Attach (`Ctrl+U`)
+    if (key.code == KeyCode::Char('k') || key.code == KeyCode::Char('p')) && ctrl {
+        if app.active_modal == ActiveModal::CommandPalette {
+            app.active_modal = ActiveModal::None;
+        } else {
+            app.open_command_palette();
+        }
+        return KeyOutcome::Redraw;
+    }
+    if key.code == KeyCode::Char('f') && ctrl {
+        app.active_modal = ActiveModal::None;
+        if app.current_tab == Tab::Vault {
+            app.vault_filter_active = !app.vault_filter_active;
+        } else if app.inline_search_open {
+            app.close_inline_search();
+        } else {
+            app.open_inline_search();
+        }
+        return KeyOutcome::Redraw;
+    }
+    if key.code == KeyCode::Char('r') && ctrl {
+        if app.active_modal == ActiveModal::HistorySearch {
+            app.active_modal = ActiveModal::None;
+        } else {
+            app.open_history_search();
+        }
+        return KeyOutcome::Redraw;
+    }
+    if key.code == KeyCode::Char('o') && ctrl {
+        app.active_modal = if app.active_modal == ActiveModal::MessageInspect {
+            ActiveModal::None
+        } else {
+            app.inspect_scroll = 0;
+            ActiveModal::MessageInspect
+        };
+        return KeyOutcome::Redraw;
+    }
+    if key.code == KeyCode::Char(',') && ctrl {
+        app.active_modal = if app.active_modal == ActiveModal::Settings {
+            ActiveModal::None
+        } else {
+            ActiveModal::Settings
+        };
+        return KeyOutcome::Redraw;
+    }
+    if ((key.code == KeyCode::Char('/') || key.code == KeyCode::Char('_')) && ctrl)
+        || key.code == KeyCode::F(1)
+    {
+        app.active_modal = if app.active_modal == ActiveModal::Help {
+            ActiveModal::None
+        } else {
+            app.help_search.clear();
+            app.help_scroll = 0;
+            ActiveModal::Help
+        };
+        return KeyOutcome::Redraw;
+    }
+    if key.code == KeyCode::Char('b') && ctrl && app.active_modal == ActiveModal::None {
+        app.toggle_sidebar();
+        app.show_toast(
+            format!("Sidebar: {}", app.settings.sidebar_mode.display_name()),
+            ToastLevel::Info,
+        );
+        return KeyOutcome::Redraw;
+    }
+    if key.code == KeyCode::Char('e') && ctrl && app.active_modal == ActiveModal::None {
+        app.anon_mode = !app.anon_mode;
+        app.show_toast(
+            if app.anon_mode {
+                "Anonymous Ring Mode (Ristretto255 SAG): ON".to_string()
+            } else {
+                "Anonymous Ring Mode: OFF".to_string()
+            },
+            if app.anon_mode {
+                ToastLevel::Success
+            } else {
+                ToastLevel::Info
+            },
+        );
+        return KeyOutcome::Redraw;
+    }
+    if key.code == KeyCode::Char('t') && ctrl && app.active_modal == ActiveModal::None {
+        app.cycle_composer_ttl();
+        app.show_toast(
+            format!("Self-Destruct TTL: {}", app.composer_ttl_label()),
+            ToastLevel::Info,
+        );
+        return KeyOutcome::Redraw;
+    }
+    if key.code == KeyCode::Char('u') && ctrl && app.active_modal == ActiveModal::None {
+        app.open_browser(app.current_tab == Tab::Vault);
+        return KeyOutcome::Redraw;
+    }
+    if key.code == KeyCode::Char('n') && ctrl && app.active_modal == ActiveModal::None {
+        app.set_tab(Tab::Comms);
+        app.inline_search_open = false;
+        app.selected_msg_index = None;
+        app.focus = Focus::Input;
+        app.composer.set_text("/join ");
+        app.slash_dropdown.open = false;
+        app.show_toast("Type a #channel to join (or /msg @user for DM)", ToastLevel::Info);
+        return KeyOutcome::Redraw;
+    }
+
+    // 6. Active Modal Handling
+    match app.active_modal {
+        ActiveModal::Settings => {
+            match key.code {
+                KeyCode::Esc => app.active_modal = ActiveModal::None,
+                KeyCode::Up | KeyCode::Char('k') => {
+                    app.settings_selected = if app.settings_selected == 0 {
+                        SETTINGS_COUNT - 1
+                    } else {
+                        app.settings_selected - 1
+                    };
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    app.settings_selected = (app.settings_selected + 1) % SETTINGS_COUNT;
+                }
+                KeyCode::Right | KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Char('l') => {
+                    if let Some(msg) = step_setting(app, app.settings_selected, true) {
+                        app.show_toast(msg, ToastLevel::Info);
+                    }
+                }
+                KeyCode::Left | KeyCode::Char('h') => {
+                    if let Some(msg) = step_setting(app, app.settings_selected, false) {
+                        app.show_toast(msg, ToastLevel::Info);
+                    }
+                }
+                _ => return KeyOutcome::Noop,
+            }
+            return KeyOutcome::Redraw;
+        }
+        ActiveModal::Help => {
+            match key.code {
+                KeyCode::Esc => app.active_modal = ActiveModal::None,
+                KeyCode::Up => app.help_scroll = app.help_scroll.saturating_sub(1),
+                KeyCode::Down => app.help_scroll = app.help_scroll.saturating_add(1),
+                KeyCode::PageUp => app.help_scroll = app.help_scroll.saturating_sub(8),
+                KeyCode::PageDown => app.help_scroll = app.help_scroll.saturating_add(8),
+                KeyCode::Backspace => {
+                    app.help_search.pop();
+                    app.help_scroll = 0;
+                }
+                KeyCode::Char(c) if !ctrl => {
+                    app.help_search.push(c);
+                    app.help_scroll = 0;
+                }
+                _ => return KeyOutcome::Noop,
+            }
+            return KeyOutcome::Redraw;
+        }
+        ActiveModal::FileBrowser { .. } => {
+            match key.code {
+                KeyCode::Esc => app.active_modal = ActiveModal::None,
+                KeyCode::Up | KeyCode::Char('k') => app.browser_navigate(true),
+                KeyCode::Down | KeyCode::Char('j') => app.browser_navigate(false),
+                KeyCode::Enter => {
+                    if let Some((path, for_vault)) = app.browser_select() {
+                        if for_vault {
+                            execute_command(
+                                app,
+                                &format!("/vault_put {}", path),
+                                vault,
+                                net_tx,
+                                ev_tx,
+                                upload_queue,
+                                download_whitelist,
+                                pending_offers,
+                                behavior,
+                            )
+                            .await;
+                        } else {
+                            app.composer.set_text(&format!("/send {}", path));
+                            app.slash_dropdown.open = false;
+                            app.focus = Focus::Input;
+                            app.set_tab(Tab::Comms);
+                        }
+                    }
+                }
+                _ => return KeyOutcome::Noop,
+            }
+            return KeyOutcome::Redraw;
+        }
+        ActiveModal::CommandPalette => {
+            match key.code {
+                KeyCode::Esc => app.active_modal = ActiveModal::None,
+                KeyCode::Up => app.palette.move_up(),
+                KeyCode::Down => app.palette.move_down(),
+                KeyCode::Backspace => {
+                    app.palette.query.pop();
+                    app.palette.selected = 0;
+                }
+                KeyCode::Enter => {
+                    if let Some(action) = app.palette.confirm() {
+                        app.active_modal = ActiveModal::None;
+                        match action {
+                            PaletteAction::SwitchChannel(ch) => {
+                                app.switch_channel(&ch);
+                                app.show_toast(format!("Switched to #{ch}"), ToastLevel::Info);
+                            }
+                            PaletteAction::OpenDirectMessage(peer) => {
+                                app.open_dm(&peer);
+                                app.show_toast(format!("E2EE DM with @{peer}"), ToastLevel::Info);
+                            }
+                            PaletteAction::RunCommand(cmd) => {
+                                if cmd.ends_with(' ') {
+                                    app.set_tab(Tab::Comms);
+                                    app.composer.set_text(&cmd);
+                                    app.focus = Focus::Input;
+                                } else {
+                                    execute_command(
+                                        app,
+                                        &cmd,
+                                        vault,
+                                        net_tx,
+                                        ev_tx,
+                                        upload_queue,
+                                        download_whitelist,
+                                        pending_offers,
+                                        behavior,
+                                    )
+                                    .await;
+                                }
+                            }
+                            PaletteAction::SetTheme(tk) => {
+                                app.settings.theme_kind = tk;
+                                app.theme = tk.resolve();
+                                app.show_toast(
+                                    format!("Theme: {}", tk.display_name()),
+                                    ToastLevel::Success,
+                                );
+                            }
+                            PaletteAction::OpenVaultFile(fname) => {
+                                app.set_tab(Tab::Vault);
+                                app.vault_filter.clear();
+                                app.vault_filter_active = false;
+                                if let Some(pos) = app.vault_files.iter().position(|(n, _)| n == &fname) {
+                                    app.vault_state.select(Some(pos));
+                                }
+                                app.show_toast(format!("Previewing {fname} in Vault Studio"), ToastLevel::Info);
+                            }
+                            PaletteAction::VerifyPeer(peer) => {
+                                execute_command(
+                                    app,
+                                    &format!("/verify {peer}"),
+                                    vault,
+                                    net_tx,
+                                    ev_tx,
+                                    upload_queue,
+                                    download_whitelist,
+                                    pending_offers,
+                                    behavior,
+                                )
+                                .await;
+                            }
+                            PaletteAction::ToggleFpsHud => {
+                                let next = !(app.show_fps_hud || app.settings.show_fps_hud);
+                                app.show_fps_hud = next;
+                                app.settings.show_fps_hud = next;
+                                app.show_toast(
+                                    format!("Render HUD: {}", if next { "ON" } else { "OFF" }),
+                                    ToastLevel::Info,
+                                );
+                            }
+                            PaletteAction::ToggleCoverTraffic => {
+                                app.settings.cover_traffic = !app.settings.cover_traffic;
+                                app.show_toast(
+                                    format!(
+                                        "Cover Traffic: {}",
+                                        if app.settings.cover_traffic { "ON" } else { "OFF" }
+                                    ),
+                                    ToastLevel::Info,
+                                );
+                            }
+                            PaletteAction::ToggleSidebar => {
+                                app.toggle_sidebar();
+                                app.show_toast(
+                                    format!("Sidebar: {}", app.settings.sidebar_mode.display_name()),
+                                    ToastLevel::Info,
+                                );
+                            }
+                            PaletteAction::SwitchHub => {
+                                app.clear_vault_live_preview();
+                                app.vault_preview = None;
+                                return KeyOutcome::LockAndSwitchHub;
+                            }
+                        }
+                    }
+                }
+                KeyCode::Char(c) if !ctrl => {
+                    app.palette.query.push(c);
+                    app.palette.selected = 0;
+                }
+                _ => return KeyOutcome::Noop,
+            }
+            return KeyOutcome::Redraw;
+        }
+        ActiveModal::HistorySearch => {
+            match key.code {
+                KeyCode::Esc => app.active_modal = ActiveModal::None,
+                KeyCode::Up => app.history_search.move_up(),
+                KeyCode::Down => app.history_search.move_down(),
+                KeyCode::Backspace => {
+                    app.history_search.query.pop();
+                    app.history_search.selected = 0;
+                }
+                KeyCode::Enter => {
+                    if let Some(item) = app.history_search.selected_item() {
+                        app.active_modal = ActiveModal::None;
+                        if let Some(idx) = item.message_index {
+                            if let Some(m) = app.messages.get(idx) {
+                                let target = m.target.clone();
+                                app.switch_target(target);
+                            }
+                            app.selected_msg_index = Some(idx);
+                            app.follow_tail = false;
+                            app.show_toast(
+                                format!("Focused message from {}", item.source),
+                                ToastLevel::Info,
+                            );
+                        } else {
+                            app.set_tab(Tab::Comms);
+                            app.composer.set_text(&item.text);
+                            app.focus = Focus::Input;
+                        }
+                    }
+                }
+                KeyCode::Char(c) if !ctrl => {
+                    app.history_search.query.push(c);
+                    app.history_search.selected = 0;
+                }
+                _ => return KeyOutcome::Noop,
+            }
+            return KeyOutcome::Redraw;
+        }
+        ActiveModal::MessageInspect => {
+            match key.code {
+                KeyCode::Esc => app.active_modal = ActiveModal::None,
+                KeyCode::Up | KeyCode::Char('k') => {
+                    app.inspect_scroll = app.inspect_scroll.saturating_sub(1);
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    app.inspect_scroll = app.inspect_scroll.saturating_add(1);
+                }
+                KeyCode::PageUp => {
+                    app.inspect_scroll = app.inspect_scroll.saturating_sub(8);
+                }
+                KeyCode::PageDown => {
+                    app.inspect_scroll = app.inspect_scroll.saturating_add(8);
+                }
+                KeyCode::Char('c') | KeyCode::Char('C') | KeyCode::Char('y') => {
+                    if let Some(m) = app
+                        .selected_msg_index
+                        .and_then(|i| app.messages.get(i))
+                        .or_else(|| app.messages.last())
+                    {
+                        let _ = crate::ui::terminal::copy_to_clipboard(&m.content);
+                        app.show_toast("Copied raw message to clipboard", ToastLevel::Success);
+                    }
+                }
+                _ => return KeyOutcome::Noop,
+            }
+            return KeyOutcome::Redraw;
+        }
+        ActiveModal::VaultPreview => {
+            match key.code {
+                KeyCode::Esc => {
+                    app.vault_preview = None; // Zeroizes decrypted RAM buffer on Drop!
+                    app.active_modal = ActiveModal::None;
+                }
+                KeyCode::Char('m') | KeyCode::Char('M') => {
+                    if let Some(ref mut prev) = app.vault_preview {
+                        prev.mode = prev.mode.next();
+                        prev.scroll = 0;
+                    }
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    if let Some(ref mut prev) = app.vault_preview {
+                        prev.scroll = prev.scroll.saturating_sub(1);
+                    }
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    if let Some(ref mut prev) = app.vault_preview {
+                        prev.scroll = prev.scroll.saturating_add(1);
+                    }
+                }
+                _ => return KeyOutcome::Noop,
+            }
+            return KeyOutcome::Redraw;
+        }
+        ActiveModal::SafetyVerify => {
+            match key.code {
+                KeyCode::Esc => {
+                    app.safety_verify = None;
+                    app.active_modal = ActiveModal::None;
+                }
+                KeyCode::Char('v') | KeyCode::Char('V') | KeyCode::Enter => {
+                    if let Some(ref mut sv) = app.safety_verify {
+                        sv.trust_state = TrustState::Verified;
+                        let peer = sv.peer_handle.clone();
+                        app.show_toast(format!("Verified @{peer} out-of-band!"), ToastLevel::Success);
+                    }
+                }
+                _ => return KeyOutcome::Noop,
+            }
+            return KeyOutcome::Redraw;
+        }
+        ActiveModal::PinnedDrawer => {
+            let pinned_ids: Vec<u64> = app
+                .active_room_pinned_messages()
+                .into_iter()
+                .map(|(_, m)| m.id)
+                .collect();
+            match key.code {
+                KeyCode::Esc => app.active_modal = ActiveModal::None,
+                KeyCode::Up | KeyCode::Char('k') => {
+                    app.pinned_drawer_selected = app.pinned_drawer_selected.saturating_sub(1);
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    if !pinned_ids.is_empty() {
+                        app.pinned_drawer_selected =
+                            (app.pinned_drawer_selected + 1).min(pinned_ids.len() - 1);
+                    }
+                }
+                KeyCode::Enter => {
+                    if let Some(&mid) = pinned_ids.get(app.pinned_drawer_selected) {
+                        app.active_modal = ActiveModal::None;
+                        if app.jump_to_message_id(mid) {
+                            app.show_toast(format!("Jumped to pinned message #{mid}"), ToastLevel::Info);
+                        }
+                    } else {
+                        app.active_modal = ActiveModal::None;
+                    }
+                }
+                KeyCode::Char('u') | KeyCode::Char('d') => {
+                    if let Some(&mid) = pinned_ids.get(app.pinned_drawer_selected) {
+                        execute_command(
+                            app,
+                            &format!("/pin {mid}"),
+                            vault,
+                            net_tx,
+                            ev_tx,
+                            upload_queue,
+                            download_whitelist,
+                            pending_offers,
+                            behavior,
+                        )
+                        .await;
+                        if app.pinned_drawer_selected > 0 {
+                            app.pinned_drawer_selected -= 1;
+                        }
+                    }
+                }
+                _ => return KeyOutcome::Noop,
+            }
+            return KeyOutcome::Redraw;
+        }
+        ActiveModal::None => {}
+    }
+
+    // 7. Global Tab & Room Switching (`Alt+1/2/3`, `Ctrl+1/2/3`, `Alt+Left/Right`,
+    //    `Alt+Up/Down`, `Ctrl+[/]`)
+    if alt || ctrl {
+        match key.code {
+            KeyCode::Char('1') => {
+                app.set_tab(Tab::Comms);
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Char('2') => {
+                app.set_tab(Tab::Vault);
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Char('3') => {
+                app.set_tab(Tab::Intel);
+                return KeyOutcome::Redraw;
+            }
+            _ => {}
+        }
+    }
+    if alt {
+        match key.code {
+            KeyCode::Left => {
+                app.prev_tab();
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Right => {
+                app.next_tab();
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Up => {
+                app.step_conversation(false);
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Down => {
+                app.step_conversation(true);
+                return KeyOutcome::Redraw;
+            }
+            _ => {}
+        }
+    }
+    if ctrl {
+        match key.code {
+            KeyCode::Char('[') => {
+                app.step_conversation(false);
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Char(']') => {
+                app.step_conversation(true);
+                return KeyOutcome::Redraw;
+            }
+            _ => {}
+        }
+    }
+
+    // 8. Split-Pane Vault Studio (`2 VAULT`) Keys
+    if app.current_tab == Tab::Vault {
+        if app.vault_filter_active {
+            match key.code {
+                KeyCode::Esc => {
+                    app.vault_filter_active = false;
+                    if !app.vault_filter.is_empty() {
+                        app.vault_filter.clear();
+                        app.vault_state.select(Some(0));
+                    }
+                    return KeyOutcome::Redraw;
+                }
+                KeyCode::Enter => {
+                    app.vault_filter_active = false;
+                    return KeyOutcome::Redraw;
+                }
+                KeyCode::Backspace => {
+                    app.vault_filter.pop();
+                    app.vault_state.select(Some(0));
+                    return KeyOutcome::Redraw;
+                }
+                KeyCode::Char(c) if !ctrl && !alt => {
+                    app.vault_filter.push(c);
+                    app.vault_state.select(Some(0));
+                    return KeyOutcome::Redraw;
+                }
+                _ => return KeyOutcome::Noop,
+            }
+        }
+
+        match key.code {
+            KeyCode::Up | KeyCode::Char('k') => {
+                app.vault_navigate(true);
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                app.vault_navigate(false);
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::PageUp => {
+                if let Some(ref mut prev) = app.vault_live_preview {
+                    prev.scroll = prev.scroll.saturating_sub(6);
+                }
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::PageDown => {
+                if let Some(ref mut prev) = app.vault_live_preview {
+                    prev.scroll = prev.scroll.saturating_add(6);
+                }
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Char('m') | KeyCode::Char('M') => {
+                let next_lbl = if let Some(ref mut prev) = app.vault_live_preview {
+                    prev.mode = prev.mode.next();
+                    prev.scroll = 0;
+                    Some(prev.mode.label())
+                } else {
+                    None
+                };
+                if let Some(lbl) = next_lbl {
+                    app.show_toast(format!("Preview mode: {lbl}"), ToastLevel::Info);
+                }
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Char('/') => {
+                app.vault_filter_active = true;
+                app.vault_confirm_delete = None;
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Char('a') => {
+                app.vault_confirm_delete = None;
+                if app.vault_available && !app.is_demo_mode {
+                    app.open_browser(true);
+                } else {
+                    app.show_toast(
+                        "Vault write unavailable in ephemeral/demo mode",
+                        ToastLevel::Warning,
+                    );
+                }
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Enter | KeyCode::Char('e') => {
+                app.vault_confirm_delete = None;
+                if let Some(name) = app.selected_vault_file() {
+                    execute_command(
+                        app,
+                        &format!("/vault_get {}", name),
+                        vault,
+                        net_tx,
+                        ev_tx,
+                        upload_queue,
+                        download_whitelist,
+                        pending_offers,
+                        behavior,
+                    )
+                    .await;
+                }
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Char('p') | KeyCode::Char('P') => {
+                app.vault_confirm_delete = None;
+                if let Some(name) = app.selected_vault_file() {
+                    execute_command(
+                        app,
+                        &format!("/preview {}", name),
+                        vault,
+                        net_tx,
+                        ev_tx,
+                        upload_queue,
+                        download_whitelist,
+                        pending_offers,
+                        behavior,
+                    )
+                    .await;
+                }
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Char('.') => {
+                app.vault_show_system_files = !app.vault_show_system_files;
+                app.vault_confirm_delete = None;
+                app.vault_state.select(Some(0));
+                app.clear_vault_live_preview();
+                app.show_toast(
+                    if app.vault_show_system_files {
+                        "Showing internal Vault system files (protected)"
+                    } else {
+                        "Hiding internal Vault system files"
+                    },
+                    ToastLevel::Info,
+                );
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Char('d') => {
+                if let Some(name) = app.selected_vault_file() {
+                    if isotope_vault::is_protected_vault_entry(&name) {
+                        app.vault_confirm_delete = None;
+                        app.show_toast(
+                            format!("Protected ISOTOPE system file '{name}' cannot be shredded"),
+                            ToastLevel::Error,
+                        );
+                    } else if app.vault_confirm_delete.as_deref() == Some(name.as_str()) {
+                        app.vault_confirm_delete = None;
+                        execute_command(
+                            app,
+                            &format!("/vault_del {}", name),
+                            vault,
+                            net_tx,
+                            ev_tx,
+                            upload_queue,
+                            download_whitelist,
+                            pending_offers,
+                            behavior,
+                        )
+                        .await;
+                        app.clear_vault_live_preview();
+                    } else {
+                        app.vault_confirm_delete = Some(name.clone());
+                        app.show_toast(
+                            format!("Press 'd' again to shred '{name}' (Esc cancel)"),
+                            ToastLevel::Warning,
+                        );
+                    }
+                }
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Char('?') => {
+                app.help_search.clear();
+                app.help_scroll = 0;
+                app.active_modal = ActiveModal::Help;
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Esc => {
+                if app.vault_confirm_delete.is_some() {
+                    app.vault_confirm_delete = None;
+                } else if !app.vault_filter.is_empty() {
+                    app.vault_filter.clear();
+                    app.vault_state.select(Some(0));
+                } else {
+                    app.set_tab(Tab::Comms);
+                }
+                return KeyOutcome::Redraw;
+            }
+            _ => return KeyOutcome::Noop,
+        }
+    }
+
+    // 9. Intel Tab Keys
+    if app.current_tab == Tab::Intel {
+        match key.code {
+            KeyCode::Char('?') => {
+                app.help_search.clear();
+                app.help_scroll = 0;
+                app.active_modal = ActiveModal::Help;
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Esc => {
+                app.set_tab(Tab::Comms);
+                return KeyOutcome::Redraw;
+            }
+            _ => return KeyOutcome::Noop,
+        }
+    }
+
+    // 10. COMMS Tab — Inline `Ctrl+F` Search Bar Input Mode
+    if app.inline_search_open {
+        match key.code {
+            KeyCode::Esc => {
+                app.close_inline_search();
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Tab => {
+                app.inline_search_scope = app.inline_search_scope.next();
+                let q = app.inline_search_query.clone();
+                app.perform_search(q);
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Enter => {
+                if app.inline_search_scope == SearchScope::Vault {
+                    if let Some(&v_idx) = app
+                        .current_match_index
+                        .and_then(|ci| app.search_matches.get(ci))
+                    {
+                        app.inline_search_open = false;
+                        app.vault_filter.clear();
+                        app.set_tab(Tab::Vault);
+                        app.vault_state.select(Some(v_idx));
+                    }
+                } else if shift {
+                    app.prev_match();
+                } else {
+                    app.next_match();
+                }
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Up => {
+                app.prev_match();
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Down => {
+                app.next_match();
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Backspace => {
+                app.inline_search_query.pop();
+                let q = app.inline_search_query.clone();
+                app.perform_search(q);
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Char(c) if !ctrl && !alt => {
+                app.inline_search_query.push(c);
+                let q = app.inline_search_query.clone();
+                app.perform_search(q);
+                return KeyOutcome::Redraw;
+            }
+            _ => return KeyOutcome::Noop,
+        }
+    }
+
+    // 11. COMMS Tab — Message Action Mode (active whenever a message is selected in SelectionBox!)
+    if let Some(sel_idx) = app.selected_msg_index {
+        match key.code {
+            KeyCode::Up | KeyCode::Char('k') if !ctrl && !alt => {
+                app.select_prev_message();
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Down | KeyCode::Char('j') if !ctrl && !alt => {
+                if !app.select_next_message() {
+                    app.focus = Focus::Input;
+                }
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Char('a') if !ctrl && !alt => {
+                if let Some(fid) = app.messages.get(sel_idx).and_then(|m| m.file_offer_id) {
+                    app.selected_msg_index = None;
+                    app.focus = Focus::Input;
+                    execute_command(
+                        app,
+                        &format!("/get {fid}"),
+                        vault,
+                        net_tx,
+                        ev_tx,
+                        upload_queue,
+                        download_whitelist,
+                        pending_offers,
+                        behavior,
+                    )
+                    .await;
+                    return KeyOutcome::Redraw;
+                }
+                return KeyOutcome::Noop;
+            }
+            KeyCode::Char('e') if !ctrl && !alt => {
+                if !app.start_edit_message(sel_idx) {
+                    app.show_toast("You can only edit your own messages", ToastLevel::Warning);
+                }
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Char('x') if !ctrl && !alt => {
+                let retract_info = app.messages.get(sel_idx).and_then(|m| {
+                    let is_own = (m.sender == app.username || m.sender.starts_with("You -> "))
+                        && m.kind != MessageKind::System
+                        && m.kind != MessageKind::AnonRing;
+                    if is_own {
+                        let ch_key = match &m.target {
+                            ConversationTarget::Channel(ch) => ch.clone(),
+                            ConversationTarget::Direct(peer) => format!("@{peer}"),
+                        };
+                        Some((m.id, ch_key))
+                    } else {
+                        None
+                    }
+                });
+                if let Some((mid, ch_key)) = retract_info {
+                    app.messages.retain(|m| m.id != mid);
+                    app.pinned_ids.remove(&mid);
+                    app.selected_msg_index = None;
+                    app.focus = Focus::Input;
+                    if let Some(ref tx) = net_tx {
+                        let _ = tx
+                            .send(NetCommand::Send(WireMessage::MessageRetract {
+                                message_id: mid,
+                                channel: ch_key,
+                                sender: app.username.clone(),
+                            }))
+                            .await;
+                    }
+                    app.show_toast(format!("Retracted message #{mid}"), ToastLevel::Info);
+                } else {
+                    app.show_toast("You can only retract your own messages", ToastLevel::Warning);
+                }
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Char('y') if !ctrl && !alt => {
+                if let Some(m) = app.messages.get(sel_idx) {
+                    let _ = crate::ui::terminal::copy_to_clipboard(&m.content);
+                    app.show_toast("Copied message to clipboard + OSC 52", ToastLevel::Success);
+                }
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Char('r') if !ctrl && !alt => {
+                app.set_reply_to_message(sel_idx);
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Char('g') if !ctrl && !alt => {
+                if let Some((parent_id, _, _)) = app.messages.get(sel_idx).and_then(|m| m.reply_to.clone()) {
+                    if app.jump_to_message_id(parent_id) {
+                        app.show_toast(format!("Jumped to original message #{parent_id}"), ToastLevel::Info);
+                    } else {
+                        app.show_toast("Original message is no longer in history", ToastLevel::Warning);
+                    }
+                }
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Char('p') if !ctrl && !alt => {
+                if let Some(mid) = app.messages.get(sel_idx).map(|m| m.id) {
+                    execute_command(
+                        app,
+                        &format!("/pin {mid}"),
+                        vault,
+                        net_tx,
+                        ev_tx,
+                        upload_queue,
+                        download_whitelist,
+                        pending_offers,
+                        behavior,
+                    )
+                    .await;
+                }
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Char('o') | KeyCode::Enter if !ctrl && !alt => {
+                app.inspect_scroll = 0;
+                app.active_modal = ActiveModal::MessageInspect;
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Char('v') if !ctrl && !alt => {
+                if let Some(sender) = app.messages.get(sel_idx).map(|m| m.sender.clone()) {
+                    let clean_peer = sender
+                        .strip_prefix("You -> ")
+                        .unwrap_or(&sender)
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or(&sender)
+                        .to_string();
+                    execute_command(
+                        app,
+                        &format!("/verify {clean_peer}"),
+                        vault,
+                        net_tx,
+                        ev_tx,
+                        upload_queue,
+                        download_whitelist,
+                        pending_offers,
+                        behavior,
+                    )
+                    .await;
+                }
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Esc | KeyCode::Char('i') if !ctrl && !alt => {
+                app.selected_msg_index = None;
+                app.focus = Focus::Input;
+                return KeyOutcome::Redraw;
+            }
+            // Any other typing key smoothly exits Message Action Mode and starts typing!
+            KeyCode::Char(c) if !ctrl && !alt => {
+                app.selected_msg_index = None;
+                app.focus = Focus::Input;
+                app.composer.insert_char(c);
+                app.refresh_composer_dropdown();
+                return KeyOutcome::Redraw;
+            }
+            _ => {}
+        }
+    }
+
+    // 12. COMMS Tab — Unified Slash Command, Room-User Picker & `@mention` Dropdown Navigation
+    if app.focus == Focus::Input && app.slash_dropdown.open {
+        match key.code {
+            KeyCode::Up => {
+                app.slash_dropdown.move_up();
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Down => {
+                app.slash_dropdown.move_down();
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Tab => {
+                let current = app.composer.value();
+                if let Some((new_text, _)) = app.slash_dropdown.apply_selected(&current) {
+                    app.composer.set_text(&new_text);
+                    app.refresh_composer_dropdown();
+                }
+                return KeyOutcome::Redraw;
+            }
+            KeyCode::Enter if !shift => {
+                let current = app.composer.value();
+                if let Some((new_text, exec_now)) = app.slash_dropdown.apply_selected(&current) {
+                    if !exec_now {
+                        app.composer.set_text(&new_text);
+                        // Re-evaluate immediately: e.g. selecting `/msg ` automatically opens the room-user picker!
+                        app.refresh_composer_dropdown();
+                        return KeyOutcome::Redraw;
+                    } else {
+                        app.composer.clear();
+                        app.slash_dropdown.close();
+                        if let Some(outcome) = execute_command(
+                            app,
+                            &new_text,
+                            vault,
+                            net_tx,
+                            ev_tx,
+                            upload_queue,
+                            download_whitelist,
+                            pending_offers,
+                            behavior,
+                        )
+                        .await
+                        {
+                            return outcome;
+                        }
+                        return KeyOutcome::Redraw;
+                    }
+                }
+            }
+            KeyCode::Esc => {
+                app.slash_dropdown.close();
+                return KeyOutcome::Redraw;
+            }
+            _ => {}
+        }
+    }
+
+    // 13. COMMS Tab — Focus Cycling, Scrolling, Sidebar Nav & Composer Entry
+    match key.code {
+        KeyCode::Tab => {
+            app.cycle_focus(shift);
+            return KeyOutcome::Redraw;
+        }
+        KeyCode::BackTab => {
+            app.cycle_focus(true);
+            return KeyOutcome::Redraw;
+        }
+        KeyCode::PageUp => {
+            app.scroll_lines(-8);
+            return KeyOutcome::Redraw;
+        }
+        KeyCode::PageDown => {
+            app.scroll_lines(8);
+            return KeyOutcome::Redraw;
+        }
+        KeyCode::End if app.focus != Focus::Input => {
+            app.jump_to_bottom();
+            return KeyOutcome::Redraw;
+        }
+        KeyCode::Char('?') if app.focus != Focus::Input => {
+            app.help_search.clear();
+            app.help_scroll = 0;
+            app.active_modal = ActiveModal::Help;
+            return KeyOutcome::Redraw;
+        }
+        KeyCode::Char('n') if app.is_searching && app.focus != Focus::Input => {
+            app.next_match();
+            return KeyOutcome::Redraw;
+        }
+        KeyCode::Char('N') if app.is_searching && app.focus != Focus::Input => {
+            app.prev_match();
+            return KeyOutcome::Redraw;
+        }
+        // Sidebar keyboard navigation when Sidebar is focused
+        KeyCode::Up | KeyCode::Char('k') if app.focus == Focus::Sidebar => {
+            app.step_conversation(false);
+            return KeyOutcome::Redraw;
+        }
+        KeyCode::Down | KeyCode::Char('j') if app.focus == Focus::Sidebar => {
+            app.step_conversation(true);
+            return KeyOutcome::Redraw;
+        }
+        KeyCode::Enter if app.focus == Focus::Sidebar => {
+            app.focus = Focus::Input;
+            return KeyOutcome::Redraw;
+        }
+        KeyCode::Up | KeyCode::Char('k') if app.focus == Focus::Chat => {
+            if !app.select_prev_message() {
+                app.scroll_lines(-2);
+            }
+            return KeyOutcome::Redraw;
+        }
+        KeyCode::Down | KeyCode::Char('j') if app.focus == Focus::Chat => {
+            app.scroll_lines(2);
+            return KeyOutcome::Redraw;
+        }
+        // Pressing `↑` on an empty composer enters Message Action Mode on the latest message!
+        KeyCode::Up if app.focus == Focus::Input && app.composer.is_empty() => {
+            if app.select_prev_message() {
+                app.focus = Focus::Chat;
+                return KeyOutcome::Redraw;
+            }
+            if app.composer.handle_key(key) {
+                return KeyOutcome::Redraw;
+            }
+            return KeyOutcome::Noop;
+        }
+        KeyCode::Esc => {
+            if app.editing_msg_id.is_some() {
+                app.clear_editing();
+                app.composer.clear();
+                app.slash_dropdown.open = false;
+                return KeyOutcome::Redraw;
+            }
+            if app.reply_to.is_some() {
+                app.clear_reply_to();
+                return KeyOutcome::Redraw;
+            }
+            if app.is_searching {
+                app.perform_search(String::new());
+                app.focus = Focus::Input;
+                return KeyOutcome::Redraw;
+            }
+            if !app.composer.is_empty() && app.focus == Focus::Input {
+                app.composer.clear();
+                app.slash_dropdown.open = false;
+                return KeyOutcome::Redraw;
+            }
+            if app.focus != Focus::Input {
+                app.focus = Focus::Input;
+                return KeyOutcome::Redraw;
+            }
+            return KeyOutcome::Noop;
+        }
+        KeyCode::Enter if app.focus == Focus::Input && !shift && !alt => {
+            let text = app.composer.value();
+            let trimmed = text.trim().to_string();
+            if trimmed.is_empty() {
+                return KeyOutcome::Noop;
+            }
+            app.composer.push_history(trimmed.clone());
+            app.composer.clear();
+            app.slash_dropdown.open = false;
+
+            // If currently editing an existing message, dispatch MessageEdit instead of new message
+            if let Some((edit_id, edit_ch)) = app.editing_msg_id.take() {
+                if let Some(m) = app.messages.iter_mut().find(|m| m.id == edit_id) {
+                    m.content = format!("{trimmed} *(edited)*");
+                    m.reveal = crate::ui::smooth_text::MessageReveal::new(
+                        &m.content,
+                        app.settings.reveal_mode,
+                        true,
+                    );
+                }
+                if let Some(ref tx) = net_tx {
+                    let _ = tx
+                        .send(NetCommand::Send(WireMessage::MessageEdit {
+                            message_id: edit_id,
+                            channel: edit_ch,
+                            sender: app.username.clone(),
+                            new_content: trimmed,
+                        }))
+                        .await;
+                }
+                app.show_toast(format!("Edited message #{edit_id}"), ToastLevel::Success);
+                return KeyOutcome::Redraw;
+            }
+
+            if let Some(outcome) = execute_command(
+                app,
+                &trimmed,
+                vault,
+                net_tx,
+                ev_tx,
+                upload_queue,
+                download_whitelist,
+                pending_offers,
+                behavior,
+            )
+            .await
+            {
+                return outcome;
+            }
+            return KeyOutcome::Redraw;
+        }
+        _ if app.focus == Focus::Input => {
+            if app.composer.handle_key(key) {
+                let val = app.composer.value();
+                app.refresh_composer_dropdown();
+
+                // OPSEC: NEVER transmit Typing indicators when Anonymous Ring Mode is armed or typing `/anon`!
+                if !app.anon_mode && !val.starts_with('/') && !val.is_empty() {
+                    if last_typing_sent.elapsed() > Duration::from_millis(1200) {
+                        if let Some(ref tx) = net_tx {
+                            let _ = tx.try_send(NetCommand::Send(WireMessage::Typing {
+                                user: app.username.clone(),
+                                is_typing: true,
+                            }));
+                        }
+                        *last_typing_sent = Instant::now();
+                    }
+                }
+                return KeyOutcome::Redraw;
+            }
+            return KeyOutcome::Noop;
+        }
+        _ => KeyOutcome::Noop,
+    }
+}
+
