@@ -117,3 +117,35 @@ impl Default for TerminalCaps {
     }
 }
 
+impl TerminalCaps {
+    /// Target frame interval paced to detected display refresh (capped at 120Hz).
+    pub fn frame_interval(&self) -> Duration {
+        let hz = self.refresh_hz.clamp(30, 120) as u64;
+        Duration::from_micros(1_000_000 / hz)
+    }
+
+    /// Resolve effective graphics protocol given user preference.
+    pub fn resolve_graphics(&self, mode: GraphicsMode) -> GraphicsProtocol {
+        match mode {
+            GraphicsMode::Auto => self.graphics,
+            GraphicsMode::HalfBlock => {
+                if self.color_depth == ColorDepth::TrueColor {
+                    GraphicsProtocol::HalfBlock
+                } else {
+                    GraphicsProtocol::Braille
+                }
+            }
+            GraphicsMode::Kitty => {
+                if self.graphics == GraphicsProtocol::Kitty {
+                    GraphicsProtocol::Kitty
+                } else if self.color_depth == ColorDepth::TrueColor {
+                    GraphicsProtocol::HalfBlock
+                } else {
+                    GraphicsProtocol::Braille
+                }
+            }
+            GraphicsMode::Braille => GraphicsProtocol::Braille,
+        }
+    }
+}
+
