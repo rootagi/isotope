@@ -152,3 +152,8 @@ impl TerminalCaps {
 static PUSHED_KITTY_FLAGS: AtomicU8 = AtomicU8::new(0);
 static CACHED_CAPS: OnceLock<TerminalCaps> = OnceLock::new();
 
+/// Probe terminal capabilities once at startup (before raw-mode `EventStream` begins).
+pub fn probe_terminal_caps() -> TerminalCaps {
+    *CACHED_CAPS.get_or_init(probe_terminal_caps_uncached)
+}
+
