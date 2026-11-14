@@ -52,3 +52,32 @@ pub enum GraphicsMode {
     Braille,
 }
 
+impl GraphicsMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "HD Braille (Auto)",
+            Self::HalfBlock => "Half-Block HD",
+            Self::Kitty => "Kitty Graphics",
+            Self::Braille => "HD Braille",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Auto => Self::HalfBlock,
+            Self::HalfBlock => Self::Kitty,
+            Self::Kitty => Self::Braille,
+            Self::Braille => Self::Auto,
+        }
+    }
+
+    pub fn prev(self) -> Self {
+        match self {
+            Self::Auto => Self::Braille,
+            Self::HalfBlock => Self::Auto,
+            Self::Kitty => Self::HalfBlock,
+            Self::Braille => Self::Kitty,
+        }
+    }
+}
+
