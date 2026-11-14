@@ -89,3 +89,16 @@ pub enum ColorDepth {
     Basic16,
 }
 
+/// Full terminal capability snapshot probed once at startup before EventStream starts.
+#[derive(Debug, Clone, Copy)]
+pub struct TerminalCaps {
+    pub appearance: SystemAppearance,
+    pub color_depth: ColorDepth,
+    pub graphics: GraphicsProtocol,
+    pub refresh_hz: u32,
+    pub in_tmux: bool,
+    pub is_remote: bool,
+    pub supports_osc8: bool,
+    pub kitty_keyboard_flags: KeyboardEnhancementFlags,
+}
+
