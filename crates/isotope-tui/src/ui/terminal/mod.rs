@@ -162,3 +162,46 @@ pub fn cached_terminal_caps() -> TerminalCaps {
     CACHED_CAPS.get().copied().unwrap_or_default()
 }
 
+fn probe_terminal_caps_uncached() -> TerminalCaps {
+    let in_tmux = std::env::var_os("TMUX").is_some();
+    let is_remote = std::env::var_os("SSH_CONNECTION").is_some()
+        || std::env::var_os("SSH_TTY").is_some()
+        || std::env::var_os("SSH_CLIENT").is_some();
+
+    let color_depth = detect_color_depth();
+    let term_program = std::env::var("TERM_PROGRAM").unwrap_or_default().to_lowercase();
+    let term = std::env::var("TERM").unwrap_or_default().to_lowercase();
+
+    let graphics = if color_depth != ColorDepth::TrueColor {
+        GraphicsProtocol::Braille
+    } else if std::env::var_os("KITTY_WINDOW_ID").is_some()
+        || term.contains("kitty")
+        || term_program.contains("ghostty")
+        || term_program.contains("wezterm")
+    {
+        // Prefer HalfBlock inside Ratatui buffer by default unless Kitty explicitly requested,
+        // while still advertising Kitty capability cleanly.
+        GraphicsProtocol::HalfBlock
+    } else if term_program.contains("iterm") {
+        GraphicsProtocol::ITerm2
+    } else {
+        GraphicsProtocol::HalfBlock
+    };
+
+    let appearance = detect_appearance(in_tmux);
+    let refresh_hz = probe_display_refresh_hz(is_remote);
+    let kitty_keyboard_flags = negotiate_kitty_flags(&term_program, &term, in_tmux);
+    let supports_osc8 = !term.starts_with("linux") && term != "dumb";
+
+    TerminalCaps {
+        appearance,
+        color_depth,
+        graphics,
+        refresh_hz,
+        in_tmux,
+        is_remote,
+        supports_osc8,
+        kitty_keyboard_flags,
+    }
+}
+
