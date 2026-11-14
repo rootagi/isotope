@@ -256,3 +256,19 @@ fn detect_appearance(in_tmux: bool) -> SystemAppearance {
     }
 }
 
+/// Query terminal background RGB via OSC 11 (`\x1b]11;?\x07`) with bounded timeout.
+pub fn detect_via_osc11(in_tmux: bool) -> Option<SystemAppearance> {
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        return None;
+    }
+    let query = b"\x1b]11;?\x07";
+    if let Some(app) = query_osc11(query, Duration::from_millis(120)) {
+        return Some(app);
+    }
+    if in_tmux {
+        let wrapped = tmux_passthrough(query);
+        return query_osc11(&wrapped, Duration::from_millis(60));
+    }
+    None
+}
+
