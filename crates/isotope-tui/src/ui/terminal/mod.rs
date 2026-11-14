@@ -25,3 +25,16 @@ pub enum SystemAppearance {
     Light,
 }
 
+/// Detected terminal inline graphics capability.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GraphicsProtocol {
+    /// Kitty graphics APC protocol (`\x1b_G...`).
+    Kitty,
+    /// iTerm2 / WezTerm inline image OSC 1337.
+    ITerm2,
+    /// Truecolor 24-bit Unicode half-block (`▀`) rendered directly in Ratatui cells.
+    HalfBlock,
+    /// Crisp Unicode Braille art fallback for basic/non-truecolor terminals.
+    Braille,
+}
+
