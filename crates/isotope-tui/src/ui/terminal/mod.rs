@@ -102,3 +102,18 @@ pub struct TerminalCaps {
     pub kitty_keyboard_flags: KeyboardEnhancementFlags,
 }
 
+impl Default for TerminalCaps {
+    fn default() -> Self {
+        Self {
+            appearance: SystemAppearance::Dark,
+            color_depth: ColorDepth::TrueColor,
+            graphics: GraphicsProtocol::HalfBlock,
+            refresh_hz: 60,
+            in_tmux: false,
+            is_remote: false,
+            supports_osc8: true,
+            kitty_keyboard_flags: KeyboardEnhancementFlags::empty(),
+        }
+    }
+}
+
