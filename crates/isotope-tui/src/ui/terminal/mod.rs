@@ -272,3 +272,17 @@ pub fn detect_via_osc11(in_tmux: bool) -> Option<SystemAppearance> {
     None
 }
 
+/// Wrap an escape sequence in tmux DCS passthrough (`\x1bPtmux;...\x1b\\`).
+pub fn tmux_passthrough(seq: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(seq.len() * 2 + 12);
+    out.extend_from_slice(b"\x1bPtmux;");
+    for &b in seq {
+        if b == 0x1b {
+            out.push(0x1b);
+        }
+        out.push(b);
+    }
+    out.extend_from_slice(b"\x1b\\");
+    out
+}
+
