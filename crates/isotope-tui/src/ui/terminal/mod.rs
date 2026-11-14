@@ -286,3 +286,72 @@ pub fn tmux_passthrough(seq: &[u8]) -> Vec<u8> {
     out
 }
 
+#[cfg(unix)]
+fn query_osc11(query: &[u8], timeout: Duration) -> Option<SystemAppearance> {
+    use std::os::unix::io::AsRawFd;
+
+    let fd = std::io::stdin().as_raw_fd();
+    let mut original: libc::termios = unsafe { std::mem::zeroed() };
+    if unsafe { libc::tcgetattr(fd, &mut original) } != 0 {
+        return None;
+    }
+
+    struct TermiosRestore {
+        fd: libc::c_int,
+        orig: libc::termios,
+    }
+    impl Drop for TermiosRestore {
+        fn drop(&mut self) {
+            unsafe {
+                libc::tcsetattr(self.fd, libc::TCSANOW, &self.orig);
+            }
+        }
+    }
+
+    let _guard = TermiosRestore { fd, orig: original };
+    let mut raw = original;
+    raw.c_lflag &= !(libc::ICANON | libc::ECHO | libc::ISIG | libc::IEXTEN);
+    if unsafe { libc::tcsetattr(fd, libc::TCSANOW, &raw) } != 0 {
+        return None;
+    }
+
+    {
+        let mut out = std::io::stdout().lock();
+        if out.write_all(query).is_err() || out.flush().is_err() {
+            return None;
+        }
+    }
+
+    let deadline = Instant::now() + timeout;
+    let mut buf = Vec::with_capacity(64);
+    let mut byte = [0u8; 1];
+
+    while Instant::now() < deadline && buf.len() < 128 {
+        let remaining_ms = deadline
+            .saturating_duration_since(Instant::now())
+            .as_millis()
+            .min(i32::MAX as u128) as libc::c_int;
+        let mut pfd = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let rc = unsafe { libc::poll(&mut pfd, 1, remaining_ms) };
+        if rc <= 0 {
+            break;
+        }
+        let n = unsafe { libc::read(fd, byte.as_mut_ptr() as *mut libc::c_void, 1) };
+        if n <= 0 {
+            break;
+        }
+        buf.push(byte[0]);
+        if byte[0] == 0x07 || buf.ends_with(b"\x1b\\") {
+            break;
+        }
+    }
+
+    let text = String::from_utf8_lossy(&buf);
+    let (r, g, b) = parse_osc11_rgb(&text)?;
+    Some(classify_luminance(r, g, b))
+}
+
