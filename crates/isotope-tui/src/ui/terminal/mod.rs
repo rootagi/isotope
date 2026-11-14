@@ -205,3 +205,18 @@ fn probe_terminal_caps_uncached() -> TerminalCaps {
     }
 }
 
+fn detect_color_depth() -> ColorDepth {
+    match supports_color::on(Stream::Stdout) {
+        Some(level) if level.has_16m => ColorDepth::TrueColor,
+        Some(level) if level.has_256 => ColorDepth::Ansi256,
+        _ => {
+            let colorterm = std::env::var("COLORTERM").unwrap_or_default().to_lowercase();
+            if colorterm.contains("truecolor") || colorterm.contains("24bit") {
+                ColorDepth::TrueColor
+            } else {
+                ColorDepth::Basic16
+            }
+        }
+    }
+}
+
