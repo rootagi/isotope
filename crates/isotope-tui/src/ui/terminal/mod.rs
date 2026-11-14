@@ -150,3 +150,5 @@ impl TerminalCaps {
 }
 
 static PUSHED_KITTY_FLAGS: AtomicU8 = AtomicU8::new(0);
+static CACHED_CAPS: OnceLock<TerminalCaps> = OnceLock::new();
+
