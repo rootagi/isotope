@@ -81,3 +81,11 @@ impl GraphicsMode {
     }
 }
 
+/// Color depth detected on stdout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColorDepth {
+    TrueColor,
+    Ansi256,
+    Basic16,
+}
+
