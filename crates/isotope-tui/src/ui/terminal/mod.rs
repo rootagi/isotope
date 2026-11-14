@@ -38,3 +38,17 @@ pub enum GraphicsProtocol {
     Braille,
 }
 
+/// User preference for logo and in-RAM Vault image rendering.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GraphicsMode {
+    /// Automatically choose best native protocol (HalfBlock truecolor / Kitty / Braille).
+    #[default]
+    Auto,
+    /// High-resolution TrueColor Unicode half-block pixels directly in Ratatui buffer.
+    HalfBlock,
+    /// Kitty graphics protocol when supported, falling back to HalfBlock.
+    Kitty,
+    /// Classic crisp Unicode Braille art.
+    Braille,
+}
+
