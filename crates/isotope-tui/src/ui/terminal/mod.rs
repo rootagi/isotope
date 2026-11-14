@@ -157,3 +157,8 @@ pub fn probe_terminal_caps() -> TerminalCaps {
     *CACHED_CAPS.get_or_init(probe_terminal_caps_uncached)
 }
 
+/// Access cached capabilities without triggering I/O (safe inside renderers/tests).
+pub fn cached_terminal_caps() -> TerminalCaps {
+    CACHED_CAPS.get().copied().unwrap_or_default()
+}
+
