@@ -220,3 +220,39 @@ fn detect_color_depth() -> ColorDepth {
     }
 }
 
+/// Detect dark/light polarity via desktop API (`dark-light`), `COLORFGBG`, and OSC 11 fallback.
+fn detect_appearance(in_tmux: bool) -> SystemAppearance {
+    // 1. Fast env override for testing or user preference.
+    if let Ok(val) = std::env::var("ISOTOPE_APPEARANCE") {
+        match val.to_lowercase().as_str() {
+            "light" => return SystemAppearance::Light,
+            "dark" => return SystemAppearance::Dark,
+            _ => {}
+        }
+    }
+
+    // 2. Startup-only OSC 11 terminal background probe (most accurate for actual terminal bg).
+    if let Some(app) = detect_via_osc11(in_tmux) {
+        return app;
+    }
+
+    // 3. COLORFGBG heuristic (rxvt/xterm/Konsole).
+    if let Ok(fgbg) = std::env::var("COLORFGBG") {
+        if let Some(bg_str) = fgbg.rsplit(';').next() {
+            if let Ok(bg) = bg_str.trim().parse::<u8>() {
+                return if bg == 7 || bg == 15 {
+                    SystemAppearance::Light
+                } else {
+                    SystemAppearance::Dark
+                };
+            }
+        }
+    }
+
+    // 4. OS desktop theme via `dark-light`.
+    match dark_light::detect() {
+        Ok(dark_light::Mode::Light) => SystemAppearance::Light,
+        _ => SystemAppearance::Dark,
+    }
+}
+
