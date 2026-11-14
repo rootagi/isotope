@@ -18,3 +18,10 @@ use crossterm::event::{
 use crossterm::execute;
 use supports_color::Stream;
 
+/// Detected system or terminal light/dark polarity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemAppearance {
+    Dark,
+    Light,
+}
+
