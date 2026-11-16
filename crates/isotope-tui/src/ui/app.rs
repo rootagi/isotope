@@ -21,3 +21,4 @@ use crate::ui::widgets::slash_dropdown::SlashDropdownState;
 use crate::ui::widgets::toast::{Toast, ToastLevel};
 use crate::ui::widgets::vault_preview::{SafetyVerifyModalState, VaultPreviewState};
 
+const MAX_MESSAGES: usize = 10_000;
