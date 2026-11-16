@@ -471,3 +471,11 @@ pub fn push_kitty_keyboard(caps: &TerminalCaps) {
     }
 }
 
+/// Pop Kitty keyboard enhancement flags on shutdown (idempotent).
+pub fn pop_kitty_keyboard() {
+    if PUSHED_KITTY_FLAGS.swap(0, Ordering::Relaxed) != 0 {
+        let mut out = std::io::stdout();
+        let _ = execute!(out, PopKeyboardEnhancementFlags);
+    }
+}
+
