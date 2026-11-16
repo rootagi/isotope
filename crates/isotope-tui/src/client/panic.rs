@@ -19,3 +19,46 @@ pub fn set_panic_hook() {
     }));
 }
 
+pub fn nuke_everything(identity_path: &str) {
+    fn secure_wipe(path: &Path) {
+        if let Ok(metadata) = fs::metadata(path) {
+            let len = metadata.len() as usize;
+            if let Ok(mut file) = OpenOptions::new().write(true).open(path) {
+                let chunk_size = 4096;
+                let mut buf = vec![0u8; chunk_size];
+                for _pass in 0..3 {
+                    let _ = file.seek(std::io::SeekFrom::Start(0));
+                    let mut written = 0;
+                    while written < len {
+                        rand::rngs::OsRng.fill_bytes(&mut buf);
+                        let to_write = std::cmp::min(chunk_size, len - written);
+                        let _ = file.write_all(&buf[..to_write]);
+                        written += to_write;
+                    }
+                    let _ = file.sync_all();
+                }
+            }
+            let _ = fs::remove_file(path);
+        }
+    }
+
+    if !identity_path.is_empty() && Path::new(identity_path).exists() {
+        secure_wipe(Path::new(identity_path));
+    }
+
+    let vault_path = Path::new("isotope.vault");
+    if vault_path.exists() {
+        secure_wipe(vault_path);
+    }
+
+    if let Ok(entries) = fs::read_dir("downloads") {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() {
+                secure_wipe(&path);
+            }
+        }
+        let _ = fs::remove_dir_all("downloads");
+    }
+}
+
