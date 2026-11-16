@@ -479,3 +479,18 @@ pub fn pop_kitty_keyboard() {
     }
 }
 
+/// Copy text to the user's clipboard via OSC 52 (works seamlessly across local, tmux, and SSH).
+pub fn copy_osc52(text: &str) -> std::io::Result<()> {
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(text.as_bytes());
+    let seq = format!("\x1b]52;c;{b64}\x07");
+    let bytes = if cached_terminal_caps().in_tmux {
+        tmux_passthrough(seq.as_bytes())
+    } else {
+        seq.into_bytes()
+    };
+    let mut out = std::io::stdout().lock();
+    out.write_all(&bytes)?;
+    out.flush()
+}
+
