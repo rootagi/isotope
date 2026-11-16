@@ -605,3 +605,40 @@ pub fn read_from_clipboard() -> Option<String> {
     None
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn osc11_rgb_parses_4digit_and_2digit() {
+        assert_eq!(
+            parse_osc11_rgb("\x1b]11;rgb:0d0d/1111/1717\x07"),
+            Some((0x0d, 0x11, 0x17))
+        );
+        assert_eq!(
+            parse_osc11_rgb("\x1b]11;rgb:ff/ff/ff\x1b\\"),
+            Some((0xff, 0xff, 0xff))
+        );
+        assert_eq!(parse_osc11_rgb("garbage"), None);
+    }
+
+    #[test]
+    fn luminance_classification() {
+        assert_eq!(classify_luminance(13, 17, 23), SystemAppearance::Dark);
+        assert_eq!(classify_luminance(246, 248, 250), SystemAppearance::Light);
+    }
+
+    #[test]
+    fn tmux_passthrough_doubles_esc() {
+        let wrapped = tmux_passthrough(b"\x1b]11;?\x07");
+        assert!(wrapped.starts_with(b"\x1bPtmux;\x1b\x1b]11;?\x07"));
+        assert!(wrapped.ends_with(b"\x1b\\"));
+    }
+
+    #[test]
+    fn kitty_negotiation_respects_skips() {
+        assert!(negotiate_kitty_flags("vscode", "xterm-256color", false).is_empty());
+        assert!(negotiate_kitty_flags("ghostty", "xterm-ghostty", true).is_empty());
+        assert!(!negotiate_kitty_flags("ghostty", "xterm-ghostty", false).is_empty());
+    }
+}
