@@ -556,3 +556,52 @@ pub fn copy_to_clipboard(text: &str) -> bool {
     native_ok || osc_ok
 }
 
+/// Read UTF-8 text from the native OS clipboard (`wl-paste` / `xclip` / `xsel` / `pbpaste`)
+/// to power `Ctrl+V` pasting inside TUI inputs even when bracketed paste isn't triggered.
+pub fn read_from_clipboard() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let candidates: &[(&str, &[&str])] = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            &[
+                ("wl-paste", &["--no-newline"]),
+                ("xclip", &["-o", "-selection", "clipboard"]),
+                ("xsel", &["-o", "--clipboard"]),
+            ]
+        } else {
+            &[
+                ("xclip", &["-o", "-selection", "clipboard"]),
+                ("xsel", &["-o", "--clipboard"]),
+                ("wl-paste", &["--no-newline"]),
+            ]
+        };
+        for (bin, args) in candidates {
+            if let Ok(out) = std::process::Command::new(bin)
+                .args(*args)
+                .stderr(std::process::Stdio::null())
+                .output()
+            {
+                if out.status.success() {
+                    let s = String::from_utf8_lossy(&out.stdout).to_string();
+                    if !s.is_empty() {
+                        return Some(s);
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(out) = std::process::Command::new("pbpaste").output() {
+            if out.status.success() {
+                let s = String::from_utf8_lossy(&out.stdout).to_string();
+                if !s.is_empty() {
+                    return Some(s);
+                }
+            }
+        }
+    }
+
+    None
+}
+
