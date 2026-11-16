@@ -62,3 +62,19 @@ pub fn nuke_everything(identity_path: &str) {
     }
 }
 
+pub fn expand_path(input: &str) -> PathBuf {
+    let input = input.trim();
+    if input.starts_with('~') {
+        if let Ok(home) = std::env::var("HOME") {
+            let without_tilde = input.trim_start_matches('~');
+            let path_str = if without_tilde.starts_with('/') {
+                format!("{}{}", home, without_tilde)
+            } else {
+                format!("{}/{}", home, without_tilde)
+            };
+            return PathBuf::from(path_str);
+        }
+    }
+    PathBuf::from(input)
+}
+
