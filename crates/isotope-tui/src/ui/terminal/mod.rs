@@ -460,3 +460,14 @@ pub fn negotiate_kitty_flags(
     }
 }
 
+/// Push negotiated Kitty keyboard enhancement flags onto stdout if supported.
+pub fn push_kitty_keyboard(caps: &TerminalCaps) {
+    if caps.kitty_keyboard_flags.is_empty() {
+        return;
+    }
+    let mut out = std::io::stdout();
+    if execute!(out, PushKeyboardEnhancementFlags(caps.kitty_keyboard_flags)).is_ok() {
+        PUSHED_KITTY_FLAGS.store(caps.kitty_keyboard_flags.bits(), Ordering::Relaxed);
+    }
+}
+
