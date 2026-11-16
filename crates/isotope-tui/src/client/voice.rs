@@ -12,3 +12,30 @@ pub fn simulate_audio_capture() -> Vec<i16> {
         .collect()
 }
 
+/// Encode simulated PCM voice samples into a compact wire frame.
+/// Uses `audiopus` when compiled with `--features voice-opus`, or a compact
+/// 8-bit mu-law-style downsampled pure-Rust fallback by default (zero C/autotools deps).
+pub fn encode_voice_frame(pcm: &[i16]) -> Result<Vec<u8>, String> {
+    #[cfg(feature = "voice-opus")]
+    {
+        use audiopus::{coder::Encoder as OpusEncoder, Application, Channels, SampleRate};
+        let encoder = OpusEncoder::new(SampleRate::Hz48000, Channels::Mono, Application::Voip)
+            .map_err(|e| format!("{:?}", e))?;
+        let mut output = [0u8; 256];
+        let len = encoder
+            .encode(pcm, &mut output)
+            .map_err(|e| format!("{:?}", e))?;
+        Ok(output[..len].to_vec())
+    }
+    #[cfg(not(feature = "voice-opus"))]
+    {
+        // Downsample 48kHz -> 8kHz (6:1) into 8-bit signed PCM (~480 bytes for 60ms)
+        let encoded: Vec<u8> = pcm
+            .iter()
+            .step_by(6)
+            .map(|&s| ((s >> 8) as i8) as u8)
+            .collect();
+        Ok(encoded)
+    }
+}
+
