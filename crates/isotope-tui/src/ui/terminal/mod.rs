@@ -381,3 +381,21 @@ fn parse_hex_channel(s: &str) -> Option<u8> {
     Some(if t.len() > 2 { (v >> 8) as u8 } else { v as u8 })
 }
 
+/// Classify RGB background using ITU-R BT.709 linearized luminance.
+pub fn classify_luminance(r: u8, g: u8, b: u8) -> SystemAppearance {
+    fn to_lin(c: u8) -> f64 {
+        let s = c as f64 / 255.0;
+        if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    }
+    let y = 0.2126 * to_lin(r) + 0.7152 * to_lin(g) + 0.0722 * to_lin(b);
+    if y < 0.5 {
+        SystemAppearance::Dark
+    } else {
+        SystemAppearance::Light
+    }
+}
+
