@@ -439,3 +439,24 @@ pub fn probe_display_refresh_hz(is_remote: bool) -> u32 {
     60
 }
 
+/// Negotiate Kitty keyboard enhancement flags safely (enables `Shift+Enter`, disambiguated Ctrl).
+pub fn negotiate_kitty_flags(
+    term_program: &str,
+    term: &str,
+    in_tmux: bool,
+) -> KeyboardEnhancementFlags {
+    if in_tmux || term_program.contains("vscode") || term_program.contains("apple_terminal") {
+        return KeyboardEnhancementFlags::empty();
+    }
+    if term.contains("kitty")
+        || term_program.contains("ghostty")
+        || term_program.contains("wezterm")
+        || term_program.contains("foot")
+        || term_program.contains("alacritty")
+    {
+        KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+    } else {
+        KeyboardEnhancementFlags::empty()
+    }
+}
+
