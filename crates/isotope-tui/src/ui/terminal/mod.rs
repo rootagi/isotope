@@ -355,3 +355,8 @@ fn query_osc11(query: &[u8], timeout: Duration) -> Option<SystemAppearance> {
     Some(classify_luminance(r, g, b))
 }
 
+#[cfg(not(unix))]
+fn query_osc11(_query: &[u8], _timeout: Duration) -> Option<SystemAppearance> {
+    None
+}
+
