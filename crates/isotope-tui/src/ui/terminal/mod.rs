@@ -375,3 +375,9 @@ pub fn parse_osc11_rgb(response: &str) -> Option<(u8, u8, u8)> {
     ))
 }
 
+fn parse_hex_channel(s: &str) -> Option<u8> {
+    let t = s.trim();
+    let v = u16::from_str_radix(t, 16).ok()?;
+    Some(if t.len() > 2 { (v >> 8) as u8 } else { v as u8 })
+}
+
