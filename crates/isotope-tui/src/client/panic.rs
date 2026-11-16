@@ -78,3 +78,11 @@ pub fn expand_path(input: &str) -> PathBuf {
     PathBuf::from(input)
 }
 
+/// Sanitize a filename to its bare file_name component, blocking path traversal (`../`).
+pub fn sanitize_filename(name: &str) -> Option<String> {
+    let bare = Path::new(name).file_name()?.to_str()?;
+    if bare.is_empty() || bare == "." || bare == ".." {
+        return None;
+    }
+    Some(bare.to_string())
+}
