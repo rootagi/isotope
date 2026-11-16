@@ -360,3 +360,18 @@ fn query_osc11(_query: &[u8], _timeout: Duration) -> Option<SystemAppearance> {
     None
 }
 
+/// Parse `rgb:RRRR/GGGG/BBBB` or `rgb:RR/GG/BB` from an OSC 11 reply.
+pub fn parse_osc11_rgb(response: &str) -> Option<(u8, u8, u8)> {
+    let idx = response.find("rgb:")? + 4;
+    let rest = response.get(idx..)?;
+    let parts: Vec<&str> = rest.split(['/', '\x07', '\x1b']).take(3).collect();
+    if parts.len() < 3 {
+        return None;
+    }
+    Some((
+        parse_hex_channel(parts[0])?,
+        parse_hex_channel(parts[1])?,
+        parse_hex_channel(parts[2])?,
+    ))
+}
+
