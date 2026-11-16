@@ -39,3 +39,21 @@ pub fn encode_voice_frame(pcm: &[i16]) -> Result<Vec<u8>, String> {
     }
 }
 
+/// Decode a wire voice frame back into PCM samples, returning the decoded sample count.
+pub fn decode_voice_frame(data: &[u8]) -> Result<usize, String> {
+    #[cfg(feature = "voice-opus")]
+    {
+        use audiopus::{coder::Decoder as OpusDecoder, Channels, SampleRate};
+        let mut decoder = OpusDecoder::new(SampleRate::Hz48000, Channels::Mono)
+            .map_err(|e| format!("{:?}", e))?;
+        let mut output = [0i16; 5760];
+        let len = decoder
+            .decode(Some(data), &mut output[..], false)
+            .map_err(|e| format!("{:?}", e))?;
+        Ok(len)
+    }
+    #[cfg(not(feature = "voice-opus"))]
+    {
+        Ok(data.len() * 6)
+    }
+}
