@@ -399,3 +399,43 @@ pub fn classify_luminance(r: u8, g: u8, b: u8) -> SystemAppearance {
     }
 }
 
+/// Probe primary display refresh rate (60Hz default; up to 120Hz when available locally).
+pub fn probe_display_refresh_hz(is_remote: bool) -> u32 {
+    if is_remote {
+        return 60;
+    }
+    if let Ok(hz) = std::env::var("ISOTOPE_FPS") {
+        if let Ok(v) = hz.trim().parse::<u32>() {
+            return v.clamp(30, 120);
+        }
+    }
+    // Check Linux DRM sysfs modes when available without spawning subprocesses.
+    #[cfg(target_os = "linux")]
+    if let Ok(entries) = std::fs::read_dir("/sys/class/drm") {
+        let mut best: u32 = 0;
+        for entry in entries.flatten() {
+            let status_path = entry.path().join("status");
+            let Ok(status) = std::fs::read_to_string(&status_path) else {
+                continue;
+            };
+            if status.trim() != "connected" {
+                continue;
+            }
+            let modes_path = entry.path().join("modes");
+            if let Ok(modes) = std::fs::read_to_string(&modes_path) {
+                if let Some(first) = modes.lines().next() {
+                    if let Some((_, hz_str)) = first.split_once('@') {
+                        if let Ok(hz) = hz_str.trim().parse::<u32>() {
+                            best = best.max(hz);
+                        }
+                    }
+                }
+            }
+        }
+        if (30..=240).contains(&best) {
+            return best.clamp(30, 120);
+        }
+    }
+    60
+}
+
