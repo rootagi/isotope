@@ -494,3 +494,65 @@ pub fn copy_osc52(text: &str) -> std::io::Result<()> {
     out.flush()
 }
 
+/// Copy `text` to BOTH the native OS clipboard (`wl-copy` / `xclip` / `xsel` / `pbcopy`)
+/// AND emit OSC 52 so copying works reliably on Wayland, X11, GNOME Terminal/Ptyxis, tmux, and SSH.
+pub fn copy_to_clipboard(text: &str) -> bool {
+    if text.is_empty() {
+        return false;
+    }
+    let mut native_ok = false;
+
+    #[cfg(target_os = "linux")]
+    {
+        let candidates: &[(&str, &[&str])] = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            &[
+                ("wl-copy", &[]),
+                ("xclip", &["-selection", "clipboard"]),
+                ("xsel", &["--clipboard", "--input"]),
+            ]
+        } else {
+            &[
+                ("xclip", &["-selection", "clipboard"]),
+                ("xsel", &["--clipboard", "--input"]),
+                ("wl-copy", &[]),
+            ]
+        };
+        for (bin, args) in candidates {
+            if let Ok(mut child) = std::process::Command::new(bin)
+                .args(*args)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+            {
+                if let Some(mut stdin) = child.stdin.take() {
+                    if stdin.write_all(text.as_bytes()).is_ok() {
+                        drop(stdin);
+                        // Don't block waiting if wl-copy forks a background clipboard daemon
+                        native_ok = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(mut child) = std::process::Command::new("pbcopy")
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+        {
+            if let Some(mut stdin) = child.stdin.take() {
+                if stdin.write_all(text.as_bytes()).is_ok() {
+                    let _ = child.wait();
+                    native_ok = true;
+                }
+            }
+        }
+    }
+
+    let osc_ok = copy_osc52(text).is_ok();
+    native_ok || osc_ok
+}
+
