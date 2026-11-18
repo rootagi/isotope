@@ -61,3 +61,10 @@ pub fn decode_reply_wire_content(raw: &str) -> (Option<(u64, String, String)>, S
     )
 }
 
+/// Active conversation stream: either a `#channel` or an E2EE `@DM` thread.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ConversationTarget {
+    Channel(String),
+    Direct(String),
+}
+
