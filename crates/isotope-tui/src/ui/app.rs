@@ -122,3 +122,12 @@ impl SearchScope {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MessageKind {
+    Normal,
+    DirectMessage,
+    System,
+    DuressAlert,
+    AnonRing,
+}
+
