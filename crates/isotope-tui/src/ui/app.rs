@@ -298,3 +298,41 @@ pub struct ComposerChipHits {
     pub reply_clear_btn: Option<Rect>,
 }
 
+/// Hit-test geometry rebuilt on every frame for mouse support.
+#[derive(Debug, Clone, Default)]
+pub struct HitAreas {
+    pub tab_rects: [(Tab, Rect); 3],
+    pub palette_btn: Option<Rect>,
+    pub channel_rects: Vec<(String, Rect)>,
+    pub channel_close_rects: Vec<(String, Rect)>,
+    pub join_channel_btn: Option<Rect>,
+    pub dm_rects: Vec<(String, Rect)>,
+    pub peer_rects: Vec<(String, Rect)>,
+    pub room_pinned_btn: Option<Rect>,
+    pub room_search_btn: Option<Rect>,
+    pub room_verify_btn: Option<Rect>,
+    pub room_lock_btn: Option<Rect>,
+    pub pinned_row_rects: Vec<(u64, Rect)>,
+    pub search_scope_btn: Option<Rect>,
+    pub search_prev_btn: Option<Rect>,
+    pub search_next_btn: Option<Rect>,
+    pub search_close_btn: Option<Rect>,
+    pub chat_area: Rect,
+    pub message_rects: Vec<(usize, Rect)>,
+    /// Clickable quoted-reply card hitboxes `(parent_message_id, Rect)` for jump-to-parent.
+    pub reply_jump_rects: Vec<(u64, Rect)>,
+    pub selection_pills: SelectionPillHits,
+    pub composer_chips: ComposerChipHits,
+    pub scrollbar_rect: Option<Rect>,
+    pub chat_total_lines: u16,
+    pub chat_viewport_lines: u16,
+    pub composer_rect: Rect,
+    pub vault_row_rects: Vec<(usize, Rect)>,
+    pub vault_mode_btn: Option<Rect>,
+    pub vault_add_btn: Option<Rect>,
+    pub vault_sys_toggle_btn: Option<Rect>,
+    pub vault_extract_btn: Option<Rect>,
+    pub vault_shred_btn: Option<Rect>,
+    pub modal_hits: ModalHitAreas,
+}
+
