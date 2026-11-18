@@ -288,3 +288,13 @@ impl DashboardState {
     }
 }
 
+/// Clickable mode-chip hitboxes along the bottom strip of the composer + reply banner cancel.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ComposerChipHits {
+    pub anon_chip: Option<Rect>,
+    pub ttl_chip: Option<Rect>,
+    pub attach_chip: Option<Rect>,
+    pub cmds_chip: Option<Rect>,
+    pub reply_clear_btn: Option<Rect>,
+}
+
