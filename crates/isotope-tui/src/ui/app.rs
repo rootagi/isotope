@@ -282,3 +282,9 @@ impl Default for DashboardState {
     }
 }
 
+impl DashboardState {
+    pub fn uptime_secs(&self) -> u64 {
+        self.started_at.elapsed().as_secs()
+    }
+}
+
