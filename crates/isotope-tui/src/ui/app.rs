@@ -165,3 +165,17 @@ pub enum Tab {
     Intel,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActiveModal {
+    None,
+    Help,
+    Settings,
+    FileBrowser { for_vault: bool },
+    CommandPalette,
+    HistorySearch,
+    MessageInspect,
+    VaultPreview,
+    SafetyVerify,
+    PinnedDrawer,
+}
+
