@@ -212,3 +212,21 @@ impl SidebarMode {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct UiSettings {
+    pub theme_kind: ThemeKind,
+    pub reveal_mode: RevealMode,
+    pub sidebar_mode: SidebarMode,
+    pub compact_mode: bool,
+    pub show_timestamps: bool,
+    pub panic_double_press: bool,
+    pub cover_traffic: bool,
+    pub dead_man_secs: u64,
+    pub mouse_capture: bool,
+    // v6.1 additions
+    pub graphics_mode: GraphicsMode,
+    pub auto_copy_select: bool,
+    pub transcript_logging: bool,
+    pub show_fps_hud: bool,
+}
+
