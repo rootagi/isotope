@@ -8,3 +8,5 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier};
 use ratatui::text::{Line, Span};
 
+const CUBE_VALUES: [u8; 6] = [0, 95, 135, 175, 215, 255];
+
