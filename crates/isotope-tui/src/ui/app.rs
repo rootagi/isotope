@@ -150,3 +150,10 @@ pub struct SecureMessage {
     pub file_offer_id: Option<u32>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Focus {
+    Sidebar,
+    Chat,
+    Input,
+}
+
