@@ -22,3 +22,4 @@ use crate::ui::widgets::toast::{Toast, ToastLevel};
 use crate::ui::widgets::vault_preview::{SafetyVerifyModalState, VaultPreviewState};
 
 const MAX_MESSAGES: usize = 10_000;
+const MAX_SYSTEM_LOGS: usize = 1_000;
