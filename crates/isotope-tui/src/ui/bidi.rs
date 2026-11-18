@@ -35,3 +35,19 @@ pub fn reorder_visual_line(line: &str) -> String {
     out
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ascii_fast_path_unchanged() {
+        assert_eq!(reorder_visual_line("hello world"), "hello world");
+    }
+
+    #[test]
+    fn rtl_text_reorders_cleanly() {
+        let vis = reorder_visual_line("مرحبا");
+        assert_eq!(vis.chars().count(), 5);
+        assert_ne!(vis, "مرحبا");
+    }
+}
