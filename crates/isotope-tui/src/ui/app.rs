@@ -40,3 +40,24 @@ pub fn encode_reply_wire_content(reply: Option<&(u64, String, String)>, body: &s
     format!("{REPLY_WIRE_PREFIX}{id}|{clean_sender}|{clean_snip}\x1e{body}")
 }
 
+/// Decode optional reply metadata from an inbound wire payload string.
+pub fn decode_reply_wire_content(raw: &str) -> (Option<(u64, String, String)>, String) {
+    let Some(rest) = raw.strip_prefix(REPLY_WIRE_PREFIX) else {
+        return (None, raw.to_string());
+    };
+    let Some((header, body)) = rest.split_once('\x1e') else {
+        return (None, raw.to_string());
+    };
+    let mut parts = header.splitn(3, '|');
+    let (Some(id_s), Some(sender), Some(snippet)) = (parts.next(), parts.next(), parts.next()) else {
+        return (None, raw.to_string());
+    };
+    let Ok(id) = id_s.parse::<u64>() else {
+        return (None, raw.to_string());
+    };
+    (
+        Some((id, sender.to_string(), snippet.to_string())),
+        body.to_string(),
+    )
+}
+
