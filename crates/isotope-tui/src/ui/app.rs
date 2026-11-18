@@ -23,3 +23,5 @@ use crate::ui::widgets::vault_preview::{SafetyVerifyModalState, VaultPreviewStat
 
 const MAX_MESSAGES: usize = 10_000;
 const MAX_SYSTEM_LOGS: usize = 1_000;
+const REPLY_WIRE_PREFIX: &str = "\x1eREPLY|";
+
