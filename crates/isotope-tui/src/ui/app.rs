@@ -25,3 +25,18 @@ const MAX_MESSAGES: usize = 10_000;
 const MAX_SYSTEM_LOGS: usize = 1_000;
 const REPLY_WIRE_PREFIX: &str = "\x1eREPLY|";
 
+/// Encode optional reply metadata into a backward-compatible wire payload string
+/// so replies preserve which message was replied to across live hub sessions.
+pub fn encode_reply_wire_content(reply: Option<&(u64, String, String)>, body: &str) -> String {
+    let Some((id, sender, snippet)) = reply else {
+        return body.to_string();
+    };
+    let clean_sender = sender.replace(['|', '\x1e', '\n', '\r'], " ");
+    let clean_snip: String = snippet
+        .replace(['|', '\x1e', '\n', '\r'], " ")
+        .chars()
+        .take(80)
+        .collect();
+    format!("{REPLY_WIRE_PREFIX}{id}|{clean_sender}|{clean_snip}\x1e{body}")
+}
+
