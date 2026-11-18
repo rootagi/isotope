@@ -186,3 +186,29 @@ pub enum SidebarMode {
     Hidden,
 }
 
+impl SidebarMode {
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto",
+            Self::Shown => "Shown",
+            Self::Hidden => "Hidden",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Auto => Self::Shown,
+            Self::Shown => Self::Hidden,
+            Self::Hidden => Self::Auto,
+        }
+    }
+
+    pub fn prev(self) -> Self {
+        match self {
+            Self::Auto => Self::Hidden,
+            Self::Shown => Self::Auto,
+            Self::Hidden => Self::Shown,
+        }
+    }
+}
+
