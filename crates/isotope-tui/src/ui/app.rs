@@ -336,3 +336,119 @@ pub struct HitAreas {
     pub modal_hits: ModalHitAreas,
 }
 
+pub struct AppState {
+    // Core Data
+    pub messages: Vec<SecureMessage>,
+    pub system_logs: Vec<SecureMessage>,
+    pub composer: Composer,
+    pub slash_dropdown: SlashDropdownState,
+    pub username: String,
+    pub identity_fp: String,
+    pub status: String,
+    pub encryption_level: String,
+    pub peers: Vec<String>,
+    pub group: String,
+    pub file_progress: Option<(String, f64)>,
+    pub is_direct_mode: bool,
+    pub is_demo_mode: bool,
+    pub is_temp_mode: bool,
+
+    // Theme & Settings
+    pub settings: UiSettings,
+    pub theme: Theme,
+    pub mouse_capture_dirty: bool,
+
+    // Navigation & Modals
+    pub focus: Focus,
+    pub current_tab: Tab,
+    pub active_modal: ActiveModal,
+    pub settings_selected: usize,
+    pub settings_row_rects: Vec<Rect>,
+    pub help_search: String,
+    pub help_scroll: usize,
+
+    // Scrollback State (visual-line based, smooth & accurate)
+    pub scroll_offset: usize,
+    pub follow_tail: bool,
+    pub selected_msg_index: Option<usize>,
+
+    // Telemetry & Timers
+    pub dashboard_state: DashboardState,
+    pub tick: u64,
+    pub mouse_pos: Option<(u16, u16)>,
+    pub hit_areas: HitAreas,
+
+    // Double-press confirmation (`Ctrl+C` quit / `Ctrl+X` panic)
+    pub pending_confirm: Option<(PendingConfirmKind, Instant)>,
+
+    // Toast notification
+    pub toast: Option<Toast>,
+
+    // File Browser State
+    pub current_dir: PathBuf,
+    pub dir_entries: Vec<PathBuf>,
+    pub browser_state: ListState,
+
+    // Vault UI State
+    pub vault_files: Vec<(String, u64)>,
+    pub vault_state: ListState,
+    pub vault_volume_label: String,
+    pub vault_available: bool,
+
+    // Syntax Highlighting Assets
+    pub syntax_set: SyntaxSet,
+    pub theme_set: ThemeSet,
+
+    // Message ID counter (for local system messages & demo)
+    pub next_local_id: u64,
+
+    // B2: Typing Indicators
+    pub typing_users: HashMap<String, Instant>,
+
+    // B7: Search State
+    pub search_query: String,
+    pub search_matches: Vec<usize>,
+    pub current_match_index: Option<usize>,
+    pub is_searching: bool,
+
+    // v6.0 Multi-Channel, Pinboard, Command Palette, History Search, Vault Preview & Telemetry HUD
+    pub channels: Vec<String>,
+    pub pinned_ids: HashSet<u64>,
+    pub reply_to_id: Option<u64>,
+    pub graphics_mode: GraphicsMode,
+    pub transcript_logging: bool,
+    pub show_fps_hud: bool,
+    pub frame_telemetry: FrameTelemetry,
+    pub palette: CommandPaletteState,
+    pub history_search: HistorySearchState,
+    pub vault_preview: Option<VaultPreviewState>,
+    pub safety_verify: Option<SafetyVerifyModalState>,
+    pub inspect_scroll: u16,
+    pub sent_command_history: Vec<String>,
+
+    // v6.1 Fluid Workspace: Rooms, Unread Counters, Inline Search, Composer Chips & Split Vault
+    pub active_target: ConversationTarget,
+    pub dm_peers: Vec<String>,
+    pub unread_counts: HashMap<ConversationTarget, usize>,
+    pub anon_mode: bool,
+    pub composer_ttl: Option<u64>,
+    pub reply_to: Option<(u64, String, String)>,
+    pub inline_search_open: bool,
+    pub inline_search_query: String,
+    pub inline_search_scope: SearchScope,
+    pub vault_filter: String,
+    pub vault_filter_active: bool,
+    pub vault_confirm_delete: Option<String>,
+    pub vault_show_system_files: bool,
+    pub vault_live_preview: Option<VaultPreviewState>,
+    pub vault_preview_filename: Option<String>,
+    /// Per-channel member rosters received from the Hub for accurate per-channel peer counts.
+    pub channel_members: HashMap<String, Vec<String>>,
+    /// Active inline message edit target `(message_id, channel_or_at_peer)`.
+    pub editing_msg_id: Option<(u64, String)>,
+    /// Selected index inside the Pinned Messages Drawer modal.
+    pub pinned_drawer_selected: usize,
+    /// Tracks whether the sidebar was actually visible on the last frame (for `Ctrl+B` toggle).
+    pub sidebar_visible_last_frame: bool,
+}
+
