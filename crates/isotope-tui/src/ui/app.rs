@@ -230,3 +230,23 @@ pub struct UiSettings {
     pub show_fps_hud: bool,
 }
 
+impl Default for UiSettings {
+    fn default() -> Self {
+        Self {
+            theme_kind: ThemeKind::GrokNight,
+            reveal_mode: RevealMode::Smooth,
+            sidebar_mode: SidebarMode::Auto,
+            compact_mode: false,
+            show_timestamps: true,
+            panic_double_press: true,
+            cover_traffic: true,
+            dead_man_secs: 300,
+            mouse_capture: true,
+            graphics_mode: GraphicsMode::Auto,
+            auto_copy_select: true,
+            transcript_logging: false,
+            show_fps_hud: false,
+        }
+    }
+}
+
