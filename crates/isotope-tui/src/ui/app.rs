@@ -157,3 +157,11 @@ pub enum Focus {
     Input,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tab {
+    #[default]
+    Comms,
+    Vault,
+    Intel,
+}
+
