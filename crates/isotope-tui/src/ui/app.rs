@@ -264,3 +264,21 @@ pub struct DashboardState {
     pub anomalies: Vec<String>,
 }
 
+impl Default for DashboardState {
+    fn default() -> Self {
+        Self {
+            started_at: Instant::now(),
+            ram_usage_mb: 0.0,
+            tor_status: "CONNECTING".to_string(),
+            proxy_hops: 1,
+            upload_bps: 0.0,
+            download_bps: 0.0,
+            total_tx_bytes: 0,
+            total_rx_bytes: 0,
+            rekey_epoch: 0,
+            msgs_until_rekey: 100,
+            anomalies: Vec::new(),
+        }
+    }
+}
+
