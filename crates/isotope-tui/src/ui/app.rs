@@ -104,3 +104,21 @@ pub enum SearchScope {
     Vault,
 }
 
+impl SearchScope {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Room => "This Room",
+            Self::All => "All Rooms",
+            Self::Vault => "Vault",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Room => Self::All,
+            Self::All => Self::Vault,
+            Self::Vault => Self::Room,
+        }
+    }
+}
+
