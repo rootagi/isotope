@@ -250,3 +250,17 @@ impl Default for UiSettings {
     }
 }
 
+pub struct DashboardState {
+    pub started_at: Instant,
+    pub ram_usage_mb: f64,
+    pub tor_status: String,
+    pub proxy_hops: usize,
+    pub upload_bps: f64,
+    pub download_bps: f64,
+    pub total_tx_bytes: u64,
+    pub total_rx_bytes: u64,
+    pub rekey_epoch: u64,
+    pub msgs_until_rekey: u64,
+    pub anomalies: Vec<String>,
+}
+
