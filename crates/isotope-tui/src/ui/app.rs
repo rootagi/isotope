@@ -179,3 +179,10 @@ pub enum ActiveModal {
     PinnedDrawer,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SidebarMode {
+    Auto,
+    Shown,
+    Hidden,
+}
+
