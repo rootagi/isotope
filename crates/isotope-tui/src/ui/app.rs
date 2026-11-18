@@ -131,3 +131,22 @@ pub enum MessageKind {
     AnonRing,
 }
 
+pub struct SecureMessage {
+    pub id: u64,
+    pub sender: String,
+    pub content: String,
+    pub timestamp: DateTime<Utc>,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub read_by: Vec<String>,
+    /// Maps reaction badge -> list of usernames who reacted
+    pub reactions: HashMap<String, Vec<String>>,
+    pub kind: MessageKind,
+    pub reveal: MessageReveal,
+    /// Which `#channel` or `@DM` room this message belongs to
+    pub target: ConversationTarget,
+    /// Optional quoted reply context `(message_id, sender, snippet)`
+    pub reply_to: Option<(u64, String, String)>,
+    /// Optional interactive file-offer ID so users can accept & BLAKE3-verify in one tap (`a` / `[a Accept]`)
+    pub file_offer_id: Option<u32>,
+}
+
