@@ -95,3 +95,12 @@ impl ConversationTarget {
     }
 }
 
+/// Scope for the inline `Ctrl+F` search bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SearchScope {
+    #[default]
+    Room,
+    All,
+    Vault,
+}
+
