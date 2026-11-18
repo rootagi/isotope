@@ -42,3 +42,35 @@ pub fn indexed_to_rgb(index: u8) -> (u8, u8, u8) {
     }
 }
 
+pub fn nearest_indexed(r: u8, g: u8, b: u8) -> u8 {
+    let ri = nearest_cube_channel(r);
+    let gi = nearest_cube_channel(g);
+    let bi = nearest_cube_channel(b);
+    let cube_idx = 16 + 36 * ri as u16 + 6 * gi as u16 + bi as u16;
+    let cube_dist = sq_dist(
+        r,
+        g,
+        b,
+        CUBE_VALUES[ri as usize],
+        CUBE_VALUES[gi as usize],
+        CUBE_VALUES[bi as usize],
+    );
+
+    let lum = (r as u16 + g as u16 + b as u16) / 3;
+    let gray_step = if lum <= 3 {
+        0u8
+    } else if lum >= 243 {
+        23
+    } else {
+        ((lum as i16 - 8 + 5) / 10).clamp(0, 23) as u8
+    };
+    let gv = (8 + gray_step as u16 * 10) as u8;
+    let gray_dist = sq_dist(r, g, b, gv, gv, gv);
+
+    if gray_dist < cube_dist {
+        232 + gray_step
+    } else {
+        cube_idx as u8
+    }
+}
+
