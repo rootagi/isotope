@@ -68,3 +68,30 @@ pub enum ConversationTarget {
     Direct(String),
 }
 
+impl ConversationTarget {
+    pub fn display_name(&self) -> String {
+        match self {
+            Self::Channel(ch) => format!("#{ch}"),
+            Self::Direct(peer) => format!("@{peer}"),
+        }
+    }
+
+    pub fn is_direct(&self) -> bool {
+        matches!(self, Self::Direct(_))
+    }
+
+    pub fn peer_name(&self) -> Option<&str> {
+        match self {
+            Self::Direct(p) => Some(p.as_str()),
+            Self::Channel(_) => None,
+        }
+    }
+
+    pub fn channel_name(&self) -> Option<&str> {
+        match self {
+            Self::Channel(c) => Some(c.as_str()),
+            Self::Direct(_) => None,
+        }
+    }
+}
+
