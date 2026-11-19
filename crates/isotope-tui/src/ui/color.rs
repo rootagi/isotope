@@ -102,3 +102,10 @@ pub fn color_to_rgb(color: Color) -> Option<(u8, u8, u8)> {
     }
 }
 
+#[inline]
+pub fn blend_channel(base: u8, original: u8, opacity: f32) -> u8 {
+    let clamped = opacity.clamp(0.0, 1.0);
+    let result = base as f32 * (1.0 - clamped) + original as f32 * clamped;
+    result.round() as u8
+}
+
