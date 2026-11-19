@@ -196,3 +196,23 @@ pub fn recede_area(buf: &mut Buffer, area: Rect, bg: Color, opacity: f32) {
     }
 }
 
+/// Dim a backdrop area behind a floating modal window.
+pub fn dim_area(buf: &mut Buffer, area: Rect, blend_bg: Color, blend_factor: f32) {
+    let clamped = area.intersection(buf.area);
+    let blendable = color_to_rgb(blend_bg).is_some();
+    let replacement = if blendable {
+        Modifier::empty()
+    } else {
+        Modifier::DIM
+    };
+    for y in clamped.y..clamped.y + clamped.height {
+        for x in clamped.x..clamped.x + clamped.width {
+            if let Some(cell) = buf.cell_mut((x, y)) {
+                cell.modifier = replacement;
+            }
+        }
+    }
+    if blendable {
+        blend_area(buf, clamped, Some((blend_bg, blend_factor)), None);
+    }
+}
