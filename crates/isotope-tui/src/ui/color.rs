@@ -124,3 +124,24 @@ pub fn blend_color(base: Color, original: Color, opacity: f32) -> Option<Color> 
     })
 }
 
+pub fn blend_line_with_default(
+    line: Line<'static>,
+    base: Color,
+    default_fg: Color,
+    opacity: f32,
+) -> Line<'static> {
+    let blended_spans: Vec<Span<'static>> = line
+        .spans
+        .into_iter()
+        .map(|span| {
+            let mut style = span.style;
+            let fg = style.fg.unwrap_or(default_fg);
+            if let Some(blended) = blend_color(base, fg, opacity) {
+                style.fg = Some(blended);
+            }
+            Span::styled(span.content, style)
+        })
+        .collect();
+    Line::from(blended_spans).style(line.style)
+}
+
