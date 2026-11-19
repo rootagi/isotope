@@ -79,3 +79,11 @@ pub fn ballot_x() -> &'static str {
     }
 }
 
+pub fn ballot_x_button() -> &'static str {
+    if is_legacy_windows_console() {
+        "[x]"
+    } else {
+        "[\u{2717}]"
+    }
+}
+
