@@ -103,3 +103,11 @@ pub fn disclosure_open() -> &'static str {
     }
 }
 
+pub fn disclosure_closed() -> &'static str {
+    if is_legacy_windows_console() {
+        ">"
+    } else {
+        "\u{25B8}"
+    }
+}
+
