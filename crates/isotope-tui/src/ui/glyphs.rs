@@ -59,3 +59,7 @@ pub fn filled_dot() -> &'static str {
     }
 }
 
+pub fn hollow_dot() -> &'static str {
+    "\u{25CB}"
+}
+
