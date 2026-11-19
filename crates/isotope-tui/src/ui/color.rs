@@ -74,3 +74,16 @@ pub fn nearest_indexed(r: u8, g: u8, b: u8) -> u8 {
     }
 }
 
+fn nearest_cube_channel(v: u8) -> u8 {
+    let mut best = 0u8;
+    let mut best_d = v.abs_diff(CUBE_VALUES[0]) as u16;
+    for (i, &cube) in CUBE_VALUES.iter().enumerate().skip(1) {
+        let d = v.abs_diff(cube) as u16;
+        if d < best_d {
+            best = i as u8;
+            best_d = d;
+        }
+    }
+    best
+}
+
