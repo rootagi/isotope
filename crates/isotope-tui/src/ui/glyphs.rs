@@ -31,3 +31,5 @@ pub fn prompt_arrow() -> &'static str {
     }
 }
 
+pub const PROMPT_ARROW_WIDTH: u16 = 2;
+
