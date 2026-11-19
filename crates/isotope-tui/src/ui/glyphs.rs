@@ -22,3 +22,12 @@ pub fn is_legacy_windows_console() -> bool {
     })
 }
 
+/// `"❯ "` normally, `"> "` on legacy ConHost. Always 2 columns wide.
+pub fn prompt_arrow() -> &'static str {
+    if is_legacy_windows_console() {
+        "> "
+    } else {
+        "\u{276F} "
+    }
+}
+
