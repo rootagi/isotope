@@ -51,3 +51,11 @@ pub fn selection_bar() -> &'static str {
     }
 }
 
+pub fn filled_dot() -> &'static str {
+    if is_legacy_windows_console() {
+        "\u{2022}"
+    } else {
+        "\u{25CF}"
+    }
+}
+
