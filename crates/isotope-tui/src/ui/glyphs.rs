@@ -63,3 +63,11 @@ pub fn hollow_dot() -> &'static str {
     "\u{25CB}"
 }
 
+pub fn check_mark() -> &'static str {
+    if is_legacy_windows_console() {
+        "\u{221A}"
+    } else {
+        "\u{2713}"
+    }
+}
+
