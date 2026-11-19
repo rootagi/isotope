@@ -95,3 +95,11 @@ pub fn chevron() -> &'static str {
     }
 }
 
+pub fn disclosure_open() -> &'static str {
+    if is_legacy_windows_console() {
+        "v"
+    } else {
+        "\u{25BE}"
+    }
+}
+
