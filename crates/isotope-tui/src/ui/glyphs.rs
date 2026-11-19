@@ -5,3 +5,20 @@
 
 use std::sync::OnceLock;
 
+pub fn is_legacy_windows_console() -> bool {
+    static CACHE: OnceLock<bool> = OnceLock::new();
+    *CACHE.get_or_init(|| {
+        #[cfg(target_os = "windows")]
+        {
+            std::env::var_os("WT_SESSION").is_none()
+                && std::env::var_os("TERM_PROGRAM").is_none()
+                && std::env::var_os("WEZTERM_EXECUTABLE").is_none()
+                && std::env::var_os("KITTY_WINDOW_ID").is_none()
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            false
+        }
+    })
+}
+
