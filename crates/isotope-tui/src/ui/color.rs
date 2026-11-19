@@ -109,3 +109,18 @@ pub fn blend_channel(base: u8, original: u8, opacity: f32) -> u8 {
     result.round() as u8
 }
 
+/// Lerp from `base` (opacity 0.0) toward `original` (opacity 1.0).
+pub fn blend_color(base: Color, original: Color, opacity: f32) -> Option<Color> {
+    let (base_r, base_g, base_b) = color_to_rgb(base)?;
+    let (orig_r, orig_g, orig_b) = color_to_rgb(original)?;
+
+    let r = blend_channel(base_r, orig_r, opacity);
+    let g = blend_channel(base_g, orig_g, opacity);
+    let b = blend_channel(base_b, orig_b, opacity);
+
+    Some(match (base, original) {
+        (Color::Indexed(_), _) | (_, Color::Indexed(_)) => Color::Indexed(nearest_indexed(r, g, b)),
+        _ => Color::Rgb(r, g, b),
+    })
+}
+
