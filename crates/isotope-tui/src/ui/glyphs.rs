@@ -42,3 +42,12 @@ pub fn accent_bar() -> &'static str {
     }
 }
 
+/// Thin left selection marker (`▏`) for list/settings rows.
+pub fn selection_bar() -> &'static str {
+    if is_legacy_windows_console() {
+        "\u{2502}"
+    } else {
+        "\u{258F}"
+    }
+}
+
