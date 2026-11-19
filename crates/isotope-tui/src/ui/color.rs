@@ -145,3 +145,28 @@ pub fn blend_line_with_default(
     Line::from(blended_spans).style(line.style)
 }
 
+pub fn blend_area(
+    buf: &mut Buffer,
+    area: Rect,
+    fg: Option<(Color, f32)>,
+    bg: Option<(Color, f32)>,
+) {
+    let clamped = area.intersection(buf.area);
+    for y in clamped.y..clamped.y + clamped.height {
+        for x in clamped.x..clamped.x + clamped.width {
+            if let Some(cell) = buf.cell_mut((x, y)) {
+                if let Some((target, opacity)) = fg {
+                    if let Some(blended) = blend_color(target, cell.fg, opacity) {
+                        cell.set_fg(blended);
+                    }
+                }
+                if let Some((target, opacity)) = bg {
+                    if let Some(blended) = blend_color(target, cell.bg, opacity) {
+                        cell.set_bg(blended);
+                    }
+                }
+            }
+        }
+    }
+}
+
