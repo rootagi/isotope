@@ -94,3 +94,11 @@ fn sq_dist(r1: u8, g1: u8, b1: u8, r2: u8, g2: u8, b2: u8) -> u32 {
     (dr * dr + dg * dg + db * db) as u32
 }
 
+pub fn color_to_rgb(color: Color) -> Option<(u8, u8, u8)> {
+    match color {
+        Color::Rgb(r, g, b) => Some((r, g, b)),
+        Color::Indexed(n) => Some(indexed_to_rgb(n)),
+        _ => None,
+    }
+}
+
