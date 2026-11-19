@@ -33,3 +33,12 @@ pub fn prompt_arrow() -> &'static str {
 
 pub const PROMPT_ARROW_WIDTH: u16 = 2;
 
+/// Heavy vertical accent rail (`┃`) for chat blocks.
+pub fn accent_bar() -> &'static str {
+    if is_legacy_windows_console() {
+        "\u{2502}"
+    } else {
+        "\u{2503}"
+    }
+}
+
