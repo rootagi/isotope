@@ -87,3 +87,11 @@ pub fn ballot_x_button() -> &'static str {
     }
 }
 
+pub fn chevron() -> &'static str {
+    if is_legacy_windows_console() {
+        ">"
+    } else {
+        "\u{203A}"
+    }
+}
+
