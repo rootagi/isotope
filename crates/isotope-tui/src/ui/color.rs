@@ -170,3 +170,12 @@ pub fn blend_area(
     }
 }
 
+pub fn fade_region(buf: &mut Buffer, area: Rect, base_color: Color, opacity: f32) {
+    blend_area(
+        buf,
+        area,
+        Some((base_color, opacity)),
+        Some((base_color, opacity)),
+    );
+}
+
