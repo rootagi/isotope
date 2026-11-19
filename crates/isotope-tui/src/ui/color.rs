@@ -179,3 +179,20 @@ pub fn fade_region(buf: &mut Buffer, area: Rect, base_color: Color, opacity: f32
     );
 }
 
+/// Gently recede an unfocused pane toward `bg` (falling back to DIM on bandless/ANSI themes).
+pub fn recede_area(buf: &mut Buffer, area: Rect, bg: Color, opacity: f32) {
+    if color_to_rgb(bg).is_some() {
+        blend_area(buf, area, Some((bg, opacity)), None);
+        return;
+    }
+    let clamped = area.intersection(buf.area);
+    for y in clamped.y..clamped.y + clamped.height {
+        for x in clamped.x..clamped.x + clamped.width {
+            if let Some(cell) = buf.cell_mut((x, y)) {
+                cell.modifier.insert(Modifier::DIM);
+                cell.modifier.remove(Modifier::BOLD);
+            }
+        }
+    }
+}
+
