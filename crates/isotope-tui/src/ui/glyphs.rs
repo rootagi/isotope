@@ -111,3 +111,11 @@ pub fn disclosure_closed() -> &'static str {
     }
 }
 
+pub fn diamond_filled() -> &'static str {
+    if is_legacy_windows_console() {
+        "\u{2666}"
+    } else {
+        "\u{25C6}"
+    }
+}
+
