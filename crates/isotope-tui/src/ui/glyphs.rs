@@ -119,3 +119,16 @@ pub fn diamond_filled() -> &'static str {
     }
 }
 
+pub fn braille_spinner_frames() -> &'static [&'static str] {
+    const FANCY: &[&str] = &[
+        "\u{280B}", "\u{2819}", "\u{2839}", "\u{2838}", "\u{283C}", "\u{2834}", "\u{2826}",
+        "\u{2827}",
+    ];
+    const FALLBACK: &[&str] = &["|", "/", "-", "\\"];
+    if is_legacy_windows_console() {
+        FALLBACK
+    } else {
+        FANCY
+    }
+}
+
