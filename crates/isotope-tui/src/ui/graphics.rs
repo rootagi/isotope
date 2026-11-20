@@ -219,3 +219,131 @@ pub struct HalfBlockImage {
     pub cells: Vec<([u8; 4], [u8; 4])>,
 }
 
+impl HalfBlockImage {
+    pub fn from_dynamic_image(img: &DynamicImage, max_cols: u16, max_rows: u16) -> Option<Self> {
+        if max_cols < 2 || max_rows < 1 {
+            return None;
+        }
+        let (iw, ih) = img.dimensions();
+        if iw == 0 || ih == 0 {
+            return None;
+        }
+
+        let target_px_w = max_cols as f64;
+        let target_px_h = (max_rows as f64) * 2.0;
+        let scale = (target_px_w / iw as f64).min(target_px_h / ih as f64);
+
+        let px_w = ((iw as f64 * scale).round() as u32).max(2).min(max_cols as u32);
+        let px_h = ((ih as f64 * scale).round() as u32)
+            .max(2)
+            .min((max_rows as u32) * 2);
+        let px_h_even = if px_h % 2 == 1 {
+            (px_h + 1).min((max_rows as u32) * 2)
+        } else {
+            px_h
+        };
+
+        let resized = img
+            .resize_exact(px_w, px_h_even, FilterType::Lanczos3)
+            .to_rgba8();
+        let cols = px_w as u16;
+        let rows = (px_h_even / 2) as u16;
+        let mut cells = Vec::with_capacity((cols as usize) * (rows as usize));
+
+        for row in 0..rows {
+            let y_top = (row as u32) * 2;
+            let y_bot = y_top + 1;
+            for col in 0..cols {
+                let top: Rgba<u8> = *resized.get_pixel(col as u32, y_top);
+                let bot: Rgba<u8> = *resized.get_pixel(col as u32, y_bot);
+                cells.push((top.0, bot.0));
+            }
+        }
+
+        Some(Self { cols, rows, cells })
+    }
+
+    /// Decode and rasterize raw image bytes directly from RAM (never touches disk).
+    pub fn from_bytes(bytes: &[u8], max_cols: u16, max_rows: u16) -> Option<Self> {
+        let img = image::load_from_memory(bytes).ok()?;
+        Self::from_dynamic_image(&img, max_cols, max_rows)
+    }
+
+    /// Render a full-color image (e.g. decrypted Vault photo) centered inside `area`.
+    pub fn render_centered(&self, area: Rect, buf: &mut Buffer, bg: Color) {
+        let x0 = area.x + area.width.saturating_sub(self.cols) / 2;
+        let y0 = area.y + area.height.saturating_sub(self.rows) / 2;
+        for row in 0..self.rows {
+            let y = y0 + row;
+            if y >= area.bottom() {
+                break;
+            }
+            for col in 0..self.cols {
+                let x = x0 + col;
+                if x >= area.right() {
+                    break;
+                }
+                let (top, bot) = self.cells[(row as usize) * (self.cols as usize) + (col as usize)];
+                let fg = composite_over_bg(top, bg);
+                let bg_px = composite_over_bg(bot, bg);
+                if let Some(cell) = buf.cell_mut((x, y)) {
+                    cell.set_char('▀').set_style(Style::default().fg(fg).bg(bg_px));
+                }
+            }
+        }
+    }
+
+    pub fn render_tinted_logo(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        surface_bg: Color,
+        shimmer_phase: f32,
+    ) {
+        let x0 = area.x + area.width.saturating_sub(self.cols) / 2;
+        let y0 = area.y + area.height.saturating_sub(self.rows) / 2;
+
+        for row in 0..self.rows {
+            let y = y0 + row;
+            if y >= area.bottom() {
+                break;
+            }
+            for col in 0..self.cols {
+                let x = x0 + col;
+                if x >= area.right() {
+                    break;
+                }
+                let (top, bot) = self.cells[(row as usize) * (self.cols as usize) + (col as usize)];
+                let top_lum = pixel_luma(top);
+                let bot_lum = pixel_luma(bot);
+                if top_lum < 0.08 && bot_lum < 0.08 {
+                    continue;
+                }
+
+                let diag = (col as f32 / self.cols.max(1) as f32) * 0.7
+                    + (row as f32 / self.rows.max(1) as f32) * 0.3;
+                let wave = ((diag - shimmer_phase).abs() * 6.0).min(1.0);
+                let glow = 1.0 - wave;
+                let tint = blend_color(theme.accent_self, theme.text_primary, 0.35 + 0.55 * glow)
+                    .unwrap_or(theme.text_primary);
+
+                let fg = if top_lum < 0.08 {
+                    surface_bg
+                } else {
+                    blend_color(surface_bg, tint, top_lum).unwrap_or(tint)
+                };
+                let bg_px = if bot_lum < 0.08 {
+                    surface_bg
+                } else {
+                    blend_color(surface_bg, tint, bot_lum).unwrap_or(tint)
+                };
+
+                if let Some(cell) = buf.cell_mut((x, y)) {
+                    cell.set_char('▀').set_style(Style::default().fg(fg).bg(bg_px));
+                }
+            }
+        }
+    }
+}
+
