@@ -51,3 +51,93 @@ pub fn draw_ui(f: &mut Frame, app: &mut AppState) -> Option<(u16, u16)> {
             };
             app.sidebar_visible_last_frame = show_sidebar;
 
+            if show_sidebar {
+                let sidebar_w = (root[1].width / 5).clamp(22, 28);
+                let panes = Layout::default()
+                    .direction(Direction::Horizontal)
+                    .constraints([
+                        Constraint::Length(sidebar_w),
+                        Constraint::Min(30),
+                    ])
+                    .split(root[1]);
+                sidebar::draw(f, app, panes[0]);
+                cursor_pos = chat::draw(f, app, panes[1]);
+            } else {
+                app.hit_areas.channel_rects.clear();
+                app.hit_areas.channel_close_rects.clear();
+                app.hit_areas.dm_rects.clear();
+                app.hit_areas.peer_rects.clear();
+                app.hit_areas.join_channel_btn = None;
+                cursor_pos = chat::draw(f, app, root[1]);
+            }
+        }
+        Tab::Vault => {
+            vault::draw(f, app, root[1]);
+        }
+        Tab::Intel => {
+            dashboard::draw(f, app, root[1]);
+        }
+    }
+
+    // 2.5 Floating Sticky Room Header (when scrolled up in Comms) + Vertical Timeline Tick Rail
+    if app.current_tab == Tab::Comms {
+        let room_indices = app.active_room_message_indices();
+        if !room_indices.is_empty() {
+            let chat_area = app.hit_areas.chat_area;
+            let room_pinned = room_indices
+                .iter()
+                .filter(|&&i| {
+                    app.messages
+                        .get(i)
+                        .is_some_and(|m| app.pinned_ids.contains(&m.id))
+                })
+                .count();
+            if !app.follow_tail
+                && app.scroll_offset > 0
+                && app.hit_areas.chat_total_lines > app.hit_areas.chat_viewport_lines
+                && !app.inline_search_open
+                && chat_area.height >= 4
+            {
+                let room_lbl = app.active_target.display_name();
+                render_sticky_header(
+                    chat_area,
+                    f.buffer_mut(),
+                    &theme,
+                    &room_lbl,
+                    &app.encryption_level,
+                    room_pinned,
+                );
+            }
+            if chat_area.width >= 36 && chat_area.height >= 6 {
+                let rail_rect = ratatui::layout::Rect {
+                    x: chat_area.right().saturating_sub(2),
+                    y: chat_area.y + 1,
+                    width: 2,
+                    height: chat_area.height.saturating_sub(2),
+                };
+                let ticks: Vec<TimelineTick> = room_indices
+                    .iter()
+                    .filter_map(|&idx| app.messages.get(idx).map(|m| (idx, m)))
+                    .map(|(idx, m)| {
+                        let kind = if app.pinned_ids.contains(&m.id) {
+                            TimelineMarkerKind::Pinned
+                        } else if m.kind == MessageKind::AnonRing {
+                            TimelineMarkerKind::AnonRing
+                        } else if m.kind == MessageKind::DuressAlert {
+                            TimelineMarkerKind::Alert
+                        } else if m.content.contains("FILE OFFER") {
+                            TimelineMarkerKind::FileOffer
+                        } else {
+                            TimelineMarkerKind::Standard
+                        };
+                        TimelineTick {
+                            message_idx: idx,
+                            kind,
+                        }
+                    })
+                    .collect();
+                render_timeline_rail(rail_rect, f.buffer_mut(), &theme, &ticks, app.selected_msg_index);
+            }
+        }
+    }
+
