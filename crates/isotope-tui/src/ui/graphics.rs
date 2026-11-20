@@ -387,3 +387,27 @@ fn composite_over_bg(rgba: [u8; 4], bg: Color) -> Color {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_logo_decodes_and_rasterizes() {
+        let img = logo_image().expect("embedded logo.png must decode");
+        let hb = HalfBlockImage::from_dynamic_image(img, 32, 16).expect("rasterize halfblock");
+        assert!(hb.cols >= 8 && hb.cols <= 32);
+        assert!(hb.rows >= 4 && hb.rows <= 16);
+        assert_eq!(hb.cells.len(), (hb.cols as usize) * (hb.rows as usize));
+
+        let br = HdBrailleImage::from_dynamic_image(img, 32, 14).expect("rasterize HD braille");
+        assert!(br.cols >= 12 && br.rows >= 6);
+        assert!(br.cells.iter().any(|c| c.ch != '\u{2800}'));
+    }
+
+    #[test]
+    fn kitty_encoder_chunks_cleanly() {
+        let apc = encode_kitty_png(b"fake-png-data", 20, 10);
+        assert!(apc.starts_with("\x1b_Ga=T,f=100,c=20,r=10,m=0;"));
+        assert!(apc.ends_with("\x1b\\"));
+    }
+}
