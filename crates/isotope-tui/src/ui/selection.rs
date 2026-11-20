@@ -11,3 +11,12 @@ use ratatui::style::Style;
 use crate::ui::terminal::copy_to_clipboard;
 use crate::ui::theme::Theme;
 
+/// Tracks active mouse drag-selection and holds the latest rendered cell grid for extraction.
+#[derive(Debug, Default, Clone)]
+pub struct DragSelection {
+    pub anchor: Option<(u16, u16)>,
+    pub head: Option<(u16, u16)>,
+    pub active: bool,
+    last_snapshot: Option<Buffer>,
+}
+
