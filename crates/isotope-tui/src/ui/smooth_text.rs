@@ -50,3 +50,14 @@ impl RevealMode {
     }
 }
 
+/// Per-message smooth reveal & layout cache state.
+pub struct MessageReveal {
+    pub total_graphemes: usize,
+    pub revealed_graphemes: usize,
+    pub arrived_at: Instant,
+    cached_width: u16,
+    cached_theme: Option<ThemeKind>,
+    cached_revealed: usize,
+    pub cached_lines: Vec<Line<'static>>,
+}
+
