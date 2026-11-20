@@ -132,3 +132,12 @@ pub fn braille_spinner_frames() -> &'static [&'static str] {
     }
 }
 
+pub fn monitor_pulse_frames() -> &'static [&'static str] {
+    const FANCY: &[&str] = &["\u{25CB}", "\u{25CE}", "\u{25C9}", "\u{25CE}"];
+    const FALLBACK: &[&str] = &["\u{00B7}", "\u{25CB}", "\u{2022}", "\u{25CB}"];
+    if is_legacy_windows_console() {
+        FALLBACK
+    } else {
+        FANCY
+    }
+}
