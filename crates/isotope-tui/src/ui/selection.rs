@@ -20,3 +20,113 @@ pub struct DragSelection {
     last_snapshot: Option<Buffer>,
 }
 
+impl DragSelection {
+    /// Save a snapshot of the just-rendered frame buffer (before applying highlight)
+    /// so text extraction on mouse release reads exact characters.
+    pub fn capture_buffer(&mut self, buf: &Buffer) {
+        self.last_snapshot = Some(buf.clone());
+    }
+
+    /// Return ordered `(start, end)` selection coordinates in `(col, row)` reading order.
+    pub fn ordered_range(&self) -> Option<((u16, u16), (u16, u16))> {
+        let a = self.anchor?;
+        let b = self.head?;
+        if a == b {
+            return None;
+        }
+        if (a.1, a.0) <= (b.1, b.0) {
+            Some((a, b))
+        } else {
+            Some((b, a))
+        }
+    }
+
+    /// Overlay visual selection highlight onto the live Ratatui `Buffer` during drag.
+    pub fn render_highlight(&self, buf: &mut Buffer, theme: &Theme) {
+        let Some(((sx, sy), (ex, ey))) = self.ordered_range() else {
+            return;
+        };
+        let area = buf.area;
+        for row in sy..=ey {
+            if row < area.y || row >= area.bottom() {
+                continue;
+            }
+            let x_start = if row == sy { sx } else { area.x };
+            let x_end = if row == ey {
+                ex.min(area.right().saturating_sub(1))
+            } else {
+                area.right().saturating_sub(1)
+            };
+            for col in x_start..=x_end {
+                if col >= area.x && col < area.right() {
+                    if let Some(cell) = buf.cell_mut((col, row)) {
+                        cell.set_style(Style::default().bg(theme.bg_visual).fg(theme.text_primary));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Extract exact text across the selected cell range from the captured buffer.
+    pub fn extract_text(&self) -> Option<String> {
+        let buf = self.last_snapshot.as_ref()?;
+        let ((sx, sy), (ex, ey)) = self.ordered_range()?;
+        let area = buf.area;
+        let mut lines = Vec::new();
+        for row in sy..=ey {
+            if row < area.y || row >= area.bottom() {
+                continue;
+            }
+            let x_start = if row == sy { sx } else { area.x };
+            let x_end = if row == ey {
+                ex.min(area.right().saturating_sub(1))
+            } else {
+                area.right().saturating_sub(1)
+            };
+            let mut line = String::new();
+            for col in x_start..=x_end {
+                if col >= area.x && col < area.right() {
+                    if let Some(cell) = buf.cell((col, row)) {
+                        line.push_str(cell.symbol());
+                    }
+                }
+            }
+            lines.push(line.trim_end().to_string());
+        }
+        let joined = lines.join("\n").trim().to_string();
+        if joined.is_empty() {
+            None
+        } else {
+            Some(joined)
+        }
+    }
+
+    /// Feed a `MouseEvent` into the drag selector.
+    /// Returns `Some(copied_text)` the instant a drag finishes and text is copied to clipboard!
+    pub fn handle_mouse(&mut self, mouse: MouseEvent) -> Option<String> {
+        match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.anchor = Some((mouse.column, mouse.row));
+                self.head = Some((mouse.column, mouse.row));
+                self.active = true;
+                None
+            }
+            MouseEventKind::Drag(MouseButton::Left) if self.active => {
+                self.head = Some((mouse.column, mouse.row));
+                None
+            }
+            MouseEventKind::Up(MouseButton::Left) if self.active => {
+                self.head = Some((mouse.column, mouse.row));
+                self.active = false;
+                let copied = self.extract_text().inspect(|txt| {
+                    let _ = copy_to_clipboard(txt);
+                });
+                self.anchor = None;
+                self.head = None;
+                copied
+            }
+            _ => None,
+        }
+    }
+}
+
