@@ -367,3 +367,7 @@ pub fn encode_kitty_png(png_bytes: &[u8], cols: u16, rows: u16) -> String {
     out
 }
 
+pub fn use_native_pixel_graphics(caps: &TerminalCaps, mode: GraphicsMode) -> bool {
+    !matches!(caps.resolve_graphics(mode), GraphicsProtocol::Braille)
+}
+
