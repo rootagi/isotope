@@ -50,3 +50,147 @@ pub struct HdBrailleImage {
     pub cells: Vec<BrailleCell>,
 }
 
+impl HdBrailleImage {
+    /// Rasterize `img` into a crisp `2×4` Braille dot grid fitting inside `max_cols × max_rows`.
+    /// Tightly crops black borders around the orbital artwork first so the logo fills its frame!
+    pub fn from_dynamic_image(img: &DynamicImage, max_cols: u16, max_rows: u16) -> Option<Self> {
+        if max_cols < 4 || max_rows < 2 {
+            return None;
+        }
+        let rgba_src = img.to_rgba8();
+        let (sw, sh) = rgba_src.dimensions();
+        if sw == 0 || sh == 0 {
+            return None;
+        }
+
+        // Auto-trim empty black margins around the white orbital artwork so it looks bold & crisp
+        let (mut min_x, mut min_y, mut max_x, mut max_y) = (sw, sh, 0u32, 0u32);
+        for y in 0..sh {
+            for x in 0..sw {
+                let p = rgba_src.get_pixel(x, y).0;
+                if pixel_luma(p) > 0.15 {
+                    min_x = min_x.min(x);
+                    min_y = min_y.min(y);
+                    max_x = max_x.max(x);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
+        let cropped = if max_x > min_x && max_y > min_y {
+            let pad = ((max_x - min_x) / 24).max(4);
+            let cx = min_x.saturating_sub(pad);
+            let cy = min_y.saturating_sub(pad);
+            let cw = (max_x - cx + 1 + pad).min(sw - cx);
+            let ch = (max_y - cy + 1 + pad).min(sh - cy);
+            img.crop_imm(cx, cy, cw, ch)
+        } else {
+            img.clone()
+        };
+
+        let (cw, ch) = cropped.dimensions();
+        // Terminal cells have ~1:2 width:height aspect ratio, and Braille packs 2×4 dots per cell,
+        // meaning the dot grid itself has 1:1 physical aspect ratio!
+        let max_dot_w = (max_cols as u32) * 2;
+        let max_dot_h = (max_rows as u32) * 4;
+        let scale = (max_dot_w as f64 / cw as f64).min(max_dot_h as f64 / ch as f64);
+
+        let cols = (((cw as f64 * scale) / 2.0).round() as u32)
+            .clamp(4, max_cols as u32) as u16;
+        let rows = (((ch as f64 * scale) / 4.0).round() as u32)
+            .clamp(2, max_rows as u32) as u16;
+
+        let dot_w = (cols as u32) * 2;
+        let dot_h = (rows as u32) * 4;
+        let resized = cropped
+            .resize_exact(dot_w, dot_h, FilterType::Lanczos3)
+            .to_rgba8();
+
+        // Standard Braille bit positions for (dx, dy) in 2×4 cell:
+        // (0,0)=0x01, (0,1)=0x02, (0,2)=0x04, (0,3)=0x40
+        // (1,0)=0x08, (1,1)=0x10, (1,2)=0x20, (1,3)=0x80
+        const DOT_BITS: [[u8; 2]; 4] = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
+        const THRESHOLD: f32 = 0.24;
+
+        let mut cells = Vec::with_capacity((cols as usize) * (rows as usize));
+        for row in 0..rows {
+            for col in 0..cols {
+                let mut bits: u8 = 0;
+                let mut lum_sum: f32 = 0.0;
+                let mut lit_count: u32 = 0;
+                for dy in 0..4u32 {
+                    for dx in 0..2u32 {
+                        let px = *resized.get_pixel((col as u32) * 2 + dx, (row as u32) * 4 + dy);
+                        let l = pixel_luma(px.0);
+                        if l >= THRESHOLD {
+                            bits |= DOT_BITS[dy as usize][dx as usize];
+                            lum_sum += l;
+                            lit_count += 1;
+                        }
+                    }
+                }
+                let ch = char::from_u32(0x2800 + bits as u32).unwrap_or(' ');
+                let intensity = if lit_count > 0 {
+                    (lum_sum / lit_count as f32).clamp(0.35, 1.0)
+                } else {
+                    0.0
+                };
+                cells.push(BrailleCell { ch, intensity });
+            }
+        }
+
+        Some(Self { cols, rows, cells })
+    }
+
+    /// Render razor-sharp HD Braille logo centered in `area` with smooth diagonal shimmer.
+    pub fn render_shimmer(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        theme: &Theme,
+        shimmer_secs: f32,
+    ) {
+        let x0 = area.x + area.width.saturating_sub(self.cols) / 2;
+        let y0 = area.y + area.height.saturating_sub(self.rows) / 2;
+        let cols_f = self.cols.max(1) as f32;
+        let rows_f = self.rows.max(1) as f32;
+
+        // Smooth Grok-Build raised-cosine diagonal sheen
+        const CYCLE: f32 = 4.2;
+        const BAND: f32 = 0.36;
+        let p = (shimmer_secs % CYCLE) / CYCLE;
+        let sweep = (p / 0.38).min(1.0);
+        let band_pos = -BAND + sweep * (1.0 + 2.0 * BAND);
+        let breathe = 0.08 * (0.5 - 0.5 * (std::f32::consts::TAU * shimmer_secs / 5.0).cos());
+
+        for row in 0..self.rows {
+            let y = y0 + row;
+            if y >= area.bottom() {
+                break;
+            }
+            for col in 0..self.cols {
+                let x = x0 + col;
+                if x >= area.right() {
+                    break;
+                }
+                let cell_data = self.cells[(row as usize) * (self.cols as usize) + (col as usize)];
+                if cell_data.ch == '\u{2800}' {
+                    continue;
+                }
+                let diag = (col as f32 + (rows_f - 1.0 - row as f32)) / (cols_f + rows_f);
+                let d = (diag - band_pos).abs();
+                let sheen = if d < BAND {
+                    0.5 * (1.0 + (std::f32::consts::PI * d / BAND).cos())
+                } else {
+                    0.0
+                };
+                let t = (0.30 * cell_data.intensity + breathe + 0.62 * sheen).clamp(0.0, 1.0);
+                let base = blend_color(theme.gray, theme.accent_self, 0.35).unwrap_or(theme.gray);
+                let fg = blend_color(base, theme.text_primary, t).unwrap_or(theme.text_primary);
+                if let Some(cell) = buf.cell_mut((x, y)) {
+                    cell.set_char(cell_data.ch).set_style(Style::default().fg(fg));
+                }
+            }
+        }
+    }
+}
+
