@@ -23,3 +23,6 @@ use super::color::blend_color;
 use super::terminal::{GraphicsMode, GraphicsProtocol, TerminalCaps};
 use super::theme::Theme;
 
+/// Embedded official ISOTOPE orbital atom logo PNG (1024×1024).
+pub const EMBEDDED_LOGO_PNG: &[u8] = include_bytes!("../../assets/logo.png");
+
