@@ -186,3 +186,125 @@ fn apply_leading_edge_fade(line: &mut Line<'static>, theme: &Theme) {
     }
 }
 
+/// Renders a Markdown chat message using ISOTOPE's vendored Grok-Build streaming markdown engine
+/// (`isotope-markdown` — 250+ precompiled `two-face` grammars, GFM tables, Unicode LaTeX math,
+/// ASCII Mermaid diagrams, OSC 8 URL scanning) + Unicode BiDi reordering, wrapped cleanly to `max_width`.
+pub fn render_markdown_message(
+    text: &str,
+    max_width: usize,
+    theme: &Theme,
+    _syntax_set: &SyntaxSet,
+    _theme_set: &ThemeSet,
+) -> Vec<Line<'static>> {
+    let max_width = max_width.max(8);
+    if text.is_empty() {
+        return vec![Line::from("")];
+    }
+
+    // Apply Unicode BiDi reordering per line if RTL text is present (zero-cost fast path for ASCII).
+    let bidi_text = if text.is_ascii() {
+        std::borrow::Cow::Borrowed(text)
+    } else {
+        std::borrow::Cow::Owned(
+            text.lines()
+                .map(crate::ui::bidi::reorder_visual_line)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+    };
+
+    let syntect = isotope_markdown::Syntect::default_dark();
+    let (rendered, _) = isotope_markdown::render_markdown_ratatui_full(
+        &bidi_text,
+        theme.to_markdown_style(),
+        true,
+        Some(syntect),
+    );
+
+    let mut wrapped_lines: Vec<Line<'static>> = Vec::with_capacity(rendered.lines.len());
+    for line in rendered.lines {
+        if line.width() <= max_width {
+            wrapped_lines.push(line);
+        } else {
+            // Word-boundary wrapping while preserving span styles; only hard-break a single
+            // unbreakable token (e.g. long .onion URI or fingerprint) when it exceeds `max_width`.
+            let mut cur_spans: Vec<Span<'static>> = Vec::new();
+            let mut cur_w: usize = 0;
+
+            for span in line.spans {
+                let style = span.style;
+                let text = span.content.as_ref();
+                let mut idx = 0usize;
+                while idx < text.len() {
+                    let is_ws = text[idx..].starts_with(char::is_whitespace);
+                    let mut end = idx;
+                    for (rel, ch) in text[idx..].char_indices() {
+                        if ch.is_whitespace() != is_ws {
+                            break;
+                        }
+                        end = idx + rel + ch.len_utf8();
+                    }
+                    if end == idx {
+                        end = text.len();
+                    }
+                    let tok = &text[idx..end];
+                    let tok_w = tok.width();
+
+                    if is_ws {
+                        if cur_w == 0 {
+                            // Drop leading spaces on wrapped continuation lines
+                            idx = end;
+                            continue;
+                        }
+                        if cur_w + tok_w <= max_width {
+                            cur_spans.push(Span::styled(tok.to_string(), style));
+                            cur_w += tok_w;
+                        } else {
+                            wrapped_lines.push(Line::from(std::mem::take(&mut cur_spans)));
+                            cur_w = 0;
+                        }
+                    } else if cur_w + tok_w <= max_width {
+                        cur_spans.push(Span::styled(tok.to_string(), style));
+                        cur_w += tok_w;
+                    } else if tok_w <= max_width {
+                        if !cur_spans.is_empty() {
+                            wrapped_lines.push(Line::from(std::mem::take(&mut cur_spans)));
+                        }
+                        cur_spans.push(Span::styled(tok.to_string(), style));
+                        cur_w = tok_w;
+                    } else {
+                        // Single token wider than `max_width`: wrap at grapheme boundaries
+                        let mut chunk = String::new();
+                        for g in tok.graphemes(true) {
+                            let gw = g.width();
+                            if cur_w + gw > max_width && (cur_w > 0 || !chunk.is_empty()) {
+                                if !chunk.is_empty() {
+                                    cur_spans.push(Span::styled(std::mem::take(&mut chunk), style));
+                                }
+                                wrapped_lines.push(Line::from(std::mem::take(&mut cur_spans)));
+                                cur_w = 0;
+                            }
+                            chunk.push_str(g);
+                            cur_w += gw;
+                        }
+                        if !chunk.is_empty() {
+                            cur_spans.push(Span::styled(chunk, style));
+                        }
+                    }
+
+                    idx = end;
+                }
+            }
+            if !cur_spans.is_empty() {
+                wrapped_lines.push(Line::from(cur_spans));
+            }
+        }
+    }
+
+    if wrapped_lines.is_empty() {
+        vec![Line::from("")]
+    } else {
+        wrapped_lines
+    }
+}
+
