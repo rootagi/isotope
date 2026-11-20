@@ -187,3 +187,79 @@ pub fn draw_ui(f: &mut Frame, app: &mut AppState) -> Option<(u16, u16)> {
         Some(&right_hint),
     );
 
+    // 4. Floating Modal Overlays (dim backdrop + ModalWindow chrome)
+    app.hit_areas.modal_hits = match app.active_modal {
+        ActiveModal::None => ModalHitAreas::default(),
+        ActiveModal::Help => {
+            cursor_pos = None;
+            help_overlay::draw(f.buffer_mut(), full, app)
+        }
+        ActiveModal::Settings => {
+            cursor_pos = None;
+            settings_modal::draw(f.buffer_mut(), full, app)
+        }
+        ActiveModal::FileBrowser { .. } => {
+            cursor_pos = None;
+            chat::draw_file_browser(f, app, full)
+        }
+        ActiveModal::CommandPalette => {
+            cursor_pos = None;
+            render_command_palette(&app.palette, full, f.buffer_mut(), &theme)
+        }
+        ActiveModal::HistorySearch => {
+            cursor_pos = None;
+            render_history_search(&app.history_search, full, f.buffer_mut(), &theme)
+        }
+        ActiveModal::MessageInspect => {
+            cursor_pos = None;
+            if let Some(m) = app
+                .selected_msg_index
+                .and_then(|i| app.messages.get(i))
+                .or_else(|| app.messages.last())
+            {
+                let meta = format!(
+                    "{} · id #{} · {}",
+                    m.timestamp
+                        .with_timezone(&chrono::Local)
+                        .format("%Y-%m-%d %H:%M:%S"),
+                    m.id,
+                    m.target.display_name()
+                );
+                render_message_inspect_modal(
+                    "Message Inspector (Markdown · LaTeX · Code)",
+                    &m.sender,
+                    &meta,
+                    &m.content,
+                    app.inspect_scroll,
+                    full,
+                    f.buffer_mut(),
+                    &theme,
+                )
+            } else {
+                ModalHitAreas::default()
+            }
+        }
+        ActiveModal::VaultPreview => {
+            cursor_pos = None;
+            if let Some(ref prev) = app.vault_preview {
+                render_vault_preview_modal(prev, full, f.buffer_mut(), &theme)
+            } else {
+                ModalHitAreas::default()
+            }
+        }
+        ActiveModal::SafetyVerify => {
+            cursor_pos = None;
+            if let Some(ref sv) = app.safety_verify {
+                render_safety_verify_modal(sv, full, f.buffer_mut(), &theme)
+            } else {
+                ModalHitAreas::default()
+            }
+        }
+        ActiveModal::PinnedDrawer => {
+            cursor_pos = None;
+            chat::draw_pinned_drawer(f, app, full)
+        }
+    };
+
+    cursor_pos
+}
