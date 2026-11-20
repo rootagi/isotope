@@ -24,3 +24,29 @@ pub enum RevealMode {
     Instant,
 }
 
+impl RevealMode {
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Smooth => "Smooth",
+            Self::Fast => "Fast",
+            Self::Instant => "Instant",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Smooth => Self::Fast,
+            Self::Fast => Self::Instant,
+            Self::Instant => Self::Smooth,
+        }
+    }
+
+    pub fn prev(self) -> Self {
+        match self {
+            Self::Smooth => Self::Instant,
+            Self::Fast => Self::Smooth,
+            Self::Instant => Self::Fast,
+        }
+    }
+}
+
