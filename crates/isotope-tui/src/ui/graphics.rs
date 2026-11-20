@@ -347,3 +347,23 @@ impl HalfBlockImage {
     }
 }
 
+/// Encode a PNG byte slice into Kitty Graphics APC escape chunks (`a=T,f=100`).
+pub fn encode_kitty_png(png_bytes: &[u8], cols: u16, rows: u16) -> String {
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(png_bytes);
+    let mut out = String::with_capacity(b64.len() + 128);
+    let chunks: Vec<&[u8]> = b64.as_bytes().chunks(4096).collect();
+    for (idx, chunk) in chunks.iter().enumerate() {
+        let more = usize::from(idx + 1 < chunks.len());
+        let payload = std::str::from_utf8(chunk).unwrap_or("");
+        if idx == 0 {
+            out.push_str(&format!(
+                "\x1b_Ga=T,f=100,c={cols},r={rows},m={more};{payload}\x1b\\"
+            ));
+        } else {
+            out.push_str(&format!("\x1b_Gm={more};{payload}\x1b\\"));
+        }
+    }
+    out
+}
+
