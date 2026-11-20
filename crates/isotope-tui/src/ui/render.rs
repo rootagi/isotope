@@ -141,3 +141,49 @@ pub fn draw_ui(f: &mut Frame, app: &mut AppState) -> Option<(u16, u16)> {
         }
     }
 
+    // 2.6 Optional `/debug fps` Render Telemetry HUD
+    if app.show_fps_hud || app.settings.show_fps_hud {
+        render_fps_hud(full, f.buffer_mut(), &theme, &app.frame_telemetry);
+    }
+
+    // 3. Bottom ShortcutsBar (with double-press confirmation support)
+    let hints: &[(&str, &str)] = match app.current_tab {
+        Tab::Comms => &[
+            ("Enter", "send"),
+            ("Ctrl+K", "switch"),
+            ("Ctrl+F", "search"),
+            ("Ctrl+E", "anon"),
+            ("Ctrl+B", "sidebar"),
+            ("Ctrl+/", "help"),
+            ("Ctrl+L", "lock"),
+        ],
+        Tab::Vault => &[
+            ("↑/↓", "preview"),
+            ("m", "mode"),
+            ("a", "add"),
+            ("Enter", "extract"),
+            ("d", "shred"),
+            ("/", "filter"),
+            ("Ctrl+L", "lock"),
+        ],
+        Tab::Intel => &[
+            ("Alt+1", "comms"),
+            ("Alt+2", "vault"),
+            ("Ctrl+K", "switch"),
+            ("Ctrl+,", "settings"),
+            ("Ctrl+L", "lock"),
+            ("Ctrl+C", "quit"),
+        ],
+    };
+
+    let pending_kind = app.pending_confirm.map(|(k, _)| k);
+    let right_hint = format!("{} · {}", app.settings.theme_kind.display_name(), app.status);
+    render_shortcuts_bar(
+        f.buffer_mut(),
+        root[2],
+        &theme,
+        hints,
+        pending_kind,
+        Some(&right_hint),
+    );
+
