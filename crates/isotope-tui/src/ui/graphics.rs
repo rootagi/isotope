@@ -377,3 +377,13 @@ fn pixel_luma(rgba: [u8; 4]) -> f32 {
     (l * a).clamp(0.0, 1.0)
 }
 
+fn composite_over_bg(rgba: [u8; 4], bg: Color) -> Color {
+    let alpha = rgba[3] as f32 / 255.0;
+    let fg = Color::Rgb(rgba[0], rgba[1], rgba[2]);
+    if alpha >= 0.99 {
+        fg
+    } else {
+        blend_color(bg, fg, alpha).unwrap_or(fg)
+    }
+}
+
