@@ -35,3 +35,10 @@ pub fn logo_image() -> Option<&'static DynamicImage> {
         .as_ref()
 }
 
+/// Supersampled `2×4` Braille raster cell: exact Unicode Braille glyph + average brightness `[0..1]`.
+#[derive(Debug, Clone, Copy)]
+pub struct BrailleCell {
+    pub ch: char,
+    pub intensity: f32,
+}
+
