@@ -194,3 +194,20 @@ impl HdBrailleImage {
     }
 }
 
+/// Cached HD Braille logo lookup keyed by `(max_cols, max_rows)` so 120Hz frames do zero resizing.
+pub fn cached_hd_braille_logo(max_cols: u16, max_rows: u16) -> Option<HdBrailleImage> {
+    static CACHE: OnceLock<Mutex<Option<((u16, u16), HdBrailleImage)>>> = OnceLock::new();
+    let img = logo_image()?;
+    let lock = CACHE.get_or_init(|| Mutex::new(None));
+    let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let key = (max_cols, max_rows);
+    if let Some((k, ref existing)) = *guard {
+        if k == key {
+            return Some(existing.clone());
+        }
+    }
+    let built = HdBrailleImage::from_dynamic_image(img, max_cols, max_rows)?;
+    *guard = Some((key, built.clone()));
+    Some(built)
+}
+
