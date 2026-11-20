@@ -169,3 +169,20 @@ impl MessageReveal {
     }
 }
 
+fn apply_leading_edge_fade(line: &mut Line<'static>, theme: &Theme) {
+    if let Some(last_span) = line.spans.last_mut() {
+        let text = last_span.content.as_ref();
+        let graphemes: Vec<&str> = text.graphemes(true).collect();
+        if graphemes.len() >= 2 {
+            let split_at = graphemes.len().saturating_sub(3);
+            let head: String = graphemes[..split_at].concat();
+            let tail: String = graphemes[split_at..].concat();
+            let base_style = last_span.style;
+            let orig_fg = base_style.fg.unwrap_or(theme.text_primary);
+            let faded_fg = blend_color(theme.bg_base, orig_fg, 0.55).unwrap_or(theme.gray);
+            last_span.content = head.into();
+            line.spans.push(Span::styled(tail, base_style.fg(faded_fg)));
+        }
+    }
+}
+
