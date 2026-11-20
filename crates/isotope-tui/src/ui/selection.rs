@@ -130,3 +130,24 @@ impl DragSelection {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::layout::Rect;
+
+    #[test]
+    fn drag_selection_extracts_multiline_text() {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 30, 3));
+        buf.set_string(0, 0, "isotope://abc.onion:7878", Style::default());
+        buf.set_string(0, 1, "fingerprint: DEADBEEF", Style::default());
+
+        let mut sel = DragSelection::default();
+        sel.capture_buffer(&buf);
+        sel.anchor = Some((0, 0));
+        sel.head = Some((23, 0));
+        assert_eq!(
+            sel.extract_text().as_deref(),
+            Some("isotope://abc.onion:7878")
+        );
+    }
+}
