@@ -61,3 +61,111 @@ pub struct MessageReveal {
     pub cached_lines: Vec<Line<'static>>,
 }
 
+impl MessageReveal {
+    pub fn new(content: &str, mode: RevealMode, is_local_echo: bool) -> Self {
+        let total = content.graphemes(true).count();
+        let initial = if is_local_echo || mode == RevealMode::Instant || total == 0 {
+            total
+        } else {
+            // Start with first few graphemes visible immediately so arrival feels instant yet smooth
+            total.min(3)
+        };
+        Self {
+            total_graphemes: total,
+            revealed_graphemes: initial,
+            arrived_at: Instant::now(),
+            cached_width: 0,
+            cached_theme: None,
+            cached_revealed: usize::MAX,
+            cached_lines: Vec::new(),
+        }
+    }
+
+    pub fn is_animating(&self) -> bool {
+        self.revealed_graphemes < self.total_graphemes
+    }
+
+    /// Advance smooth reveal based on elapsed wall-clock time since message arrival.
+    /// Adaptive velocity ensures short messages glide in (~140ms) while long code blocks
+    /// stream fluidly without dragging behind.
+    pub fn tick(&mut self, mode: RevealMode, now: Instant) -> bool {
+        if self.revealed_graphemes >= self.total_graphemes {
+            return false;
+        }
+        if mode == RevealMode::Instant {
+            self.revealed_graphemes = self.total_graphemes;
+            return true;
+        }
+
+        let elapsed = now.duration_since(self.arrived_at).as_secs_f32();
+        let base_cps: f32 = match mode {
+            RevealMode::Smooth => 140.0,
+            RevealMode::Fast => 340.0,
+            RevealMode::Instant => return false,
+        };
+
+        // Adaptive boost for longer messages so a 1000-char code block still finishes in ~1.2s
+        let adaptive_cps = base_cps + (self.total_graphemes as f32 * 0.75);
+        let target = ((elapsed * adaptive_cps).ceil() as usize + 3).min(self.total_graphemes);
+
+        if target > self.revealed_graphemes {
+            self.revealed_graphemes = target;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn finish_immediately(&mut self) {
+        self.revealed_graphemes = self.total_graphemes;
+    }
+
+    pub fn ensure_rendered(
+        &mut self,
+        content: &str,
+        width: u16,
+        theme_kind: ThemeKind,
+        theme: &Theme,
+        syntax_set: &SyntaxSet,
+        theme_set: &ThemeSet,
+    ) -> &[Line<'static>] {
+        let width = width.max(8);
+        if self.cached_width == width
+            && self.cached_theme == Some(theme_kind)
+            && self.cached_revealed == self.revealed_graphemes
+        {
+            return &self.cached_lines;
+        }
+
+        let visible_text = if self.revealed_graphemes >= self.total_graphemes {
+            content.to_string()
+        } else {
+            content
+                .graphemes(true)
+                .take(self.revealed_graphemes)
+                .collect::<String>()
+        };
+
+        let mut lines = render_markdown_message(
+            &visible_text,
+            width as usize,
+            theme,
+            syntax_set,
+            theme_set,
+        );
+
+        // Soft fade-in sheen on the leading edge while actively revealing
+        if self.revealed_graphemes < self.total_graphemes {
+            if let Some(last_line) = lines.last_mut() {
+                apply_leading_edge_fade(last_line, theme);
+            }
+        }
+
+        self.cached_lines = lines;
+        self.cached_width = width;
+        self.cached_theme = Some(theme_kind);
+        self.cached_revealed = self.revealed_graphemes;
+        &self.cached_lines
+    }
+}
+
