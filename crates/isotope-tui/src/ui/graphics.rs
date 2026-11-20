@@ -42,3 +42,11 @@ pub struct BrailleCell {
     pub intensity: f32,
 }
 
+/// High-resolution `2×4` Braille rasterization of a monochrome/logo artwork.
+#[derive(Debug, Clone)]
+pub struct HdBrailleImage {
+    pub cols: u16,
+    pub rows: u16,
+    pub cells: Vec<BrailleCell>,
+}
+
