@@ -211,3 +211,11 @@ pub fn cached_hd_braille_logo(max_cols: u16, max_rows: u16) -> Option<HdBrailleI
     Some(built)
 }
 
+/// Pre-rasterized grid of `(top_rgba, bottom_rgba)` pixel pairs for full-color Vault image previews.
+#[derive(Debug, Clone)]
+pub struct HalfBlockImage {
+    pub cols: u16,
+    pub rows: u16,
+    pub cells: Vec<([u8; 4], [u8; 4])>,
+}
+
