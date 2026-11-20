@@ -371,3 +371,9 @@ pub fn use_native_pixel_graphics(caps: &TerminalCaps, mode: GraphicsMode) -> boo
     !matches!(caps.resolve_graphics(mode), GraphicsProtocol::Braille)
 }
 
+fn pixel_luma(rgba: [u8; 4]) -> f32 {
+    let a = rgba[3] as f32 / 255.0;
+    let l = (0.299 * rgba[0] as f32 + 0.587 * rgba[1] as f32 + 0.114 * rgba[2] as f32) / 255.0;
+    (l * a).clamp(0.0, 1.0)
+}
+
