@@ -17,3 +17,10 @@ use unicode_width::UnicodeWidthStr;
 use crate::ui::color::blend_color;
 use crate::ui::theme::{Theme, ThemeKind};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RevealMode {
+    Smooth,
+    Fast,
+    Instant,
+}
+
