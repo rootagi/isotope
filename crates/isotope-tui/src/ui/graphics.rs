@@ -28,3 +28,10 @@ pub const EMBEDDED_LOGO_PNG: &[u8] = include_bytes!("../../assets/logo.png");
 
 static DECODED_LOGO: OnceLock<Option<DynamicImage>> = OnceLock::new();
 
+/// Access the once-decoded embedded ISOTOPE logo image.
+pub fn logo_image() -> Option<&'static DynamicImage> {
+    DECODED_LOGO
+        .get_or_init(|| image::load_from_memory(EMBEDDED_LOGO_PNG).ok())
+        .as_ref()
+}
+
