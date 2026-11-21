@@ -237,3 +237,19 @@ impl Presenter {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn telemetry_tracks_empty_and_active_frames() {
+        let mut t = FrameTelemetry::new(120);
+        t.record_frame(Duration::from_micros(800), 0, false);
+        t.record_frame(Duration::from_micros(1200), 512, false);
+        assert_eq!(t.total_frames, 2);
+        assert_eq!(t.skipped_empty_frames, 1);
+        assert_eq!(t.last_pty_bytes, 512);
+        assert_eq!(t.avg_frame_us, 1000);
+        assert_eq!(t.target_hz, 120);
+    }
+}
