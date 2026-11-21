@@ -14,3 +14,4 @@ use std::time::{Duration, Instant};
 use ratatui::backend::CrosstermBackend;
 use ratatui::Terminal;
 
+const BSU: &[u8] = b"\x1b[?2026h";
