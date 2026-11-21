@@ -102,3 +102,53 @@ pub struct TermWriter {
     handle: Option<JoinHandle<()>>,
 }
 
+impl TermWriter {
+    /// Spawn a background writer thread draining encoded ANSI frames onto stdout.
+    pub fn spawn_stdout() -> Self {
+        let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(3);
+        let handle = thread::Builder::new()
+            .name("isotope-pty-writer".into())
+            .spawn(move || {
+                let mut stdout = io::stdout();
+                while let Ok(frame) = rx.recv() {
+                    // Coalesce queued frames if writer fell behind to eliminate latency buildup.
+                    let mut latest = frame;
+                    while let Ok(newer) = rx.try_recv() {
+                        latest = newer;
+                    }
+                    let _ = stdout.write_all(&latest);
+                    let _ = stdout.flush();
+                }
+            })
+            .ok();
+        Self {
+            tx: Some(tx),
+            handle,
+        }
+    }
+
+    /// Submit a complete synchronized frame buffer; returns `true` if dropped under backpressure.
+    pub fn submit(&self, bytes: Vec<u8>) -> bool {
+        if bytes.is_empty() {
+            return false;
+        }
+        if let Some(tx) = &self.tx {
+            match tx.try_send(bytes) {
+                Ok(()) => false,
+                Err(TrySendError::Full(_)) => true,
+                Err(TrySendError::Disconnected(_)) => false,
+            }
+        } else {
+            false
+        }
+    }
+
+    /// Drain and shut down the writer thread cleanly before leaving alternate screen.
+    pub fn shutdown(&mut self) {
+        self.tx.take();
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}
+
