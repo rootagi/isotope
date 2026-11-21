@@ -103,3 +103,28 @@ impl ThemeKind {
     }
 }
 
+pub fn has_truecolor() -> bool {
+    static CACHE: OnceLock<bool> = OnceLock::new();
+    *CACHE.get_or_init(|| {
+        if std::env::var_os("NO_COLOR").is_some() {
+            return false;
+        }
+        if let Ok(ct) = std::env::var("COLORTERM") {
+            let ct = ct.to_ascii_lowercase();
+            if ct.contains("truecolor") || ct.contains("24bit") {
+                return true;
+            }
+        }
+        if let Ok(tp) = std::env::var("TERM_PROGRAM") {
+            let tp = tp.to_ascii_lowercase();
+            if matches!(
+                tp.as_str(),
+                "iterm.app" | "wezterm" | "vscode" | "ghostty" | "alacritty" | "kitty" | "warpterminal" | "rio"
+            ) {
+                return true;
+            }
+        }
+        std::env::var_os("WT_SESSION").is_some() || std::env::var_os("KITTY_WINDOW_ID").is_some()
+    })
+}
+
