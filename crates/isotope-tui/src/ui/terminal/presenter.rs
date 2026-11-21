@@ -164,3 +164,14 @@ pub struct FrameCapture {
     pub buf: Vec<u8>,
 }
 
+impl Write for FrameCapture {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.buf.extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
