@@ -23,3 +23,9 @@ pub fn should_emit_synchronized_output() -> bool {
     *CACHE.get_or_init(|| std::env::var_os("TMUX").is_none())
 }
 
+#[derive(Default)]
+pub struct CursorTracker {
+    visible: bool,
+    pos: Option<(u16, u16)>,
+}
+
