@@ -90,3 +90,9 @@ pub struct ScrollNormalizer {
     fractional: f32,
 }
 
+impl Default for ScrollNormalizer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
