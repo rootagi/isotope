@@ -175,3 +175,10 @@ impl Write for FrameCapture {
     }
 }
 
+/// High-frequency TUI presenter with zero-write empty-diff discard and synchronized updates.
+pub struct Presenter {
+    terminal: Terminal<CrosstermBackend<FrameCapture>>,
+    writer: TermWriter,
+    pub telemetry: FrameTelemetry,
+}
+
