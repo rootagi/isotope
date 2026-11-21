@@ -96,3 +96,9 @@ impl FrameTelemetry {
     }
 }
 
+/// Dedicated off-thread PTY writer so slow SSH/tmux pipes never stall the async runtime.
+pub struct TermWriter {
+    tx: Option<SyncSender<Vec<u8>>>,
+    handle: Option<JoinHandle<()>>,
+}
+
