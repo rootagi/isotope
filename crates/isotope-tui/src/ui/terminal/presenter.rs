@@ -32,3 +32,9 @@ pub struct FrameTelemetry {
     pub effective_fps: f32,
 }
 
+impl Default for FrameTelemetry {
+    fn default() -> Self {
+        Self::new(60)
+    }
+}
+
