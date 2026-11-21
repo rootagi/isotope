@@ -158,3 +158,9 @@ impl Drop for TermWriter {
     }
 }
 
+/// Buffered sink for `CrosstermBackend<FrameCapture>` that captures each frame's exact ANSI diff.
+#[derive(Default)]
+pub struct FrameCapture {
+    pub buf: Vec<u8>,
+}
+
