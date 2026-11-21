@@ -9,3 +9,7 @@ use std::sync::OnceLock;
 
 use crate::ui::color::nearest_indexed;
 
+const fn rgb(r: u8, g: u8, b: u8) -> Color {
+    Color::Rgb(r, g, b)
+}
+
