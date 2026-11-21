@@ -13,3 +13,14 @@ const fn rgb(r: u8, g: u8, b: u8) -> Color {
     Color::Rgb(r, g, b)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ThemeKind {
+    Auto,
+    GrokNight,
+    OscuraMidnight,
+    TokyoNight,
+    RosePineMoon,
+    GrokDay,
+    Terminal,
+}
+
