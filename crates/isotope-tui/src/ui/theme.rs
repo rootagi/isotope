@@ -135,3 +135,42 @@ fn q(c: Color) -> Color {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Theme {
+    pub bg_base: Color,
+    pub bg_light: Color,
+    pub bg_dark: Color,
+    pub bg_highlight: Color,
+    pub bg_hover: Color,
+    pub bg_visual: Color,
+
+    pub accent_self: Color,
+    pub accent_peer: Color,
+    pub accent_dm: Color,
+    pub accent_quantum: Color,
+    pub accent_system: Color,
+    pub accent_error: Color,
+    pub accent_success: Color,
+    pub accent_warning: Color,
+
+    pub text_primary: Color,
+    pub text_secondary: Color,
+    pub gray_dim: Color,
+    pub gray: Color,
+    pub gray_bright: Color,
+
+    pub fuzzy_accent: Color,
+    pub prompt_border: Color,
+    pub prompt_border_active: Color,
+    pub selection_border: Color,
+
+    pub scrollbar_bg: Color,
+    pub scrollbar_fg: Color,
+
+    pub md_heading: Color,
+    pub md_code: Color,
+    pub md_code_bg: Color,
+    pub md_quote: Color,
+    pub link_fg: Color,
+}
+
