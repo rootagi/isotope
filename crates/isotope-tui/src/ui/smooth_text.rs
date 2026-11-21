@@ -602,3 +602,68 @@ fn push_wrapped_text(
     }
 }
 
+fn render_code_block(
+    code: &str,
+    lang: &str,
+    max_width: usize,
+    theme: &Theme,
+    syntax_set: &SyntaxSet,
+    theme_set: &ThemeSet,
+) -> Vec<Line<'static>> {
+    let mut out = Vec::new();
+    let label = if lang.is_empty() { "code" } else { lang };
+    let header_bar_w = max_width.saturating_sub(label.width() + 5).min(48);
+    out.push(Line::from(vec![
+        Span::styled("╭─ ", Style::default().fg(theme.gray_dim)),
+        Span::styled(
+            label.to_string(),
+            Style::default()
+                .fg(theme.md_code)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!(" {}", "─".repeat(header_bar_w)),
+            Style::default().fg(theme.gray_dim),
+        ),
+    ]));
+
+    let syn_theme = theme_set
+        .themes
+        .get("base16-ocean.dark")
+        .or_else(|| theme_set.themes.values().next());
+    let syntax = syntax_set
+        .find_syntax_by_token(lang)
+        .unwrap_or_else(|| syntax_set.find_syntax_plain_text());
+
+    let mut highlighter = syn_theme.map(|t| HighlightLines::new(syntax, t));
+    let bg_style = Style::default().bg(theme.md_code_bg);
+
+    for raw_line in code.lines() {
+        let mut spans = vec![Span::styled("│ ", Style::default().fg(theme.gray_dim))];
+        if let Some(ref mut h) = highlighter {
+            let ranges: Vec<(SynStyle, &str)> = h
+                .highlight_line(raw_line, syntax_set)
+                .unwrap_or_default();
+            for (syn_style, seg) in ranges {
+                let fg = syn_style.foreground;
+                spans.push(Span::styled(
+                    seg.to_string(),
+                    bg_style.fg(Color::Rgb(fg.r, fg.g, fg.b)),
+                ));
+            }
+        } else {
+            spans.push(Span::styled(
+                raw_line.to_string(),
+                bg_style.fg(theme.text_primary),
+            ));
+        }
+        out.push(Line::from(spans));
+    }
+
+    let footer_w = max_width.saturating_sub(2).min(54);
+    out.push(Line::from(Span::styled(
+        format!("╰{}", "─".repeat(footer_w)),
+        Style::default().fg(theme.gray_dim),
+    )));
+    out
+}
