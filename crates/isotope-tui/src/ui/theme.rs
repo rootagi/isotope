@@ -128,3 +128,10 @@ pub fn has_truecolor() -> bool {
     })
 }
 
+fn q(c: Color) -> Color {
+    match c {
+        Color::Rgb(r, g, b) => Color::Indexed(nearest_indexed(r, g, b)),
+        other => other,
+    }
+}
+
