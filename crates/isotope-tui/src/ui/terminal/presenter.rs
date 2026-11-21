@@ -38,3 +38,61 @@ impl Default for FrameTelemetry {
     }
 }
 
+impl FrameTelemetry {
+    pub fn new(target_hz: u32) -> Self {
+        Self {
+            last_frame_us: 0,
+            avg_frame_us: 0,
+            last_pty_bytes: 0,
+            total_frames: 0,
+            skipped_empty_frames: 0,
+            dropped_backpressure_frames: 0,
+            target_hz: target_hz.clamp(30, 120),
+            samples_us: VecDeque::with_capacity(60),
+            last_draw_at: None,
+            effective_fps: 0.0,
+        }
+    }
+
+    pub fn record_frame(&mut self, duration: Duration, pty_bytes: usize, dropped: bool) {
+        let us = duration.as_micros() as u64;
+        self.last_frame_us = us;
+        self.last_pty_bytes = pty_bytes;
+        self.total_frames = self.total_frames.saturating_add(1);
+        if pty_bytes == 0 {
+            self.skipped_empty_frames = self.skipped_empty_frames.saturating_add(1);
+        }
+        if dropped {
+            self.dropped_backpressure_frames = self.dropped_backpressure_frames.saturating_add(1);
+        }
+
+        if self.samples_us.len() >= 60 {
+            self.samples_us.pop_front();
+        }
+        self.samples_us.push_back(us);
+        let sum: u64 = self.samples_us.iter().sum();
+        self.avg_frame_us = sum / self.samples_us.len().max(1) as u64;
+
+        let now = Instant::now();
+        if let Some(prev) = self.last_draw_at {
+            let dt = now.saturating_duration_since(prev).as_secs_f32();
+            if dt > 0.0005 {
+                let inst_fps = (1.0 / dt).min(240.0);
+                self.effective_fps = if self.effective_fps <= 0.1 {
+                    inst_fps
+                } else {
+                    self.effective_fps * 0.85 + inst_fps * 0.15
+                };
+            }
+        }
+        self.last_draw_at = Some(now);
+    }
+
+    pub fn recent_ms_sparkline(&self) -> Vec<u64> {
+        self.samples_us
+            .iter()
+            .map(|&us| (us / 100).max(1))
+            .collect()
+    }
+}
+
