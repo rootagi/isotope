@@ -511,3 +511,94 @@ fn _legacy_render_markdown_message(
     lines
 }
 
+#[allow(clippy::too_many_arguments)]
+fn push_wrapped_text(
+    lines: &mut Vec<Line<'static>>,
+    cur_spans: &mut Vec<Span<'static>>,
+    cur_width: &mut usize,
+    text: &str,
+    style: Style,
+    max_width: usize,
+    in_blockquote: bool,
+    theme: &Theme,
+) {
+    let prefix_w = if in_blockquote { 2 } else { 0 };
+    let effective_max = max_width.saturating_sub(prefix_w).max(4);
+
+    for (line_idx, raw_line) in text.split('\n').enumerate() {
+        if line_idx > 0 {
+            lines.push(Line::from(std::mem::take(cur_spans)));
+            *cur_width = 0;
+        }
+
+        if in_blockquote && cur_spans.is_empty() {
+            cur_spans.push(Span::styled("│ ", Style::default().fg(theme.gray_dim)));
+            *cur_width = 2;
+        }
+
+        // Preserve leading/trailing spaces between inline styled spans
+        let mut token_start = 0usize;
+        let bytes = raw_line.as_bytes();
+        while token_start < raw_line.len() {
+            let is_ws = raw_line[token_start..].starts_with(char::is_whitespace);
+            let mut token_end = token_start;
+            for (rel_idx, ch) in raw_line[token_start..].char_indices() {
+                if ch.is_whitespace() != is_ws {
+                    break;
+                }
+                token_end = token_start + rel_idx + ch.len_utf8();
+            }
+            if token_end == token_start {
+                token_end = bytes.len();
+            }
+
+            let tok = &raw_line[token_start..token_end];
+            let tok_w = tok.width();
+
+            if !is_ws && *cur_width > prefix_w && *cur_width + tok_w > max_width {
+                lines.push(Line::from(std::mem::take(cur_spans)));
+                *cur_width = 0;
+                if in_blockquote {
+                    cur_spans.push(Span::styled("│ ", Style::default().fg(theme.gray_dim)));
+                    *cur_width = 2;
+                }
+            }
+
+            if !is_ws && tok_w > effective_max {
+                // Hard-wrap an unbreakable token (e.g., long onion address or fingerprint)
+                let mut piece = String::new();
+                let mut piece_w = 0usize;
+                for g in tok.graphemes(true) {
+                    let gw = g.width();
+                    if *cur_width + piece_w + gw > max_width && (!piece.is_empty() || *cur_width > prefix_w) {
+                        if !piece.is_empty() {
+                            cur_spans.push(Span::styled(std::mem::take(&mut piece), style));
+                        }
+                        lines.push(Line::from(std::mem::take(cur_spans)));
+                        *cur_width = 0;
+                        piece_w = 0;
+                        if in_blockquote {
+                            cur_spans.push(Span::styled("│ ", Style::default().fg(theme.gray_dim)));
+                            *cur_width = 2;
+                        }
+                    }
+                    piece.push_str(g);
+                    piece_w += gw;
+                }
+                if !piece.is_empty() {
+                    cur_spans.push(Span::styled(piece, style));
+                    *cur_width += piece_w;
+                }
+            } else {
+                // Skip leading whitespace at the start of a newly wrapped line
+                if !(is_ws && *cur_width == prefix_w) {
+                    cur_spans.push(Span::styled(tok.to_string(), style));
+                    *cur_width += tok_w;
+                }
+            }
+
+            token_start = token_end;
+        }
+    }
+}
+
