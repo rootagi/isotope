@@ -308,3 +308,206 @@ pub fn render_markdown_message(
     }
 }
 
+#[allow(dead_code)]
+fn _legacy_render_markdown_message(
+    text: &str,
+    max_width: usize,
+    theme: &Theme,
+    syntax_set: &SyntaxSet,
+    theme_set: &ThemeSet,
+) -> Vec<Line<'static>> {
+    let max_width = max_width.max(8);
+    if text.is_empty() {
+        return vec![Line::from("")];
+    }
+
+    let mut opts = Options::empty();
+    opts.insert(Options::ENABLE_STRIKETHROUGH);
+    opts.insert(Options::ENABLE_TASKLISTS);
+
+    let parser = Parser::new_ext(text, opts);
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    let mut cur_spans: Vec<Span<'static>> = Vec::new();
+    let mut cur_width: usize = 0;
+
+    let mut style_stack: Vec<Style> = vec![Style::default().fg(theme.text_primary)];
+    let mut in_code_block = false;
+    let mut code_lang = String::new();
+    let mut code_buf = String::new();
+    let mut in_blockquote = false;
+    let mut list_depth: usize = 0;
+
+    let flush_line = |lines: &mut Vec<Line<'static>>,
+                      cur_spans: &mut Vec<Span<'static>>,
+                      cur_width: &mut usize| {
+        if !cur_spans.is_empty() {
+            lines.push(Line::from(std::mem::take(cur_spans)));
+            *cur_width = 0;
+        }
+    };
+
+    for event in parser {
+        match event {
+            MdEvent::Start(tag) => match tag {
+                Tag::Paragraph => {}
+                Tag::Heading { .. } => {
+                    flush_line(&mut lines, &mut cur_spans, &mut cur_width);
+                    style_stack.push(
+                        Style::default()
+                            .fg(theme.md_heading)
+                            .add_modifier(Modifier::BOLD),
+                    );
+                }
+                Tag::Strong => {
+                    let top = *style_stack.last().unwrap_or(&Style::default());
+                    style_stack.push(top.add_modifier(Modifier::BOLD));
+                }
+                Tag::Emphasis => {
+                    let top = *style_stack.last().unwrap_or(&Style::default());
+                    style_stack.push(top.add_modifier(Modifier::ITALIC));
+                }
+                Tag::Strikethrough => {
+                    let top = *style_stack.last().unwrap_or(&Style::default());
+                    style_stack.push(top.add_modifier(Modifier::CROSSED_OUT));
+                }
+                Tag::BlockQuote(_) => {
+                    flush_line(&mut lines, &mut cur_spans, &mut cur_width);
+                    in_blockquote = true;
+                    style_stack.push(
+                        Style::default()
+                            .fg(theme.md_quote)
+                            .add_modifier(Modifier::ITALIC),
+                    );
+                }
+                Tag::List(_) => {
+                    flush_line(&mut lines, &mut cur_spans, &mut cur_width);
+                    list_depth += 1;
+                }
+                Tag::Item => {
+                    flush_line(&mut lines, &mut cur_spans, &mut cur_width);
+                    let indent = "  ".repeat(list_depth.saturating_sub(1));
+                    let bullet = format!("{}• ", indent);
+                    cur_width += bullet.width();
+                    cur_spans.push(Span::styled(bullet, Style::default().fg(theme.gray_bright)));
+                }
+                Tag::CodeBlock(kind) => {
+                    flush_line(&mut lines, &mut cur_spans, &mut cur_width);
+                    in_code_block = true;
+                    code_buf.clear();
+                    code_lang = match kind {
+                        CodeBlockKind::Fenced(lang) => lang.trim().to_string(),
+                        CodeBlockKind::Indented => String::new(),
+                    };
+                }
+                Tag::Link { .. } => {
+                    style_stack.push(
+                        Style::default()
+                            .fg(theme.link_fg)
+                            .add_modifier(Modifier::UNDERLINED),
+                    );
+                }
+                _ => {}
+            },
+            MdEvent::End(tag_end) => match tag_end {
+                TagEnd::Paragraph => {
+                    flush_line(&mut lines, &mut cur_spans, &mut cur_width);
+                }
+                TagEnd::Heading(_) => {
+                    style_stack.pop();
+                    flush_line(&mut lines, &mut cur_spans, &mut cur_width);
+                }
+                TagEnd::Strong | TagEnd::Emphasis | TagEnd::Strikethrough | TagEnd::Link => {
+                    style_stack.pop();
+                }
+                TagEnd::BlockQuote(_) => {
+                    in_blockquote = false;
+                    style_stack.pop();
+                    flush_line(&mut lines, &mut cur_spans, &mut cur_width);
+                }
+                TagEnd::List(_) => {
+                    list_depth = list_depth.saturating_sub(1);
+                    flush_line(&mut lines, &mut cur_spans, &mut cur_width);
+                }
+                TagEnd::Item => {
+                    flush_line(&mut lines, &mut cur_spans, &mut cur_width);
+                }
+                TagEnd::CodeBlock => {
+                    in_code_block = false;
+                    lines.extend(render_code_block(
+                        &code_buf,
+                        &code_lang,
+                        max_width,
+                        theme,
+                        syntax_set,
+                        theme_set,
+                    ));
+                    code_buf.clear();
+                    code_lang.clear();
+                }
+                _ => {}
+            },
+            MdEvent::Text(t) => {
+                if in_code_block {
+                    code_buf.push_str(&t);
+                } else {
+                    let style = *style_stack.last().unwrap_or(&Style::default());
+                    push_wrapped_text(
+                        &mut lines,
+                        &mut cur_spans,
+                        &mut cur_width,
+                        &t,
+                        style,
+                        max_width,
+                        in_blockquote,
+                        theme,
+                    );
+                }
+            }
+            MdEvent::Code(c) => {
+                let style = Style::default().fg(theme.md_code).bg(theme.md_code_bg);
+                let pill = format!(" {} ", c);
+                let w = pill.width();
+                if cur_width > 0 && cur_width + w > max_width {
+                    flush_line(&mut lines, &mut cur_spans, &mut cur_width);
+                }
+                cur_spans.push(Span::styled(pill, style));
+                cur_width += w;
+            }
+            MdEvent::SoftBreak | MdEvent::HardBreak => {
+                if in_code_block {
+                    code_buf.push('\n');
+                } else {
+                    flush_line(&mut lines, &mut cur_spans, &mut cur_width);
+                }
+            }
+            MdEvent::Rule => {
+                flush_line(&mut lines, &mut cur_spans, &mut cur_width);
+                let rule = "─".repeat(max_width.min(48));
+                lines.push(Line::from(Span::styled(rule, Style::default().fg(theme.gray_dim))));
+            }
+            _ => {}
+        }
+    }
+
+    // Handle an unclosed fenced code block mid-reveal
+    if in_code_block && !code_buf.is_empty() {
+        lines.extend(render_code_block(
+            &code_buf,
+            &code_lang,
+            max_width,
+            theme,
+            syntax_set,
+            theme_set,
+        ));
+    }
+
+    flush_line(&mut lines, &mut cur_spans, &mut cur_width);
+    if lines.is_empty() {
+        lines.push(Line::from(Span::styled(
+            text.to_string(),
+            Style::default().fg(theme.text_primary),
+        )));
+    }
+    lines
+}
+
