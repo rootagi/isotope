@@ -24,3 +24,82 @@ pub enum ThemeKind {
     Terminal,
 }
 
+impl ThemeKind {
+    pub const ALL: &'static [ThemeKind] = &[
+        ThemeKind::Auto,
+        ThemeKind::GrokNight,
+        ThemeKind::OscuraMidnight,
+        ThemeKind::TokyoNight,
+        ThemeKind::RosePineMoon,
+        ThemeKind::GrokDay,
+        ThemeKind::Terminal,
+    ];
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto (System/OSC11)",
+            Self::GrokNight => "Obsidian Night",
+            Self::OscuraMidnight => "Oscura Midnight",
+            Self::TokyoNight => "Tokyo Night",
+            Self::RosePineMoon => "Rose Pine Moon",
+            Self::GrokDay => "Daylight",
+            Self::Terminal => "Terminal Native",
+        }
+    }
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::GrokNight => "night",
+            Self::OscuraMidnight => "oscura",
+            Self::TokyoNight => "tokyonight",
+            Self::RosePineMoon => "rosepine",
+            Self::GrokDay => "day",
+            Self::Terminal => "terminal",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "auto" | "system" => Some(Self::Auto),
+            "night" | "obsidian" | "groknight" | "grok-night" | "dark" => Some(Self::GrokNight),
+            "oscura" | "oscura-midnight" => Some(Self::OscuraMidnight),
+            "tokyonight" | "tokyo" | "tokyo-night" => Some(Self::TokyoNight),
+            "rosepine" | "rose-pine" | "rosepine-moon" => Some(Self::RosePineMoon),
+            "day" | "daylight" | "grokday" | "grok-day" | "light" => Some(Self::GrokDay),
+            "terminal" | "native" | "transparent" => Some(Self::Terminal),
+            _ => None,
+        }
+    }
+
+    pub fn next(self) -> Self {
+        let idx = Self::ALL.iter().position(|&k| k == self).unwrap_or(0);
+        Self::ALL[(idx + 1) % Self::ALL.len()]
+    }
+
+    pub fn prev(self) -> Self {
+        let idx = Self::ALL.iter().position(|&k| k == self).unwrap_or(0);
+        Self::ALL[(idx + Self::ALL.len() - 1) % Self::ALL.len()]
+    }
+
+    pub fn resolve(self) -> Theme {
+        let raw = match self {
+            Self::Auto => match crate::ui::terminal::cached_terminal_caps().appearance {
+                crate::ui::terminal::SystemAppearance::Light => Theme::grokday(),
+                crate::ui::terminal::SystemAppearance::Dark => Theme::groknight(),
+            },
+            Self::GrokNight => Theme::groknight(),
+            Self::OscuraMidnight => Theme::oscura_midnight(),
+            Self::TokyoNight => Theme::tokyonight(),
+            Self::RosePineMoon => Theme::rosepine_moon(),
+            Self::GrokDay => Theme::grokday(),
+            Self::Terminal => Theme::terminal_default(),
+        };
+        if has_truecolor() {
+            raw
+        } else {
+            raw.quantized_256()
+        }
+    }
+}
+
