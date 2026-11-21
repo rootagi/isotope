@@ -182,3 +182,58 @@ pub struct Presenter {
     pub telemetry: FrameTelemetry,
 }
 
+impl Presenter {
+    pub fn new(target_hz: u32) -> io::Result<Self> {
+        let backend = CrosstermBackend::new(FrameCapture::default());
+        let mut terminal = Terminal::new(backend)?;
+        terminal.clear()?;
+        // Discard clear capture into immediate write so screen starts crisp.
+        let init_bytes = std::mem::take(&mut terminal.backend_mut().writer_mut().buf);
+        let writer = TermWriter::spawn_stdout();
+        let _ = writer.submit(init_bytes);
+        Ok(Self {
+            terminal,
+            writer,
+            telemetry: FrameTelemetry::new(target_hz),
+        })
+    }
+
+    /// Force full repaint on next frame (e.g. after terminal resize or theme switch).
+    pub fn invalidate(&mut self) -> io::Result<()> {
+        self.terminal.clear()
+    }
+
+    /// Render a frame, discarding completely empty diffs (0 PTY bytes written when idle),
+    /// otherwise wrapping the diff in `BSU`/`ESU` synchronized output and handing off to `TermWriter`.
+    pub fn draw<F>(&mut self, render_fn: F) -> io::Result<()>
+    where
+        F: FnOnce(&mut ratatui::Frame<'_>),
+    {
+        let start = Instant::now();
+        self.terminal.backend_mut().writer_mut().buf.clear();
+        self.terminal.draw(render_fn)?;
+
+        let diff_bytes = std::mem::take(&mut self.terminal.backend_mut().writer_mut().buf);
+        if diff_bytes.is_empty() {
+            // Zero-write empty-diff discard: preserves native terminal cursor blink!
+            self.telemetry.record_frame(start.elapsed(), 0, false);
+            return Ok(());
+        }
+
+        let mut packet = Vec::with_capacity(BSU.len() + diff_bytes.len() + ESU.len());
+        packet.extend_from_slice(BSU);
+        packet.extend_from_slice(&diff_bytes);
+        packet.extend_from_slice(ESU);
+
+        let len = packet.len();
+        let dropped = self.writer.submit(packet);
+        self.telemetry.record_frame(start.elapsed(), len, dropped);
+        Ok(())
+    }
+
+    /// Cleanly flush and join the background writer thread.
+    pub fn shutdown(&mut self) {
+        self.writer.shutdown();
+    }
+}
+
