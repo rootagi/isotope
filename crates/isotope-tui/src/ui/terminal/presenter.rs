@@ -152,3 +152,9 @@ impl TermWriter {
     }
 }
 
+impl Drop for TermWriter {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
