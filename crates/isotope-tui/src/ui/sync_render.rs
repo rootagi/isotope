@@ -77,3 +77,16 @@ where
     Ok(())
 }
 
+/// Smooth mouse-wheel / trackpad scroll normalizer.
+///
+/// Groups bursts of wheel events (within 80ms), filters <6ms duplicate terminal batches,
+/// and applies gentle rolling velocity acceleration (`1.0x -> 1.6x -> 2.5x`) so both
+/// discrete mouse wheels and high-frequency macOS/Linux trackpads feel buttery smooth.
+#[derive(Debug, Clone)]
+pub struct ScrollNormalizer {
+    last_event: Option<Instant>,
+    last_dir: i8,
+    burst_count: u32,
+    fractional: f32,
+}
+
