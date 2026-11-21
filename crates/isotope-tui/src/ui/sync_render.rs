@@ -96,3 +96,54 @@ impl Default for ScrollNormalizer {
     }
 }
 
+impl ScrollNormalizer {
+    const STREAM_GAP: Duration = Duration::from_millis(80);
+    const BATCH_GUARD: Duration = Duration::from_millis(4);
+
+    pub fn new() -> Self {
+        Self {
+            last_event: None,
+            last_dir: 0,
+            burst_count: 0,
+            fractional: 0.0,
+        }
+    }
+
+    /// Feed a wheel tick (`dir = -1` for scroll up / older, `+1` for scroll down / newer).
+    /// Returns the smoothed integer number of visual lines to scroll (`signed`).
+    pub fn on_wheel(&mut self, dir: i8, now: Instant) -> i32 {
+        if dir == 0 {
+            return 0;
+        }
+        if let Some(prev) = self.last_event {
+            let dt = now.duration_since(prev);
+            if dt < Self::BATCH_GUARD && dir == self.last_dir {
+                // Coalesce ultra-rapid duplicate terminal wheel packets
+                self.fractional += 0.5 * (dir as f32);
+            } else if dt <= Self::STREAM_GAP && dir == self.last_dir {
+                self.burst_count = self.burst_count.saturating_add(1);
+                let mult = if self.burst_count >= 12 {
+                    2.5
+                } else if self.burst_count >= 5 {
+                    1.6
+                } else {
+                    1.0
+                };
+                self.fractional += (dir as f32) * 2.0 * mult;
+            } else {
+                self.burst_count = 1;
+                self.fractional = (dir as f32) * 2.0;
+            }
+        } else {
+            self.burst_count = 1;
+            self.fractional = (dir as f32) * 2.0;
+        }
+
+        self.last_event = Some(now);
+        self.last_dir = dir;
+
+        let whole = self.fractional.trunc() as i32;
+        self.fractional -= whole as f32;
+        whole.clamp(-8, 8)
+    }
+}
