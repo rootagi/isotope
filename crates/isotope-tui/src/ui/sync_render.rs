@@ -29,3 +29,51 @@ pub struct CursorTracker {
     pos: Option<(u16, u16)>,
 }
 
+/// Draw one frame inside a synchronized update block (DEC 2026) with clean cursor tracking.
+pub fn draw_synced<W, F>(
+    terminal: &mut Terminal<CrosstermBackend<W>>,
+    cursor_tracker: &mut CursorTracker,
+    cursor_pos: Option<(u16, u16)>,
+    render_fn: F,
+) -> std::io::Result<()>
+where
+    W: Write,
+    F: FnOnce(&mut Frame),
+{
+    let sync = should_emit_synchronized_output();
+    if sync {
+        let _ = terminal.backend_mut().queue(BeginSynchronizedUpdate);
+    }
+
+    terminal.draw(|f| {
+        render_fn(f);
+        if let Some((cx, cy)) = cursor_pos {
+            f.set_cursor_position((cx, cy));
+        }
+    })?;
+
+    // Track logical cursor state
+    match cursor_pos {
+        Some(pos) => {
+            if !cursor_tracker.visible {
+                let _ = terminal.backend_mut().queue(cursor::Show);
+                cursor_tracker.visible = true;
+            }
+            cursor_tracker.pos = Some(pos);
+        }
+        None => {
+            if cursor_tracker.visible {
+                let _ = terminal.backend_mut().queue(cursor::Hide);
+                cursor_tracker.visible = false;
+            }
+            cursor_tracker.pos = None;
+        }
+    }
+
+    if sync {
+        let _ = terminal.backend_mut().queue(EndSynchronizedUpdate);
+    }
+    terminal.backend_mut().flush()?;
+    Ok(())
+}
+
