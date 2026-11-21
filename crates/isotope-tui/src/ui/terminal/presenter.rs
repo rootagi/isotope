@@ -17,3 +17,18 @@ use ratatui::Terminal;
 const BSU: &[u8] = b"\x1b[?2026h";
 const ESU: &[u8] = b"\x1b[?2026l";
 
+/// Rolling render performance metrics displayed in the `/debug fps` HUD.
+#[derive(Debug, Clone)]
+pub struct FrameTelemetry {
+    pub last_frame_us: u64,
+    pub avg_frame_us: u64,
+    pub last_pty_bytes: usize,
+    pub total_frames: u64,
+    pub skipped_empty_frames: u64,
+    pub dropped_backpressure_frames: u64,
+    pub target_hz: u32,
+    samples_us: VecDeque<u64>,
+    last_draw_at: Option<Instant>,
+    pub effective_fps: f32,
+}
+
