@@ -15,3 +15,11 @@ use std::io::Write;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+/// DEC 2026 synchronized output wraps every frame so cell diffs and cursor moves
+/// present atomically with zero flicker. Disabled inside tmux because tmux repaints
+/// the entire pane when an ESU block closes and already synchronizes its own output.
+pub fn should_emit_synchronized_output() -> bool {
+    static CACHE: OnceLock<bool> = OnceLock::new();
+    *CACHE.get_or_init(|| std::env::var_os("TMUX").is_none())
+}
+
