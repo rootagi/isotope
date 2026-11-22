@@ -20,3 +20,16 @@ use crate::ui::theme::Theme;
 const MAX_HISTORY: usize = 200;
 const MAX_VISIBLE_LINES: usize = 6;
 
+#[derive(Debug, Clone)]
+pub struct Composer {
+    lines: Vec<String>,
+    /// Line index (`0..lines.len()`)
+    row: usize,
+    /// Character (char) column index within `lines[row]`
+    col: usize,
+    history: Vec<String>,
+    history_idx: Option<usize>,
+    draft_backup: String,
+    scroll_row: usize,
+}
+
