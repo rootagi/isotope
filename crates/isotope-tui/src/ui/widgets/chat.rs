@@ -508,3 +508,90 @@ fn render_inline_search_bar(
     Some((cur_x, y))
 }
 
+fn render_reply_banner(f: &mut Frame, app: &AppState, area: Rect, theme: &Theme) -> Option<Rect> {
+    if area.height == 0 || area.width < 14 {
+        return None;
+    }
+    let buf = f.buffer_mut();
+    buf.set_style(area, Style::default().bg(theme.bg_dark));
+
+    let clear_lbl = "[Esc clear]";
+    let clear_w = clear_lbl.width() as u16;
+    let clear_x = area.right().saturating_sub(clear_w + 1);
+    let clear_rect = Rect {
+        x: clear_x,
+        y: area.y,
+        width: clear_w,
+        height: 1,
+    };
+
+    let line = if let Some((edit_id, _)) = app.editing_msg_id {
+        Line::from(vec![
+            Span::styled(
+                " ✎ ",
+                Style::default()
+                    .fg(theme.accent_warning)
+                    .bg(theme.bg_dark)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("Editing message #{edit_id}"),
+                Style::default()
+                    .fg(theme.accent_warning)
+                    .bg(theme.bg_dark)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                "  ·  Press Enter to save edit",
+                Style::default().fg(theme.gray).bg(theme.bg_dark),
+            ),
+        ])
+    } else if let Some((_, ref sender, ref preview)) = app.reply_to {
+        let prefix = format!(" ↩ Replying to @{}: ", sender);
+        let avail_prev = (area.width as usize).saturating_sub(prefix.width() + clear_lbl.width() + 5);
+        let snippet = truncate_width(preview, avail_prev);
+        Line::from(vec![
+            Span::styled(
+                " ↩ ",
+                Style::default()
+                    .fg(theme.accent_self)
+                    .bg(theme.bg_dark)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("Replying to ", Style::default().fg(theme.gray).bg(theme.bg_dark)),
+            Span::styled(
+                format!("@{sender}"),
+                Style::default()
+                    .fg(theme.accent_self)
+                    .bg(theme.bg_dark)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!(": \"{snippet}\""),
+                Style::default().fg(theme.text_secondary).bg(theme.bg_dark),
+            ),
+        ])
+    } else {
+        return None;
+    };
+    buf.set_line(area.x, area.y, &line, clear_x.saturating_sub(area.x + 1));
+
+    let hov = app.mouse_pos.is_some_and(|(mx, my)| {
+        my == area.y && mx >= clear_rect.x && mx < clear_rect.right()
+    });
+    buf.set_span(
+        clear_x,
+        area.y,
+        &Span::styled(
+            clear_lbl,
+            Style::default()
+                .fg(if hov { theme.bg_base } else { theme.gray_bright })
+                .bg(if hov { theme.accent_warning } else { theme.bg_dark })
+                .add_modifier(Modifier::BOLD),
+        ),
+        clear_w,
+    );
+
+    Some(clear_rect)
+}
+
