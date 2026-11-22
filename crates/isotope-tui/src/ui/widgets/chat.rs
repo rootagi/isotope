@@ -360,3 +360,151 @@ fn render_room_header(f: &mut Frame, app: &mut AppState, area: Rect, theme: &The
     }
 }
 
+fn render_inline_search_bar(
+    f: &mut Frame,
+    app: &mut AppState,
+    area: Rect,
+    theme: &Theme,
+) -> Option<(u16, u16)> {
+    let buf = f.buffer_mut();
+    let inner = if area.height >= 3 && area.width >= 20 {
+        let box_rect = Rect {
+            x: area.x + 1,
+            y: area.y,
+            width: area.width.saturating_sub(2),
+            height: 3,
+        };
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(Style::default().fg(theme.accent_self))
+            .style(Style::default().bg(theme.bg_dark));
+        let inner = block.inner(box_rect);
+        block.render(box_rect, buf);
+        inner
+    } else {
+        buf.set_style(area, Style::default().bg(theme.bg_dark));
+        area
+    };
+
+    if inner.width < 12 || inner.height == 0 {
+        return None;
+    }
+
+    let y = inner.y;
+    let mouse_pos = app.mouse_pos;
+
+    // Right-aligned controls: `[This Room ▾]` `[↑ Prev]` `[↓ Next]` `[✗ Esc]`
+    let scope_lbl = format!("[{} ▾]", app.inline_search_scope.label());
+    let prev_lbl = "[↑ Prev]";
+    let next_lbl = "[↓ Next]";
+    let close_lbl = "[✗ Esc]";
+
+    let controls_w = (scope_lbl.width() + 1 + prev_lbl.width() + 1 + next_lbl.width() + 1 + close_lbl.width()) as u16;
+    let show_controls = inner.width > controls_w + 18;
+    let query_max_w = if show_controls {
+        inner.width.saturating_sub(controls_w + 2)
+    } else {
+        inner.width.saturating_sub(1)
+    };
+
+    // Match counter
+    let count_str = if app.inline_search_query.is_empty() {
+        String::new()
+    } else if app.search_matches.is_empty() {
+        " (0/0)".to_string()
+    } else {
+        format!(
+            " ({}/{})",
+            app.current_match_index.map(|i| i + 1).unwrap_or(0),
+            app.search_matches.len()
+        )
+    };
+
+    let prefix = " ⌕ Search: ";
+    let query_disp = if app.inline_search_query.is_empty() {
+        "type to filter...".to_string()
+    } else {
+        app.inline_search_query.clone()
+    };
+    let line = Line::from(vec![
+        Span::styled(
+            prefix,
+            Style::default()
+                .fg(theme.accent_self)
+                .bg(theme.bg_dark)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            query_disp,
+            Style::default()
+                .fg(if app.inline_search_query.is_empty() {
+                    theme.gray_dim
+                } else {
+                    theme.text_primary
+                })
+                .bg(theme.bg_dark),
+        ),
+        Span::styled(
+            count_str,
+            Style::default()
+                .fg(if app.search_matches.is_empty() && !app.inline_search_query.is_empty() {
+                    theme.accent_error
+                } else {
+                    theme.accent_warning
+                })
+                .bg(theme.bg_dark)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ]);
+    buf.set_line(inner.x, y, &line, query_max_w);
+
+    if show_controls {
+        let mut cx = inner.right().saturating_sub(controls_w + 1);
+        let btns: [(&str, usize); 4] = [
+            (scope_lbl.as_str(), 0),
+            (prev_lbl, 1),
+            (next_lbl, 2),
+            (close_lbl, 3),
+        ];
+        for (i, (lbl, idx)) in btns.iter().enumerate() {
+            if i > 0 {
+                cx += 1;
+            }
+            let w = lbl.width() as u16;
+            let rect = Rect {
+                x: cx,
+                y,
+                width: w,
+                height: 1,
+            };
+            let hov = mouse_pos.is_some_and(|(mx, my)| my == y && mx >= rect.x && mx < rect.right());
+            let style = if hov {
+                Style::default()
+                    .fg(theme.bg_base)
+                    .bg(theme.accent_self)
+                    .add_modifier(Modifier::BOLD)
+            } else if *idx == 0 {
+                Style::default()
+                    .fg(theme.accent_quantum)
+                    .bg(theme.bg_highlight)
+            } else {
+                Style::default().fg(theme.gray_bright).bg(theme.bg_highlight)
+            };
+            buf.set_span(cx, y, &Span::styled(*lbl, style), w);
+            match idx {
+                0 => app.hit_areas.search_scope_btn = Some(rect),
+                1 => app.hit_areas.search_prev_btn = Some(rect),
+                2 => app.hit_areas.search_next_btn = Some(rect),
+                3 => app.hit_areas.search_close_btn = Some(rect),
+                _ => {}
+            }
+            cx += w;
+        }
+    }
+
+    let cur_x = (inner.x + prefix.width() as u16 + app.inline_search_query.width() as u16)
+        .min(inner.x + query_max_w.saturating_sub(1));
+    Some((cur_x, y))
+}
+
