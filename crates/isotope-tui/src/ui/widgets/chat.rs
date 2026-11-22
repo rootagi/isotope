@@ -1098,3 +1098,78 @@ fn render_scrollback(
     );
 }
 
+fn render_activity_strip(f: &mut Frame, app: &AppState, area: Rect, theme: &Theme) {
+    if area.height == 0 || area.width < 8 {
+        return;
+    }
+    let mut spans: Vec<Span> = vec![Span::raw(" ")];
+
+    if let Some(sel_idx) = app.selected_msg_index {
+        if !app.inline_search_open {
+            let (has_parent, is_own, has_offer) = app
+                .messages
+                .get(sel_idx)
+                .map(|m| {
+                    let own = (m.sender == app.username || m.sender.starts_with("You -> "))
+                        && m.kind != MessageKind::System
+                        && m.kind != MessageKind::AnonRing;
+                    (m.reply_to.is_some(), own, m.file_offer_id.is_some())
+                })
+                .unwrap_or((false, false, false));
+            spans.push(Span::styled(
+                " MSG ACTION ",
+                Style::default()
+                    .fg(theme.bg_base)
+                    .bg(theme.accent_self)
+                    .add_modifier(Modifier::BOLD),
+            ));
+            let accept_hint = if has_offer { " · a Accept" } else { "" };
+            let parent_hint = if has_parent { " · g Parent" } else { "" };
+            let own_hint = if is_own { " · e Edit · x Del" } else { "" };
+            spans.push(Span::styled(
+                format!("  ↑/↓ step{accept_hint} · y Copy · r Reply{parent_hint}{own_hint} · p Pin · o Inspect · v Verify · Esc composer"),
+                Style::default().fg(theme.gray_bright),
+            ));
+        }
+    } else if app.is_searching && !app.inline_search_open {
+        let match_info = if app.search_matches.is_empty() {
+            "0 matches".to_string()
+        } else {
+            format!(
+                "{}/{} matches",
+                app.current_match_index.map(|i| i + 1).unwrap_or(0),
+                app.search_matches.len()
+            )
+        };
+        spans.push(Span::styled(
+            format!(" SEARCH '{}' ", app.search_query),
+            Style::default()
+                .fg(theme.bg_base)
+                .bg(theme.accent_warning)
+                .add_modifier(Modifier::BOLD),
+        ));
+        spans.push(Span::styled(
+            format!("  {}  (n/N jump · Ctrl+F edit · Esc clear)", match_info),
+            Style::default().fg(theme.gray_bright),
+        ));
+    } else if !app.follow_tail
+        && app.hit_areas.chat_total_lines > app.hit_areas.chat_viewport_lines
+        && !app.active_room_message_indices().is_empty()
+    {
+        spans.push(Span::styled(
+            " ⇣ Scrolled up ",
+            Style::default()
+                .fg(theme.accent_warning)
+                .bg(theme.bg_highlight)
+                .add_modifier(Modifier::BOLD),
+        ));
+        spans.push(Span::styled(
+            "  Press End or scroll down to resume live tail",
+            Style::default().fg(theme.gray),
+        ));
+    }
+
+    let para = Paragraph::new(Line::from(spans)).style(Style::default().bg(theme.bg_base));
+    f.render_widget(para, area);
+}
+
