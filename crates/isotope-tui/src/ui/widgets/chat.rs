@@ -213,3 +213,150 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) -> Option<(u16, u16)>
     }
 }
 
+fn render_room_header(f: &mut Frame, app: &mut AppState, area: Rect, theme: &Theme) {
+    if area.height == 0 || area.width < 12 {
+        return;
+    }
+    let buf = f.buffer_mut();
+    let row_rect = Rect {
+        x: area.x,
+        y: area.y,
+        width: area.width,
+        height: 1,
+    };
+    buf.set_style(row_rect, Style::default().bg(theme.bg_base));
+
+    let room_name = app.active_target.display_name();
+    let room_color = if app.active_target.is_direct() {
+        theme.accent_dm
+    } else {
+        theme.accent_self
+    };
+
+    // Count pinned messages in the active room
+    let room_pinned = app
+        .messages
+        .iter()
+        .filter(|m| m.target == app.active_target && app.pinned_ids.contains(&m.id))
+        .count();
+
+    let mut left_spans = vec![
+        Span::raw(" "),
+        Span::styled(
+            room_name,
+            Style::default()
+                .fg(room_color)
+                .bg(theme.bg_base)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ];
+
+    if app.active_target.is_direct() {
+        left_spans.push(Span::styled(
+            "  ·  E2EE Double Ratchet",
+            Style::default().fg(theme.gray).bg(theme.bg_base),
+        ));
+    } else {
+        let pc = app.active_channel_peer_count();
+        left_spans.push(Span::styled(
+            format!("  ·  {} {}", pc, if pc == 1 { "peer" } else { "peers" }),
+            Style::default().fg(theme.gray).bg(theme.bg_base),
+        ));
+    }
+
+    // Right-aligned quick action pills: `[⌕ Ctrl+F]` `[◆ Verify]` `[Lock]`
+    let search_lbl = "[⌕ Ctrl+F]";
+    let verify_lbl = "[◆ Verify]";
+    let lock_lbl = "[Lock]";
+    let btns_w = (search_lbl.width() + 1 + verify_lbl.width() + 1 + lock_lbl.width() + 1) as u16;
+    let left_avail = area.width.saturating_sub(btns_w + 2);
+
+    if room_pinned > 0 {
+        let before_w: usize = left_spans.iter().map(|s| s.content.width()).sum();
+        let sep_str = "  ·  ";
+        let pin_str = format!("{} {} pinned", glyphs::diamond_filled(), room_pinned);
+        let pin_x = area.x + (before_w + sep_str.width()) as u16;
+        let pin_w = pin_str.width() as u16;
+        let pin_rect = Rect {
+            x: pin_x,
+            y: area.y,
+            width: pin_w,
+            height: 1,
+        };
+        let pin_hov = app.mouse_pos.is_some_and(|(mx, my)| {
+            my == area.y && mx >= pin_rect.x && mx < pin_rect.right()
+        });
+        if pin_rect.right() <= area.x + left_avail {
+            app.hit_areas.room_pinned_btn = Some(pin_rect);
+        }
+        left_spans.push(Span::styled(
+            sep_str,
+            Style::default().fg(theme.gray_dim).bg(theme.bg_base),
+        ));
+        left_spans.push(Span::styled(
+            pin_str,
+            Style::default()
+                .fg(if pin_hov { theme.bg_base } else { theme.accent_warning })
+                .bg(if pin_hov { theme.accent_warning } else { theme.bg_base })
+                .add_modifier(Modifier::BOLD),
+        ));
+    }
+
+    buf.set_line(area.x, area.y, &Line::from(left_spans), left_avail);
+
+    if area.width > btns_w + 14 {
+        let mut bx = area.right().saturating_sub(btns_w);
+        let mouse_pos = app.mouse_pos;
+        let defs: [(&str, usize, bool); 3] = [
+            (search_lbl, 0, app.inline_search_open),
+            (verify_lbl, 1, false),
+            (lock_lbl, 2, false),
+        ];
+        for (i, (lbl, idx, active)) in defs.iter().enumerate() {
+            if i > 0 {
+                bx += 1;
+            }
+            let w = lbl.width() as u16;
+            let rect = Rect {
+                x: bx,
+                y: area.y,
+                width: w,
+                height: 1,
+            };
+            let hovered = mouse_pos
+                .is_some_and(|(mx, my)| my == area.y && mx >= rect.x && mx < rect.right());
+            let style = if *active {
+                Style::default()
+                    .fg(theme.bg_base)
+                    .bg(theme.accent_self)
+                    .add_modifier(Modifier::BOLD)
+            } else if hovered {
+                Style::default()
+                    .fg(theme.text_primary)
+                    .bg(theme.bg_hover)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(theme.gray_bright).bg(theme.bg_dark)
+            };
+            buf.set_span(bx, area.y, &Span::styled(*lbl, style), w);
+            match idx {
+                0 => app.hit_areas.room_search_btn = Some(rect),
+                1 => app.hit_areas.room_verify_btn = Some(rect),
+                2 => app.hit_areas.room_lock_btn = Some(rect),
+                _ => {}
+            }
+            bx += w;
+        }
+    }
+
+    // Hairline bottom divider
+    if area.height >= 2 {
+        buf.set_string(
+            area.x,
+            area.y + 1,
+            "─".repeat(area.width as usize),
+            Style::default().fg(theme.bg_highlight).bg(theme.bg_base),
+        );
+    }
+}
+
