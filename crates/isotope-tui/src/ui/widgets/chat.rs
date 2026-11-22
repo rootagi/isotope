@@ -1358,3 +1358,29 @@ pub fn draw_pinned_drawer(f: &mut Frame, app: &mut AppState, area: Rect) -> Moda
     frame.hits
 }
 
+/// Returns true if `content` contains a standalone `@username` tag (case-insensitive).
+pub fn content_mentions_user(content: &str, username: &str) -> bool {
+    if username.is_empty() {
+        return false;
+    }
+    let needle = format!("@{}", username.to_lowercase());
+    let lower = content.to_lowercase();
+    for (idx, _) in lower.match_indices(&needle) {
+        let before_ok = idx == 0
+            || !lower[..idx]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-');
+        let end = idx + needle.len();
+        let after_ok = end == lower.len()
+            || !lower[end..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-');
+        if before_ok && after_ok {
+            return true;
+        }
+    }
+    false
+}
+
