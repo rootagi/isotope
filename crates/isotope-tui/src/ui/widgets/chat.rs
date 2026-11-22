@@ -1238,3 +1238,123 @@ pub fn draw_file_browser(f: &mut Frame, app: &mut AppState, area: Rect) -> Modal
     frame.hits
 }
 
+/// Compact Pinned Messages Drawer modal opened by clicking `◆ N pinned` in the Room Header or `/pins`.
+pub fn draw_pinned_drawer(f: &mut Frame, app: &mut AppState, area: Rect) -> ModalHitAreas {
+    app.hit_areas.pinned_row_rects.clear();
+    let theme = app.theme;
+    let room_name = app.active_target.display_name();
+    let pinned: Vec<(u64, String, String, String)> = app
+        .active_room_pinned_messages()
+        .into_iter()
+        .map(|(_, m)| {
+            let ts = m
+                .timestamp
+                .with_timezone(&Local)
+                .format("%H:%M")
+                .to_string();
+            let snippet = m.content.replace('\n', " ");
+            (m.id, m.sender.clone(), ts, snippet)
+        })
+        .collect();
+
+    let title = format!("Pinned Messages · {} ({})", room_name, pinned.len());
+    let footer = &[
+        ("↑/↓", "select"),
+        ("Enter", "jump"),
+        ("u", "unpin"),
+        ("Esc", "close"),
+    ];
+    let Some(frame) = render_modal_window(f.buffer_mut(), area, &title, footer, 72, 68, &theme)
+    else {
+        return ModalHitAreas::default();
+    };
+    let inner = frame.content;
+    if inner.height == 0 || inner.width < 16 {
+        return frame.hits;
+    }
+
+    let buf = f.buffer_mut();
+    if pinned.is_empty() {
+        buf.set_span(
+            inner.x,
+            inner.y,
+            &Span::styled(
+                "  No pinned messages in this room yet. Select a message and press 'p' to pin it.",
+                Style::default().fg(theme.gray).bg(theme.bg_base),
+            ),
+            inner.width,
+        );
+        return frame.hits;
+    }
+
+    let sel = app.pinned_drawer_selected.min(pinned.len().saturating_sub(1));
+    app.pinned_drawer_selected = sel;
+    let vis = inner.height as usize;
+    let scroll = sel.saturating_sub(vis / 2).min(pinned.len().saturating_sub(vis));
+    let mouse_pos = app.mouse_pos;
+
+    for (idx, (mid, sender, ts, snippet)) in pinned.iter().enumerate().skip(scroll).take(vis) {
+        let y = inner.y + (idx - scroll) as u16;
+        let row_rect = Rect {
+            x: inner.x,
+            y,
+            width: inner.width,
+            height: 1,
+        };
+        app.hit_areas.pinned_row_rects.push((*mid, row_rect));
+
+        let is_sel = idx == sel;
+        let hovered = mouse_pos
+            .is_some_and(|(mx, my)| my == y && mx >= row_rect.x && mx < row_rect.right());
+        let bg = if is_sel {
+            theme.bg_visual
+        } else if hovered {
+            theme.bg_hover
+        } else {
+            theme.bg_base
+        };
+        buf.set_style(row_rect, Style::default().bg(bg));
+
+        let prefix = if is_sel { " ▸ " } else { "   " };
+        let id_str = format!("#{mid} ");
+        let sender_str = format!("@{sender} ");
+        let ts_str = format!("{ts} ");
+        let fixed_w = prefix.width() + id_str.width() + sender_str.width() + ts_str.width() + 2;
+        let snip_disp = truncate_width(snippet, (inner.width as usize).saturating_sub(fixed_w));
+
+        let line = Line::from(vec![
+            Span::styled(
+                prefix,
+                Style::default()
+                    .fg(theme.accent_warning)
+                    .bg(bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(ts_str, Style::default().fg(theme.gray).bg(bg)),
+            Span::styled(
+                id_str,
+                Style::default()
+                    .fg(theme.accent_quantum)
+                    .bg(bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                sender_str,
+                Style::default()
+                    .fg(theme.accent_self)
+                    .bg(bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                snip_disp,
+                Style::default()
+                    .fg(if is_sel { theme.text_primary } else { theme.text_secondary })
+                    .bg(bg),
+            ),
+        ]);
+        buf.set_line(row_rect.x, y, &line, row_rect.width);
+    }
+
+    frame.hits
+}
+
