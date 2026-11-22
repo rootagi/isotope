@@ -33,3 +33,9 @@ pub struct Composer {
     scroll_row: usize,
 }
 
+impl Default for Composer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
