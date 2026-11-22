@@ -1384,3 +1384,74 @@ pub fn content_mentions_user(content: &str, username: &str) -> bool {
     false
 }
 
+/// Highlight `@username` tags inside a rendered body span:
+/// - `@<my_username>` -> high-contrast warning mention pill (`@you`)
+/// - `@<other_peer>`  -> crisp accent-colored mention (`@peer`)
+fn highlight_mentions_in_span(
+    span: &Span<'static>,
+    my_name: &str,
+    theme: &Theme,
+) -> Vec<Span<'static>> {
+    let text = span.content.as_ref();
+    if !text.contains('@') {
+        return vec![span.clone()];
+    }
+
+    let mut out: Vec<Span<'static>> = Vec::new();
+    let bytes = text.as_bytes();
+    let mut cursor = 0usize;
+    let mut i = 0usize;
+
+    while i < bytes.len() {
+        if bytes[i] == b'@' {
+            let before_ok = i == 0
+                || !text[..i]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-');
+            if before_ok {
+                let mut end = i + 1;
+                for ch in text[i + 1..].chars() {
+                    if ch.is_alphanumeric() || ch == '_' || ch == '-' || ch == '.' {
+                        end += ch.len_utf8();
+                    } else {
+                        break;
+                    }
+                }
+                if end > i + 1 {
+                    if i > cursor {
+                        out.push(Span::styled(text[cursor..i].to_string(), span.style));
+                    }
+                    let mention = &text[i..end];
+                    let handle = &mention[1..];
+                    let is_self_mention =
+                        !my_name.is_empty() && handle.eq_ignore_ascii_case(my_name);
+                    let m_style = if is_self_mention {
+                        Style::default()
+                            .fg(theme.bg_base)
+                            .bg(theme.accent_warning)
+                            .add_modifier(Modifier::BOLD)
+                    } else {
+                        Style::default()
+                            .fg(theme.accent_self)
+                            .bg(theme.bg_highlight)
+                            .add_modifier(Modifier::BOLD)
+                    };
+                    out.push(Span::styled(mention.to_string(), m_style));
+                    cursor = end;
+                    i = end;
+                    continue;
+                }
+            }
+        }
+        i += text[i..].chars().next().map(|c| c.len_utf8()).unwrap_or(1);
+    }
+
+    if cursor < text.len() {
+        out.push(Span::styled(text[cursor..].to_string(), span.style));
+    }
+    if out.is_empty() {
+        out.push(span.clone());
+    }
+    out
+}
