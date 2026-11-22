@@ -595,3 +595,506 @@ fn render_reply_banner(f: &mut Frame, app: &AppState, area: Rect, theme: &Theme)
     Some(clear_rect)
 }
 
+fn render_scrollback(
+    f: &mut Frame,
+    app: &mut AppState,
+    room_indices: &[usize],
+    outer: Rect,
+    theme: &Theme,
+) {
+    let (content_area, sb_area) = split_area_for_scrollbar(outer);
+    app.hit_areas.scrollbar_rect = sb_area;
+
+    let inner_x = content_area.x + 1;
+    let inner_w = content_area.width.saturating_sub(2).max(12);
+    // Reserve 2 columns on left for `┃ ` accent rail
+    let body_w = inner_w.saturating_sub(2).max(8);
+
+    let compact = app.settings.compact_mode;
+    let show_ts = app.settings.show_timestamps;
+    let theme_kind = app.settings.theme_kind;
+    let my_name = app.username.clone();
+    let tick = app.tick;
+    let mouse_pos = app.mouse_pos;
+    let search_matches = app.search_matches.clone();
+    let current_match_msg = app
+        .current_match_index
+        .and_then(|idx| search_matches.get(idx).copied());
+    let pinned_ids = app.pinned_ids.clone();
+    // If a reply message is currently selected, remember which parent message ID it points to
+    // so we can highlight that parent message with a `◄ REPLIED TO` indicator!
+    let active_reply_parent_id: Option<u64> = app
+        .selected_msg_index
+        .and_then(|idx| app.messages.get(idx))
+        .and_then(|m| m.reply_to.as_ref().map(|(pid, _, _)| *pid));
+
+    // Flatten room messages into visual lines while recording each message's
+    // `(global_idx, start_row, end_row, optional_reply_card: (parent_id, quote_start_row, quote_end_row))`
+    let mut flat_lines: Vec<Line<'static>> = Vec::new();
+    let mut msg_spans: Vec<(usize, usize, usize, Option<(u64, usize, usize)>)> =
+        Vec::with_capacity(room_indices.len());
+
+    let now_utc = Utc::now();
+
+    for &msg_idx in room_indices {
+        let Some(msg) = app.messages.get_mut(msg_idx) else {
+            continue;
+        };
+        let start_row = flat_lines.len();
+
+        let is_self = msg.sender == my_name || msg.sender.starts_with("You ");
+        let is_match = search_matches.contains(&msg_idx);
+        let is_cur_match = current_match_msg == Some(msg_idx);
+        let is_anim = msg.reveal.is_animating();
+        let is_pinned = pinned_ids.contains(&msg.id);
+        let is_reply = msg.reply_to.is_some();
+        let is_replied_parent = active_reply_parent_id == Some(msg.id);
+        let mentions_me = !is_self && content_mentions_user(&msg.content, &my_name);
+
+        let base_rail_color = match msg.kind {
+            MessageKind::DuressAlert => theme.accent_error,
+            MessageKind::System => theme.accent_system,
+            MessageKind::DirectMessage => theme.accent_dm,
+            MessageKind::AnonRing => theme.accent_quantum,
+            MessageKind::Normal if is_self => theme.accent_self,
+            MessageKind::Normal => theme.accent_peer,
+        };
+
+        let header_fg = if is_cur_match {
+            theme.bg_base
+        } else {
+            base_rail_color
+        };
+        let header_bg = if is_cur_match {
+            theme.accent_warning
+        } else if is_match || is_replied_parent {
+            theme.bg_visual
+        } else {
+            theme.bg_base
+        };
+
+        let display_sender = if msg.sender == my_name
+            || (msg.target.is_direct() && msg.sender.starts_with("You -> "))
+        {
+            "You".to_string()
+        } else {
+            msg.sender.clone()
+        };
+
+        // Monochrome TTL countdown pill if self-destructing (no color emoji!)
+        let ttl_badge = msg.expires_at.map(|exp| {
+            let rem = (exp - now_utc).num_seconds().max(0);
+            format!(" ◷ {}s", rem)
+        });
+
+        let id_tag = if msg.kind != MessageKind::System && msg.id < 1_000_000 {
+            format!(" #{}", msg.id)
+        } else {
+            String::new()
+        };
+
+        let read_badge = if is_self && !msg.read_by.is_empty() {
+            format!(" {}{}", glyphs::check_mark(), glyphs::check_mark())
+        } else {
+            String::new()
+        };
+
+        let local_ts = msg.timestamp.with_timezone(&Local);
+        let short_ts = local_ts.format("%H:%M").to_string();
+        let full_ts = local_ts.format("%H:%M:%S · %b %d").to_string();
+
+        let rendered_body = msg.reveal.ensure_rendered(
+            &msg.content,
+            body_w,
+            theme_kind,
+            theme,
+            &app.syntax_set,
+            &app.theme_set,
+        );
+
+        let rail_color_for = |row_offset: u16| -> Color {
+            if is_anim {
+                let w = wave_brightness(tick, row_offset, 12, 0.22);
+                blend_color(theme.bg_base, base_rail_color, 0.45 + 0.55 * w)
+                    .unwrap_or(base_rail_color)
+            } else {
+                base_rail_color
+            }
+        };
+
+        // Distinct 2-row tinted Quoted Reply Card above reply messages!
+        let mut reply_card_span: Option<(u64, usize, usize)> = None;
+        if let Some((parent_id, ref r_sender, ref r_snippet)) = msg.reply_to {
+            let quote_start = flat_lines.len();
+            let approx_top_y = quote_start
+                .checked_sub(app.scroll_offset)
+                .map(|rel| content_area.y + rel as u16);
+            let quote_hovered = mouse_pos.is_some_and(|(mx, my)| {
+                approx_top_y.is_some_and(|qy| my >= qy && my <= qy + 1)
+                    && mx >= content_area.x
+                    && mx < content_area.right()
+            });
+            let q_bg = if quote_hovered {
+                theme.bg_hover
+            } else {
+                theme.bg_dark
+            };
+            let id_ref = if parent_id < 1_000_000 {
+                format!(" (#{parent_id})")
+            } else {
+                String::new()
+            };
+            let jump_hint = if quote_hovered { " [↗ Jump]" } else { "" };
+
+            let left_prefix = format!("╭─ ↩ Reply to @{r_sender}{id_ref}");
+            let fill_w = (body_w as usize).saturating_sub(left_prefix.width() + jump_hint.width() + 1);
+            let mut top_spans = vec![
+                Span::styled(
+                    format!("{} ", glyphs::accent_bar()),
+                    Style::default().fg(base_rail_color),
+                ),
+                Span::styled("╭─ ", Style::default().fg(theme.accent_self).bg(q_bg)),
+                Span::styled(
+                    "↩ Reply to ",
+                    Style::default()
+                        .fg(theme.gray_bright)
+                        .bg(q_bg),
+                ),
+                Span::styled(
+                    format!("@{r_sender}"),
+                    Style::default()
+                        .fg(theme.accent_self)
+                        .bg(q_bg)
+                        .add_modifier(Modifier::BOLD),
+                ),
+            ];
+            if !id_ref.is_empty() {
+                top_spans.push(Span::styled(
+                    id_ref,
+                    Style::default().fg(theme.accent_quantum).bg(q_bg),
+                ));
+            }
+            if fill_w > 0 {
+                top_spans.push(Span::styled(
+                    " ".repeat(fill_w),
+                    Style::default().bg(q_bg),
+                ));
+            }
+            if !jump_hint.is_empty() {
+                top_spans.push(Span::styled(
+                    jump_hint,
+                    Style::default()
+                        .fg(theme.accent_self)
+                        .bg(q_bg)
+                        .add_modifier(Modifier::BOLD),
+                ));
+            }
+            flat_lines.push(Line::from(top_spans));
+
+            // Row 2 of Quoted Reply Card: `┃ │  "Quoted original text..."`
+            let max_snip = (body_w as usize).saturating_sub(7);
+            let snip = truncate_width(r_snippet, max_snip);
+            let pad_snip = (body_w as usize).saturating_sub(6 + snip.width());
+            flat_lines.push(Line::from(vec![
+                Span::styled(
+                    format!("{} ", glyphs::accent_bar()),
+                    Style::default().fg(base_rail_color),
+                ),
+                Span::styled("│ ", Style::default().fg(theme.accent_self).bg(q_bg)),
+                Span::styled(
+                    format!("\"{snip}\""),
+                    Style::default()
+                        .fg(theme.text_secondary)
+                        .bg(q_bg)
+                        .add_modifier(Modifier::ITALIC),
+                ),
+                Span::styled(" ".repeat(pad_snip), Style::default().bg(q_bg)),
+            ]));
+
+            reply_card_span = Some((parent_id, quote_start, flat_lines.len()));
+        }
+
+        // Header line: `┃ Sender [↩ REPLY] #id [DM] [◈ ANON ✓] [◆ PIN] [◷ 30s]          HH:MM`
+        let mut header_spans: Vec<Span<'static>> = vec![
+            Span::styled(
+                format!("{} ", glyphs::accent_bar()),
+                Style::default().fg(rail_color_for(0)),
+            ),
+            Span::styled(
+                display_sender,
+                Style::default()
+                    .fg(header_fg)
+                    .bg(header_bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ];
+
+        if is_reply {
+            header_spans.push(Span::raw(" "));
+            header_spans.push(Span::styled(
+                " ↩ REPLY ",
+                Style::default()
+                    .fg(theme.accent_self)
+                    .bg(theme.bg_highlight)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        }
+
+        if is_replied_parent {
+            header_spans.push(Span::raw(" "));
+            header_spans.push(Span::styled(
+                " ◄ REPLIED TO ",
+                Style::default()
+                    .fg(theme.bg_base)
+                    .bg(theme.accent_quantum)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        }
+
+        if mentions_me {
+            header_spans.push(Span::raw(" "));
+            header_spans.push(Span::styled(
+                " @ YOU ",
+                Style::default()
+                    .fg(theme.bg_base)
+                    .bg(theme.accent_warning)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        }
+
+        if msg.kind == MessageKind::DirectMessage {
+            header_spans.push(Span::styled(
+                " DM",
+                Style::default()
+                    .fg(theme.accent_dm)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        } else if msg.kind == MessageKind::DuressAlert {
+            header_spans.push(Span::styled(
+                " ! DURESS",
+                Style::default()
+                    .fg(theme.accent_error)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        } else if msg.kind == MessageKind::AnonRing {
+            header_spans.push(Span::styled(
+                " ◈ ANON · RING ✓",
+                Style::default()
+                    .fg(theme.accent_quantum)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        }
+
+        if is_pinned {
+            header_spans.push(Span::styled(
+                format!(" {} PIN", glyphs::diamond_filled()),
+                Style::default()
+                    .fg(theme.accent_warning)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        }
+        if !id_tag.is_empty() {
+            header_spans.push(Span::styled(id_tag, Style::default().fg(theme.gray_dim)));
+        }
+        if let Some(ttl) = ttl_badge {
+            header_spans.push(Span::styled(
+                ttl,
+                Style::default()
+                    .fg(theme.accent_warning)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        }
+        if !read_badge.is_empty() {
+            header_spans.push(Span::styled(
+                read_badge,
+                Style::default().fg(theme.accent_self),
+            ));
+        }
+
+        if show_ts {
+            let left_w: usize = header_spans.iter().map(|s| s.content.width()).sum();
+            let approx_screen_y = flat_lines
+                .len()
+                .checked_sub(app.scroll_offset)
+                .map(|rel| content_area.y + rel as u16);
+            let hovered = mouse_pos.is_some_and(|(mx, my)| {
+                approx_screen_y == Some(my)
+                    && mx >= content_area.x
+                    && mx < content_area.right()
+            });
+            let ts_str = if hovered { full_ts } else { short_ts };
+            let gap = (inner_w as usize).saturating_sub(left_w + ts_str.width());
+            if gap > 1 {
+                header_spans.push(Span::raw(" ".repeat(gap)));
+                header_spans.push(Span::styled(
+                    ts_str,
+                    Style::default().fg(if hovered {
+                        theme.gray_bright
+                    } else {
+                        theme.gray_dim
+                    }),
+                ));
+            }
+        }
+        flat_lines.push(Line::from(header_spans));
+
+        // Body lines with left vertical accent rail `┃ ` + `@mention` tag highlighting
+        for (body_row, body_line) in rendered_body.iter().enumerate() {
+            let mut spans = Vec::with_capacity(body_line.spans.len() + 1);
+            let rail_c = if mentions_me {
+                theme.accent_warning
+            } else if msg.kind == MessageKind::System {
+                blend_color(theme.bg_base, base_rail_color, 0.55).unwrap_or(base_rail_color)
+            } else {
+                rail_color_for(body_row as u16 + 1)
+            };
+            spans.push(Span::styled(
+                format!("{} ", glyphs::accent_bar()),
+                Style::default().fg(rail_c),
+            ));
+            for sp in &body_line.spans {
+                spans.extend(highlight_mentions_in_span(sp, &my_name, theme));
+            }
+            flat_lines.push(Line::from(spans));
+        }
+
+        // Reaction chips row
+        if !msg.reactions.is_empty() {
+            let mut r_spans = vec![Span::styled(
+                format!("{} ", glyphs::accent_bar()),
+                Style::default().fg(
+                    blend_color(theme.bg_base, base_rail_color, 0.45).unwrap_or(theme.gray_dim),
+                ),
+            )];
+            let mut sorted: Vec<(&String, &Vec<String>)> = msg.reactions.iter().collect();
+            sorted.sort_by(|a, b| a.0.cmp(b.0));
+            for (emoji, users) in sorted {
+                r_spans.push(Span::styled(
+                    format!(" {} {} ", emoji, users.len()),
+                    Style::default()
+                        .fg(theme.text_primary)
+                        .bg(theme.bg_highlight),
+                ));
+                r_spans.push(Span::raw(" "));
+            }
+            flat_lines.push(Line::from(r_spans));
+        }
+
+        let end_row = flat_lines.len();
+        msg_spans.push((msg_idx, start_row, end_row, reply_card_span));
+
+        if !compact {
+            flat_lines.push(Line::from(""));
+        }
+    }
+
+    let total_lines = flat_lines.len();
+    let viewport_lines = content_area.height as usize;
+    app.hit_areas.chat_total_lines = total_lines.min(u16::MAX as usize) as u16;
+    app.hit_areas.chat_viewport_lines = viewport_lines.min(u16::MAX as usize) as u16;
+
+    let max_scroll = total_lines.saturating_sub(viewport_lines);
+
+    // Keep selected message cleanly in view (and restore follow_tail when everything fits!)
+    if let Some(sel_msg) = app.selected_msg_index {
+        if let Some(&(_, start_row, _, _)) = msg_spans.iter().find(|(idx, _, _, _)| *idx == sel_msg) {
+            if start_row < app.scroll_offset || start_row >= app.scroll_offset + viewport_lines {
+                app.scroll_offset = start_row.saturating_sub(viewport_lines / 3).min(max_scroll);
+            }
+            if max_scroll > 0 {
+                app.follow_tail = false;
+            }
+        }
+    } else if max_scroll == 0 {
+        app.scroll_offset = 0;
+        app.follow_tail = true;
+    } else if app.follow_tail {
+        app.scroll_offset = max_scroll;
+    } else if app.scroll_offset > max_scroll {
+        app.scroll_offset = max_scroll;
+    }
+
+    // Paint visible slice directly into buffer
+    let buf = f.buffer_mut();
+    for vis_row in 0..viewport_lines {
+        let line_idx = app.scroll_offset + vis_row;
+        let Some(line) = flat_lines.get(line_idx) else {
+            break;
+        };
+        let y = content_area.y + vis_row as u16;
+        buf.set_line(inner_x, y, line, inner_w);
+    }
+
+    // Record exact visible screen Rects for every rendered message AND every clickable reply quote card!
+    for &(msg_idx, start_row, end_row, reply_card) in &msg_spans {
+        if let Some((parent_id, q_start, q_end)) = reply_card {
+            if q_end > app.scroll_offset && q_start < app.scroll_offset + viewport_lines {
+                let q_top = q_start.saturating_sub(app.scroll_offset) as u16;
+                let q_bot = q_end
+                    .saturating_sub(app.scroll_offset)
+                    .min(viewport_lines) as u16;
+                let q_h = q_bot.saturating_sub(q_top).max(1);
+                let q_rect = Rect {
+                    x: inner_x,
+                    y: content_area.y + q_top,
+                    width: inner_w,
+                    height: q_h.min(content_area.height.saturating_sub(q_top)),
+                };
+                app.hit_areas.reply_jump_rects.push((parent_id, q_rect));
+            }
+        }
+
+        if end_row > app.scroll_offset && start_row < app.scroll_offset + viewport_lines {
+            let vis_top = start_row.saturating_sub(app.scroll_offset) as u16;
+            let vis_bot = end_row
+                .saturating_sub(app.scroll_offset)
+                .min(viewport_lines) as u16;
+            let box_h = vis_bot.saturating_sub(vis_top).max(1);
+            let rect = Rect {
+                x: content_area.x,
+                y: content_area.y + vis_top,
+                width: content_area.width,
+                height: box_h.min(content_area.height.saturating_sub(vis_top)),
+            };
+            app.hit_areas.message_rects.push((msg_idx, rect));
+
+            if app.selected_msg_index == Some(msg_idx) {
+                let (is_pinned, is_own_msg, has_file_offer) = app
+                    .messages
+                    .get(msg_idx)
+                    .map(|m| {
+                        let own = (m.sender == my_name || m.sender.starts_with("You -> "))
+                            && m.kind != MessageKind::System
+                            && m.kind != MessageKind::AnonRing;
+                        (app.pinned_ids.contains(&m.id), own, m.file_offer_id.is_some())
+                    })
+                    .unwrap_or((false, false, false));
+                let sel_rect = Rect {
+                    height: rect.height.max(2).min(content_area.height.saturating_sub(vis_top)),
+                    ..rect
+                };
+                app.hit_areas.selection_pills = render_selection_box_overlay(
+                    sel_rect,
+                    buf,
+                    theme,
+                    is_pinned,
+                    is_own_msg,
+                    has_file_offer,
+                    app.mouse_pos,
+                );
+            }
+        }
+    }
+
+    // Render smooth Grok-Build sub-cell Unicode scrollbar
+    render_scrollbar(
+        buf,
+        sb_area,
+        total_lines.min(u16::MAX as usize) as u16,
+        viewport_lines.min(u16::MAX as usize) as u16,
+        app.scroll_offset.min(u16::MAX as usize) as u16,
+        app.follow_tail,
+        theme,
+    );
+}
+
