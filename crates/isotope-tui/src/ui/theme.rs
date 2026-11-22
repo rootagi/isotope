@@ -560,3 +560,12 @@ impl Default for Theme {
     }
 }
 
+/// Traveling smooth `sin²` wave brightness in `[0.0, 1.0]` for animated accent rails.
+pub fn wave_brightness(tick: u64, row: u16, wave_rows: u16, speed: f32) -> f32 {
+    let rows_per_wave = wave_rows.max(1) as f32;
+    let phase = (row as f32 / rows_per_wave) * 2.0 * PI;
+    let t = tick as f32 * speed;
+    let sin_val = (t + phase).sin();
+    sin_val * sin_val
+}
+
