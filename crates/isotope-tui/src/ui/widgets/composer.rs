@@ -17,3 +17,4 @@ use crate::ui::color::recede_area;
 use crate::ui::glyphs;
 use crate::ui::theme::Theme;
 
+const MAX_HISTORY: usize = 200;
