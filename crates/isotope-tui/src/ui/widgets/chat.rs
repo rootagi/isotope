@@ -1173,3 +1173,68 @@ fn render_activity_strip(f: &mut Frame, app: &AppState, area: Rect, theme: &Them
     f.render_widget(para, area);
 }
 
+pub fn draw_file_browser(f: &mut Frame, app: &mut AppState, area: Rect) -> ModalHitAreas {
+    let theme = app.theme;
+    let for_vault = matches!(
+        app.active_modal,
+        ActiveModal::FileBrowser { for_vault: true }
+    );
+    let title = if for_vault {
+        format!("Store in Vault · {}", app.current_dir.to_string_lossy())
+    } else {
+        format!("Send File · {}", app.current_dir.to_string_lossy())
+    };
+    let footer = &[
+        ("↑/↓", "navigate"),
+        ("Enter", if for_vault { "encrypt & store" } else { "select file" }),
+        ("Esc", "cancel"),
+    ];
+
+    let Some(frame) = render_modal_window(f.buffer_mut(), area, &title, footer, 66, 68, &theme)
+    else {
+        return ModalHitAreas::default();
+    };
+
+    let items: Vec<ListItem> = app
+        .dir_entries
+        .iter()
+        .map(|path| {
+            let is_parent = path == Path::new("..");
+            let name = if is_parent {
+                ".. (parent directory)".to_string()
+            } else {
+                path.file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| path.to_string_lossy().to_string())
+            };
+            let is_dir = is_parent || path.is_dir();
+            let icon = if is_dir { "▸ " } else { "  " };
+            let style = if is_dir {
+                Style::default()
+                    .fg(theme.accent_self)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(theme.text_primary)
+            };
+
+            ListItem::new(Line::from(vec![
+                Span::styled(icon, Style::default().fg(theme.gray_bright)),
+                Span::styled(name, style),
+            ]))
+        })
+        .collect();
+
+    let list = List::new(items)
+        .style(Style::default().bg(theme.bg_base))
+        .highlight_style(
+            Style::default()
+                .bg(theme.bg_visual)
+                .fg(theme.text_primary)
+                .add_modifier(Modifier::BOLD),
+        )
+        .highlight_symbol(glyphs::prompt_arrow());
+
+    f.render_stateful_widget(list, frame.content, &mut app.browser_state);
+    frame.hits
+}
+
