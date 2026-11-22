@@ -569,3 +569,9 @@ pub fn wave_brightness(tick: u64, row: u16, wave_rows: u16, speed: f32) -> f32 {
     sin_val * sin_val
 }
 
+/// Breathing `sin²` pulse brightness in `[0.0, 1.0]`.
+pub fn pulse_brightness(tick: u64, speed: f32) -> f32 {
+    let t = tick as f32 * speed;
+    let sin_val = t.sin();
+    sin_val * sin_val
+}
