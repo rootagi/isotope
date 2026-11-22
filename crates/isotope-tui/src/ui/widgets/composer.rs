@@ -18,3 +18,5 @@ use crate::ui::glyphs;
 use crate::ui::theme::Theme;
 
 const MAX_HISTORY: usize = 200;
+const MAX_VISIBLE_LINES: usize = 6;
+
