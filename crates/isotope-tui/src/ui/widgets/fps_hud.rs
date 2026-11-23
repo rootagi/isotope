@@ -59,3 +59,63 @@ pub fn render_sticky_header(
     Paragraph::new(Line::from(spans)).render(row, buf);
 }
 
+/// Render the toggleable `/debug fps` floating Telemetry HUD in the top-right corner.
+pub fn render_fps_hud(area: Rect, buf: &mut Buffer, theme: &Theme, telemetry: &FrameTelemetry) {
+    let w = 36u16;
+    let h = 6u16;
+    if area.width < w + 4 || area.height < h + 4 {
+        return;
+    }
+    let rect = Rect {
+        x: area.right().saturating_sub(w + 2),
+        y: area.y + 1,
+        width: w,
+        height: h,
+    };
+    Clear.render(rect, buf);
+    let block = Block::default()
+        .title(Span::styled(
+            " Render HUD (/debug fps) ",
+            Style::default().fg(theme.accent_quantum).add_modifier(Modifier::BOLD),
+        ))
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(theme.accent_self))
+        .style(Style::default().bg(theme.bg_dark));
+    let inner = block.inner(rect);
+    block.render(rect, buf);
+
+    let avg_ms = telemetry.avg_frame_us as f32 / 1000.0;
+    let last_ms = telemetry.last_frame_us as f32 / 1000.0;
+    let lines = vec![
+        Line::from(vec![
+            Span::styled("FPS     ", Style::default().fg(theme.gray)),
+            Span::styled(
+                format!("{:5.1} / {}Hz", telemetry.effective_fps, telemetry.target_hz),
+                Style::default().fg(theme.accent_success).add_modifier(Modifier::BOLD),
+            ),
+        ]),
+        Line::from(vec![
+            Span::styled("Frame   ", Style::default().fg(theme.gray)),
+            Span::styled(
+                format!("{last_ms:.2}ms (avg {avg_ms:.2}ms)"),
+                Style::default().fg(theme.text_primary),
+            ),
+        ]),
+        Line::from(vec![
+            Span::styled("PTY     ", Style::default().fg(theme.gray)),
+            Span::styled(
+                format!("{} B  (skip {})", telemetry.last_pty_bytes, telemetry.skipped_empty_frames),
+                Style::default().fg(theme.accent_self),
+            ),
+        ]),
+        Line::from(vec![
+            Span::styled("Frames  ", Style::default().fg(theme.gray)),
+            Span::styled(
+                format!("{} (drop {})", telemetry.total_frames, telemetry.dropped_backpressure_frames),
+                Style::default().fg(theme.text_secondary),
+            ),
+        ]),
+    ];
+    Paragraph::new(lines).render(inner, buf);
+}
