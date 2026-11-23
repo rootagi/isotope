@@ -72,3 +72,74 @@ impl HistorySearchState {
     }
 }
 
+pub fn render_history_search(
+    state: &HistorySearchState,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+) -> ModalHitAreas {
+    let Some(frame) = render_modal_window(
+        buf,
+        area,
+        "Fuzzy History Search (Ctrl+R)",
+        &[("↑↓", "select"), ("Enter", "jump/recall"), ("Esc", "close")],
+        76,
+        76,
+        theme,
+    ) else {
+        return ModalHitAreas::default();
+    };
+    let inner = frame.content;
+    let hit = frame.hits;
+
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(2), Constraint::Min(4)])
+        .split(inner);
+
+    Paragraph::new(Line::from(vec![
+        Span::styled(" ↺ ", Style::default().fg(theme.accent_quantum).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            if state.query.is_empty() {
+                "Fuzzy search decrypted messages, Vault transcripts, and command history…".to_string()
+            } else {
+                format!("{}▏", state.query)
+            },
+            Style::default().fg(if state.query.is_empty() {
+                theme.gray
+            } else {
+                theme.text_primary
+            }),
+        ),
+    ]))
+    .render(rows[0], buf);
+
+    let found = state.matches();
+    let max_vis = rows[1].height as usize;
+    let mut lines = Vec::new();
+    for (idx, item) in found.iter().take(max_vis).enumerate() {
+        let sel = idx == state.selected;
+        let bg = if sel { theme.bg_highlight } else { theme.bg_dark };
+        let preview: String = item.text.replace('\n', " ").chars().take(54).collect();
+        lines.push(Line::from(vec![
+            Span::styled(if sel { " ▸ " } else { "   " }, Style::default().fg(theme.accent_self).bg(bg)),
+            Span::styled(format!("{} ", item.timestamp), Style::default().fg(theme.gray).bg(bg)),
+            Span::styled(format!("{:<12} ", item.source), Style::default().fg(theme.accent_quantum).bg(bg)),
+            Span::styled(
+                preview,
+                Style::default()
+                    .fg(if sel { theme.text_primary } else { theme.text_secondary })
+                    .bg(bg),
+            ),
+        ]));
+    }
+    if lines.is_empty() {
+        lines.push(Line::from(Span::styled(
+            "   No history entries match your query.",
+            Style::default().fg(theme.gray),
+        )));
+    }
+    Paragraph::new(lines).render(rows[1], buf);
+
+    hit
+}
