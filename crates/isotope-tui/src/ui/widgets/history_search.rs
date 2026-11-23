@@ -22,3 +22,10 @@ pub struct HistoryItem {
     pub message_index: Option<usize>,
 }
 
+#[derive(Debug, Default)]
+pub struct HistorySearchState {
+    pub query: String,
+    pub selected: usize,
+    pub items: Vec<HistoryItem>,
+}
+
