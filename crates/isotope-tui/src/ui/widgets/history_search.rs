@@ -14,3 +14,11 @@ use ratatui::widgets::{Paragraph, Widget};
 use crate::ui::theme::Theme;
 use crate::ui::widgets::modal_window::{render_modal_window, ModalHitAreas};
 
+#[derive(Debug, Clone)]
+pub struct HistoryItem {
+    pub timestamp: String,
+    pub source: String, // "@alice", "CMD", "#ops"
+    pub text: String,
+    pub message_index: Option<usize>,
+}
+
