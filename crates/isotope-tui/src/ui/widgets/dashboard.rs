@@ -11,3 +11,16 @@ use isotope_crypto::noise::REKEY_MESSAGE_THRESHOLD;
 use crate::ui::app::AppState;
 use crate::ui::glyphs;
 
+fn format_uptime(secs: u64) -> String {
+    let h = secs / 3600;
+    let m = (secs % 3600) / 60;
+    let s = secs % 60;
+    if h > 0 {
+        format!("{}h {:02}m {:02}s", h, m, s)
+    } else if m > 0 {
+        format!("{}m {:02}s", m, s)
+    } else {
+        format!("{}s", s)
+    }
+}
+
