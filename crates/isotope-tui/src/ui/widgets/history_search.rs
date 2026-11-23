@@ -29,3 +29,46 @@ pub struct HistorySearchState {
     pub items: Vec<HistoryItem>,
 }
 
+impl HistorySearchState {
+    pub fn open(items: Vec<HistoryItem>) -> Self {
+        Self {
+            query: String::new(),
+            selected: 0,
+            items,
+        }
+    }
+
+    pub fn matches(&self) -> Vec<&HistoryItem> {
+        let q = self.query.trim();
+        if q.is_empty() {
+            return self.items.iter().rev().take(40).collect();
+        }
+        let matcher = SkimMatcherV2::default();
+        let mut scored: Vec<(i64, &HistoryItem)> = self
+            .items
+            .iter()
+            .filter_map(|it| {
+                let hay = format!("{} {}", it.source, it.text);
+                matcher.fuzzy_match(&hay, q).map(|s| (s, it))
+            })
+            .collect();
+        scored.sort_by(|a, b| b.0.cmp(&a.0));
+        scored.into_iter().take(40).map(|(_, it)| it).collect()
+    }
+
+    pub fn move_up(&mut self) {
+        self.selected = self.selected.saturating_sub(1);
+    }
+
+    pub fn move_down(&mut self) {
+        let len = self.matches().len();
+        if len > 0 {
+            self.selected = (self.selected + 1).min(len - 1);
+        }
+    }
+
+    pub fn selected_item(&self) -> Option<HistoryItem> {
+        self.matches().get(self.selected).copied().cloned()
+    }
+}
+
