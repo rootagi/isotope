@@ -69,3 +69,142 @@ const HELP_ITEMS: &[HelpItem] = &[
     HelpItem { section: "Security & System", key: "Ctrl+C / /quit", desc: "Safely disconnect and exit ISOTOPE (double-press)" },
 ];
 
+pub fn draw(buf: &mut Buffer, full_area: Rect, app: &AppState) -> ModalHitAreas {
+    let theme = app.theme;
+    let footer = &[
+        ("Type", "filter"),
+        ("↑/↓", "scroll"),
+        ("Esc", "close"),
+    ];
+
+    let Some(frame) = render_modal_window(buf, full_area, "Keyboard Shortcuts & Commands", footer, 84, 80, &theme) else {
+        return ModalHitAreas::default();
+    };
+
+    let content = frame.content;
+    if content.height < 4 || content.width < 28 {
+        return frame.hits;
+    }
+
+    // Search filter bar at top of modal
+    let query = app.help_search.trim().to_lowercase();
+    let search_line = if app.help_search.is_empty() {
+        Line::from(vec![
+            Span::styled("Filter: ", Style::default().fg(theme.gray).bg(theme.bg_base)),
+            Span::styled(
+                "type to filter shortcuts...",
+                Style::default()
+                    .fg(theme.gray_dim)
+                    .bg(theme.bg_base)
+                    .add_modifier(Modifier::ITALIC),
+            ),
+        ])
+    } else {
+        Line::from(vec![
+            Span::styled("Filter: ", Style::default().fg(theme.gray).bg(theme.bg_base)),
+            Span::styled(
+                app.help_search.clone(),
+                Style::default()
+                    .fg(theme.accent_self)
+                    .bg(theme.bg_base)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ])
+    };
+    buf.set_line(content.x, content.y, &search_line, content.width);
+    buf.set_string(
+        content.x,
+        content.y + 1,
+        &"─".repeat(content.width as usize),
+        Style::default().fg(theme.bg_highlight).bg(theme.bg_base),
+    );
+
+    let list_area = Rect {
+        x: content.x,
+        y: content.y + 2,
+        width: content.width,
+        height: content.height.saturating_sub(2),
+    };
+
+    // Build flat lines with section dividers
+    let mut rows: Vec<Line<'static>> = Vec::new();
+    let mut last_section = "";
+    for item in HELP_ITEMS {
+        if !query.is_empty()
+            && !item.key.to_lowercase().contains(&query)
+            && !item.desc.to_lowercase().contains(&query)
+            && !item.section.to_lowercase().contains(&query)
+        {
+            continue;
+        }
+        if item.section != last_section {
+            if !rows.is_empty() {
+                rows.push(Line::from(""));
+            }
+            last_section = item.section;
+            rows.push(Line::from(Span::styled(
+                format!("── {} ──", item.section),
+                Style::default()
+                    .fg(theme.accent_quantum)
+                    .bg(theme.bg_base)
+                    .add_modifier(Modifier::BOLD),
+            )));
+        }
+        let key_col = 24usize;
+        let pad = key_col.saturating_sub(item.key.width()).max(1);
+        rows.push(Line::from(vec![
+            Span::styled("  ", Style::default().bg(theme.bg_base)),
+            Span::styled(
+                item.key,
+                Style::default()
+                    .fg(theme.text_primary)
+                    .bg(theme.bg_base)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(" ".repeat(pad), Style::default().bg(theme.bg_base)),
+            Span::styled(item.desc, Style::default().fg(theme.gray_bright).bg(theme.bg_base)),
+        ]));
+    }
+
+    if rows.is_empty() {
+        rows.push(Line::from(Span::styled(
+            "  No matching shortcuts.",
+            Style::default().fg(theme.gray).bg(theme.bg_base),
+        )));
+    }
+
+    let vis = list_area.height as usize;
+    let total = rows.len();
+    let max_scroll = total.saturating_sub(vis);
+    let scroll = app.help_scroll.min(max_scroll);
+    let text_w = if total > vis {
+        list_area.width.saturating_sub(2)
+    } else {
+        list_area.width
+    };
+
+    for i in 0..vis {
+        let Some(line) = rows.get(scroll + i) else { break };
+        buf.set_line(list_area.x, list_area.y + i as u16, line, text_w);
+    }
+
+    if total > vis {
+        let sb_area = Rect {
+            x: list_area.right().saturating_sub(1),
+            y: list_area.y,
+            width: 1,
+            height: list_area.height,
+        };
+        render_scrollbar_styled(
+            buf,
+            Some(sb_area),
+            total as u16,
+            vis as u16,
+            scroll as u16,
+            Style::default().bg(theme.bg_dark),
+            Style::default().fg(theme.gray_bright).bg(theme.bg_dark),
+        );
+    }
+
+    frame.hits
+}
