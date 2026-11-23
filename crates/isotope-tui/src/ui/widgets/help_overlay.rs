@@ -13,3 +13,9 @@ use crate::ui::app::AppState;
 use crate::ui::widgets::modal_window::{render_modal_window, ModalHitAreas};
 use crate::ui::widgets::scrollbar::render_scrollbar_styled;
 
+struct HelpItem {
+    section: &'static str,
+    key: &'static str,
+    desc: &'static str,
+}
+
