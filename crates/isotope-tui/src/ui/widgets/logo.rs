@@ -1,0 +1,18 @@
+//! Animated Braille ISOTOPE orbital logo with diagonal sheen & Hero Welcome Card.
+//!
+//! Adapted from `xai-org/grok-build` (`xai-grok-pager/src/views/welcome/logo.rs` and
+//! `hero_box.rs`, Copyright 2023-2026 SpaceXAI, Apache-2.0) and modified for ISOTOPE.
+
+use ratatui::buffer::Buffer;
+use ratatui::layout::{Alignment, Constraint, Flex, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Widget};
+use std::sync::OnceLock;
+use std::time::Instant;
+use unicode_width::UnicodeWidthStr;
+
+use crate::ui::color::blend_color;
+use crate::ui::glyphs;
+use crate::ui::theme::Theme;
+
