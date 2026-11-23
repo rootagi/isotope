@@ -24,3 +24,13 @@ fn format_uptime(secs: u64) -> String {
     }
 }
 
+fn format_rate(bps: f64) -> String {
+    if bps < 1024.0 {
+        format!("{:.0} B/s", bps)
+    } else if bps < 1024.0 * 1024.0 {
+        format!("{:.1} KB/s", bps / 1024.0)
+    } else {
+        format!("{:.2} MB/s", bps / (1024.0 * 1024.0))
+    }
+}
+
