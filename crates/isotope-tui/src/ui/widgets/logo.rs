@@ -21,3 +21,8 @@ pub const LOGO_COMPACT: &str = include_str!("../assets/logo_compact.txt");
 
 pub const SHIMMER_FPS: f32 = 12.0;
 
+fn anim_phase_secs() -> f32 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f32()
+}
+
