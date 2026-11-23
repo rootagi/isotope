@@ -17,3 +17,5 @@ use crate::ui::glyphs;
 use crate::ui::theme::Theme;
 
 pub const LOGO_FULL: &str = include_str!("../assets/logo_full.txt");
+pub const LOGO_COMPACT: &str = include_str!("../assets/logo_compact.txt");
+
