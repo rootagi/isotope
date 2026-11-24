@@ -33,3 +33,8 @@ impl ModalHitAreas {
     }
 }
 
+pub struct ModalFrame {
+    pub content: Rect,
+    pub hits: ModalHitAreas,
+}
+
