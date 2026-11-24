@@ -13,3 +13,4 @@ use tui_scrollbar::{ScrollBar, ScrollLengths, ScrollMetrics, SUBCELL};
 
 use crate::ui::theme::Theme;
 
+pub const SCROLLBAR_GAP_COLS: u16 = 1;
