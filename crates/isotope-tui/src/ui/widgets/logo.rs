@@ -141,3 +141,10 @@ pub fn render_logo_adaptive(
     render_shimmer_art(area, buf, theme, LOGO_FULL, theme.gray, theme.text_primary);
 }
 
+pub fn art_dimensions(art: &str) -> (u16, u16) {
+    let lines: Vec<&str> = art.lines().filter(|l| !l.is_empty()).collect();
+    let h = lines.len() as u16;
+    let w = lines.iter().map(|l| l.width()).max().unwrap_or(0) as u16;
+    (w, h)
+}
+
