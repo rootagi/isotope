@@ -56,3 +56,48 @@ pub fn shine_opacity(diag: f32, secs: f32) -> f32 {
     (pulse + SHINE * shine).clamp(0.0, 1.0)
 }
 
+pub fn render_shimmer_art(area: Rect, buf: &mut Buffer, _theme: &Theme, art: &str, base: Color, hilite: Color) {
+    if area.width == 0 || area.height == 0 || glyphs::is_legacy_windows_console() {
+        return;
+    }
+    let lines: Vec<&str> = art.lines().filter(|l| !l.is_empty()).collect();
+    let rows = lines.len().max(1) as f32;
+    let cols = lines
+        .iter()
+        .map(|l| l.chars().count())
+        .max()
+        .unwrap_or(1)
+        .max(1) as f32;
+    let secs = anim_phase_secs();
+
+    let logo_lines: Vec<Line> = lines
+        .iter()
+        .enumerate()
+        .map(|(row, line)| {
+            let mut spans: Vec<Span> = Vec::new();
+            let mut run = String::new();
+            let mut run_color: Option<Color> = None;
+            for (col, ch) in line.chars().enumerate() {
+                let diag = (col as f32 + (rows - 1.0 - row as f32)) / (cols + rows);
+                let color = blend_color(base, hilite, shine_opacity(diag, secs)).unwrap_or(hilite);
+                if run_color != Some(color) {
+                    if let Some(prev) = run_color {
+                        spans.push(Span::styled(
+                            std::mem::take(&mut run),
+                            Style::default().fg(prev),
+                        ));
+                    }
+                    run_color = Some(color);
+                }
+                run.push(ch);
+            }
+            if let Some(prev) = run_color {
+                spans.push(Span::styled(run, Style::default().fg(prev)));
+            }
+            Line::from(spans).alignment(Alignment::Center)
+        })
+        .collect();
+
+    Paragraph::new(logo_lines).render(area, buf);
+}
+
