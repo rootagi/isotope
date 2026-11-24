@@ -33,3 +33,26 @@ pub fn shimmer_frame() -> u64 {
     (anim_phase_secs() * SHIMMER_FPS) as u64
 }
 
+/// Diagonal raised-cosine sheen + gentle breathing pulse in `[0.0, 1.0]`.
+pub fn shine_opacity(diag: f32, secs: f32) -> f32 {
+    const BAND: f32 = 0.38;
+    const CYCLE: f32 = 4.0;
+    const SWEEP_FRAC: f32 = 0.34;
+    const SHINE: f32 = 0.42;
+    const PULSE: f32 = 0.08;
+    const PULSE_SECS: f32 = 5.0;
+
+    let p = (secs % CYCLE) / CYCLE;
+    let q = (p / SWEEP_FRAC).min(1.0);
+    let band_pos = -BAND + q * (1.0 + 2.0 * BAND);
+    let pulse = PULSE * (0.5 - 0.5 * (std::f32::consts::TAU * secs / PULSE_SECS).cos());
+
+    let d = (diag - band_pos).abs();
+    let shine = if d < BAND {
+        0.5 * (1.0 + (std::f32::consts::PI * d / BAND).cos())
+    } else {
+        0.0
+    };
+    (pulse + SHINE * shine).clamp(0.0, 1.0)
+}
+
