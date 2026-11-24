@@ -28,3 +28,12 @@ pub enum PaletteAction {
     SwitchHub,
 }
 
+#[derive(Debug, Clone)]
+pub struct PaletteEntry {
+    pub section: &'static str,
+    pub title: String,
+    pub detail: String,
+    pub shortcut: String,
+    pub action: PaletteAction,
+}
+
