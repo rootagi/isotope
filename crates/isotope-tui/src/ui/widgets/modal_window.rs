@@ -21,3 +21,15 @@ pub struct ModalHitAreas {
     pub close_rect: Option<Rect>,
 }
 
+impl ModalHitAreas {
+    pub fn clicked_outside(&self, col: u16, row: u16) -> bool {
+        self.popup_rect
+            .is_some_and(|r| col < r.x || col >= r.right() || row < r.y || row >= r.bottom())
+    }
+
+    pub fn clicked_close(&self, col: u16, row: u16) -> bool {
+        self.close_rect
+            .is_some_and(|r| col >= r.x && col < r.right() && row >= r.y && row < r.bottom())
+    }
+}
+
