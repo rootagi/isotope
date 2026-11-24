@@ -72,3 +72,10 @@ pub fn scrollbar_click_to_offset(
     ScrollbarClickResult::Offset(metrics.offset_for_thumb_start(thumb_start))
 }
 
+fn thumb_fill_style(thumb_style: Style) -> Style {
+    match thumb_style.fg {
+        Some(fg) => thumb_style.bg(fg),
+        None => thumb_style,
+    }
+}
+
