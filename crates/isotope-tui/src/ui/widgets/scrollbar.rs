@@ -17,3 +17,7 @@ pub const SCROLLBAR_GAP_COLS: u16 = 1;
 pub const SCROLLBAR_TRACK_COLS: u16 = 1;
 pub const SCROLLBAR_TOTAL_COLS: u16 = SCROLLBAR_GAP_COLS + SCROLLBAR_TRACK_COLS;
 
+pub fn needs_scrollbar(total_lines: u16, viewport_lines: u16) -> bool {
+    total_lines > viewport_lines
+}
+
