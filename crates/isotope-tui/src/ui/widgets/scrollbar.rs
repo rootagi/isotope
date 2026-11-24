@@ -15,3 +15,5 @@ use crate::ui::theme::Theme;
 
 pub const SCROLLBAR_GAP_COLS: u16 = 1;
 pub const SCROLLBAR_TRACK_COLS: u16 = 1;
+pub const SCROLLBAR_TOTAL_COLS: u16 = SCROLLBAR_GAP_COLS + SCROLLBAR_TRACK_COLS;
+
