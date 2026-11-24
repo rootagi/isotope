@@ -1,0 +1,15 @@
+//! Sub-cell Unicode vertical scrollbar with follow/detached dimming and click mapping.
+//!
+//! Adapted from `xai-org/grok-build` (`xai-grok-pager-render/src/render/scrollbar.rs`,
+//! Copyright 2023-2026 SpaceXAI, Apache-2.0) and modified for ISOTOPE.
+
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::Style;
+use ratatui_core::buffer::Buffer as CoreBuffer;
+use ratatui_core::layout::Rect as CoreRect;
+use ratatui_core::widgets::Widget as _;
+use tui_scrollbar::{ScrollBar, ScrollLengths, ScrollMetrics, SUBCELL};
+
+use crate::ui::theme::Theme;
+
