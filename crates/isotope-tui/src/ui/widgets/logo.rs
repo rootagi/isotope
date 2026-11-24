@@ -26,3 +26,10 @@ fn anim_phase_secs() -> f32 {
     START.get_or_init(Instant::now).elapsed().as_secs_f32()
 }
 
+pub fn shimmer_frame() -> u64 {
+    if glyphs::is_legacy_windows_console() {
+        return 0;
+    }
+    (anim_phase_secs() * SHIMMER_FPS) as u64
+}
+
