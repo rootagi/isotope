@@ -47,3 +47,28 @@ pub enum ScrollbarClickResult {
     Offset(usize),
 }
 
+pub fn scrollbar_click_to_offset(
+    cell_index: u16,
+    track_cells: u16,
+    total_lines: u16,
+    viewport_lines: u16,
+) -> ScrollbarClickResult {
+    if track_cells == 0 || cell_index == 0 {
+        return ScrollbarClickResult::Top;
+    }
+    if cell_index >= track_cells.saturating_sub(1) {
+        return ScrollbarClickResult::Bottom;
+    }
+    let lengths = ScrollLengths {
+        content_len: total_lines as usize,
+        viewport_len: viewport_lines as usize,
+    };
+    let metrics = ScrollMetrics::new(lengths, 0, track_cells);
+    let position = (cell_index as usize)
+        .saturating_mul(SUBCELL)
+        .saturating_add(SUBCELL / 2);
+    let half_thumb = metrics.thumb_len() / 2;
+    let thumb_start = position.saturating_sub(half_thumb);
+    ScrollbarClickResult::Offset(metrics.offset_for_thumb_start(thumb_start))
+}
+
