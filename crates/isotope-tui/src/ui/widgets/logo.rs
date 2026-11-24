@@ -109,3 +109,35 @@ pub fn render_full_logo(area: Rect, buf: &mut Buffer, theme: &Theme) {
     render_logo_adaptive(area, buf, theme, theme.bg_base, crate::ui::terminal::GraphicsMode::Auto);
 }
 
+/// Render the Big ISOTOPE Logo using razor-sharp supersampled `2×4` HD Braille
+/// rasterized directly from `logo.png` (4× the resolution of half-blocks) with smooth
+/// diagonal metallic sheen, or half-block mode when explicitly selected.
+pub fn render_logo_adaptive(
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    surface_bg: Color,
+    mode: crate::ui::terminal::GraphicsMode,
+) {
+    if area.width < 4 || area.height < 2 {
+        return;
+    }
+    if mode == crate::ui::terminal::GraphicsMode::HalfBlock {
+        if let Some(img) = crate::ui::graphics::logo_image() {
+            if let Some(hb) =
+                crate::ui::graphics::HalfBlockImage::from_dynamic_image(img, area.width, area.height)
+            {
+                let phase = (anim_phase_secs() % 4.0) / 4.0;
+                hb.render_tinted_logo(area, buf, theme, surface_bg, phase);
+                return;
+            }
+        }
+    }
+    // Default (Auto / Braille / Kitty): razor-sharp 2×4 HD Braille from `logo.png`!
+    if let Some(br) = crate::ui::graphics::cached_hd_braille_logo(area.width, area.height) {
+        br.render_shimmer(area, buf, theme, anim_phase_secs());
+        return;
+    }
+    render_shimmer_art(area, buf, theme, LOGO_FULL, theme.gray, theme.text_primary);
+}
+
