@@ -101,3 +101,7 @@ pub fn render_shimmer_art(area: Rect, buf: &mut Buffer, _theme: &Theme, art: &st
     Paragraph::new(logo_lines).render(area, buf);
 }
 
+pub fn render_compact_logo(area: Rect, buf: &mut Buffer, theme: &Theme) {
+    render_shimmer_art(area, buf, theme, LOGO_COMPACT, theme.gray, theme.accent_self);
+}
+
