@@ -15,3 +15,9 @@ use crate::ui::color::dim_area;
 use crate::ui::glyphs;
 use crate::ui::theme::Theme;
 
+#[derive(Debug, Clone, Default)]
+pub struct ModalHitAreas {
+    pub popup_rect: Option<Rect>,
+    pub close_rect: Option<Rect>,
+}
+
