@@ -37,3 +37,10 @@ pub struct PaletteEntry {
     pub action: PaletteAction,
 }
 
+#[derive(Debug, Default)]
+pub struct CommandPaletteState {
+    pub query: String,
+    pub selected: usize,
+    pub entries: Vec<PaletteEntry>,
+}
+
