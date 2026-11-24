@@ -148,3 +148,192 @@ pub fn art_dimensions(art: &str) -> (u16, u16) {
     (w, h)
 }
 
+/// Centered rounded Hero Box shown while connecting or when chat scrollback is empty.
+#[allow(clippy::too_many_arguments)]
+pub fn render_hero_card(
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+    channel: &str,
+    status: &str,
+    encryption: &str,
+    peer_count: usize,
+    is_direct: bool,
+    is_demo: bool,
+    tick: u64,
+    graphics_mode: crate::ui::terminal::GraphicsMode,
+) {
+    if area.width < 34 || area.height < 10 {
+        return;
+    }
+
+    let (logo_w, logo_h) = art_dimensions(LOGO_FULL);
+    let side_by_side = area.width >= 68 && area.height >= logo_h + 6;
+
+    let box_w = area.width.saturating_sub(4).min(86);
+    let box_h = if side_by_side {
+        (logo_h + 4).max(12).min(area.height.saturating_sub(2))
+    } else {
+        12.min(area.height.saturating_sub(2))
+    };
+
+    let [_, v_slot, _] = Layout::vertical([
+        Constraint::Min(0),
+        Constraint::Length(box_h),
+        Constraint::Min(0),
+    ])
+    .flex(Flex::Center)
+    .areas(area);
+
+    let [_, hero_rect, _] = Layout::horizontal([
+        Constraint::Min(0),
+        Constraint::Length(box_w),
+        Constraint::Min(0),
+    ])
+    .flex(Flex::Center)
+    .areas(v_slot);
+
+    let border_color = blend_color(theme.bg_base, theme.gray_dim, 0.55).unwrap_or(theme.gray_dim);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(border_color))
+        .style(Style::default().bg(theme.bg_base));
+    let inner = block.inner(hero_rect);
+    block.render(hero_rect, buf);
+
+    let info_rect = if side_by_side {
+        let left_w = (logo_w + 4).min(inner.width / 2);
+        let logo_rect = Rect {
+            x: inner.x + 1,
+            y: inner.y + inner.height.saturating_sub(logo_h) / 2,
+            width: left_w.saturating_sub(2),
+            height: logo_h.min(inner.height),
+        };
+        render_logo_adaptive(logo_rect, buf, theme, theme.bg_base, graphics_mode);
+
+        Rect {
+            x: inner.x + left_w + 1,
+            y: inner.y + 1,
+            width: inner.width.saturating_sub(left_w + 2),
+            height: inner.height.saturating_sub(2),
+        }
+    } else {
+        Rect {
+            x: inner.x + 2,
+            y: inner.y + 1,
+            width: inner.width.saturating_sub(4),
+            height: inner.height.saturating_sub(2),
+        }
+    };
+
+    let frames = glyphs::braille_spinner_frames();
+    let spin = frames[((tick / 3) as usize) % frames.len()];
+    let online = status == "ONLINE" || is_demo;
+    let status_dot = if online { glyphs::filled_dot() } else { spin };
+    let status_color = if online {
+        theme.accent_success
+    } else if status.contains("FAIL") || status.contains("RETRY") {
+        theme.accent_error
+    } else {
+        theme.accent_warning
+    };
+
+    let mode_tag = if is_demo {
+        Span::styled(
+            " DEMO ",
+            Style::default()
+                .fg(theme.bg_base)
+                .bg(theme.accent_warning)
+                .add_modifier(Modifier::BOLD),
+        )
+    } else if is_direct {
+        Span::styled(
+            " DIRECT LOCAL ",
+            Style::default()
+                .fg(theme.bg_base)
+                .bg(theme.accent_warning)
+                .add_modifier(Modifier::BOLD),
+        )
+    } else {
+        Span::styled(
+            " TOR ONION ",
+            Style::default()
+                .fg(theme.bg_base)
+                .bg(theme.accent_quantum)
+                .add_modifier(Modifier::BOLD),
+        )
+    };
+
+    let lines = vec![
+        Line::from(vec![
+            Span::styled(
+                "ISOTOPE",
+                Style::default()
+                    .fg(theme.text_primary)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("  v6.1.0  ", Style::default().fg(theme.gray)),
+            mode_tag,
+        ]),
+        Line::from(Span::styled(
+            "Zero-Knowledge E2EE · Noise_XX + Kyber-1024 + Double Ratchet",
+            Style::default().fg(theme.gray),
+        )),
+        Line::from(""),
+        Line::from(vec![
+            Span::styled(format!("{} ", status_dot), Style::default().fg(status_color)),
+            Span::styled(
+                status,
+                Style::default()
+                    .fg(status_color)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("  ·  ", Style::default().fg(theme.gray_dim)),
+            Span::styled(
+                if channel.starts_with('#') || channel.starts_with('@') {
+                    channel.to_string()
+                } else {
+                    format!("#{}", channel)
+                },
+                Style::default()
+                    .fg(theme.accent_self)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                if peer_count == 1 {
+                    "  (1 peer)".to_string()
+                } else {
+                    format!("  ({} peers)", peer_count)
+                },
+                Style::default().fg(theme.gray),
+            ),
+        ]),
+        Line::from(vec![
+            Span::styled("Cipher   ", Style::default().fg(theme.gray)),
+            Span::styled(
+                encryption,
+                Style::default()
+                    .fg(theme.accent_quantum)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ]),
+        Line::from(""),
+        Line::from(vec![
+            Span::styled("Ctrl+K", Style::default().fg(theme.accent_self).add_modifier(Modifier::BOLD)),
+            Span::styled(" switch   ", Style::default().fg(theme.gray)),
+            Span::styled("Ctrl+F", Style::default().fg(theme.text_secondary).add_modifier(Modifier::BOLD)),
+            Span::styled(" search   ", Style::default().fg(theme.gray)),
+            Span::styled("Ctrl+/", Style::default().fg(theme.text_secondary).add_modifier(Modifier::BOLD)),
+            Span::styled(" help", Style::default().fg(theme.gray)),
+        ]),
+        Line::from(vec![
+            Span::styled("Alt+1/2/3", Style::default().fg(theme.text_secondary).add_modifier(Modifier::BOLD)),
+            Span::styled(" Comms · Vault · Intel   ", Style::default().fg(theme.gray)),
+            Span::styled("Ctrl+L", Style::default().fg(theme.accent_warning).add_modifier(Modifier::BOLD)),
+            Span::styled(" lock", Style::default().fg(theme.gray)),
+        ]),
+    ];
+
+    Paragraph::new(lines).render(info_rect, buf);
+}
