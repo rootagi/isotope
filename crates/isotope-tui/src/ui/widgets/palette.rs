@@ -89,3 +89,109 @@ impl CommandPaletteState {
     }
 }
 
+pub fn render_command_palette(
+    state: &CommandPaletteState,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+) -> ModalHitAreas {
+    let Some(frame) = render_modal_window(
+        buf,
+        area,
+        "Quick Switcher & Palette (Ctrl+K / Ctrl+P)",
+        &[("↑↓", "select"), ("Enter", "run"), ("Esc", "close")],
+        74,
+        78,
+        theme,
+    ) else {
+        return ModalHitAreas::default();
+    };
+    let inner = frame.content;
+    let hit = frame.hits;
+
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(2), Constraint::Min(4)])
+        .split(inner);
+
+    // Search prompt
+    Paragraph::new(Line::from(vec![
+        Span::styled(" ⌕ ", Style::default().fg(theme.accent_self).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            if state.query.is_empty() {
+                "Jump to #channel, @DM, Vault file, peer verify, theme, or command…".to_string()
+            } else {
+                format!("{}▏", state.query)
+            },
+            Style::default().fg(if state.query.is_empty() {
+                theme.gray
+            } else {
+                theme.text_primary
+            }),
+        ),
+    ]))
+    .render(rows[0], buf);
+
+    // Grouped fuzzy results with smooth scroll following selection
+    let filtered = state.filtered();
+    let max_vis = rows[1].height as usize;
+    let mut all_lines: Vec<Line> = Vec::new();
+    let mut selected_line_idx: usize = 0;
+    let mut last_section: Option<&str> = None;
+
+    for (vis_idx, (_, entry)) in filtered.iter().enumerate() {
+        if last_section != Some(entry.section) && state.query.is_empty() {
+            last_section = Some(entry.section);
+            all_lines.push(Line::from(Span::styled(
+                format!("  ── {} ", entry.section.to_uppercase()),
+                Style::default().fg(theme.accent_quantum).add_modifier(Modifier::BOLD),
+            )));
+        }
+        let sel = vis_idx == state.selected;
+        if sel {
+            selected_line_idx = all_lines.len();
+        }
+        let row_bg = if sel { theme.bg_highlight } else { theme.bg_dark };
+        all_lines.push(Line::from(vec![
+            Span::styled(
+                if sel { " ▸ " } else { "   " },
+                Style::default().fg(theme.accent_self).bg(row_bg).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("{:<26}", entry.title),
+                Style::default()
+                    .fg(if sel { theme.text_primary } else { theme.text_secondary })
+                    .bg(row_bg)
+                    .add_modifier(if sel { Modifier::BOLD } else { Modifier::empty() }),
+            ),
+            Span::styled(
+                format!(" {} ", entry.detail),
+                Style::default().fg(theme.gray).bg(row_bg),
+            ),
+            Span::styled(
+                if entry.shortcut.is_empty() {
+                    String::new()
+                } else {
+                    format!(" [{}]", entry.shortcut)
+                },
+                Style::default().fg(theme.accent_self).bg(row_bg),
+            ),
+        ]));
+    }
+    let lines: Vec<Line> = if all_lines.is_empty() {
+        vec![Line::from(Span::styled(
+            "   No matching actions.",
+            Style::default().fg(theme.gray),
+        ))]
+    } else if all_lines.len() <= max_vis {
+        all_lines
+    } else {
+        let scroll = selected_line_idx
+            .saturating_sub(max_vis / 2)
+            .min(all_lines.len().saturating_sub(max_vis));
+        all_lines.into_iter().skip(scroll).take(max_vis).collect()
+    };
+    Paragraph::new(lines).render(rows[1], buf);
+
+    hit
+}
