@@ -21,3 +21,22 @@ pub fn needs_scrollbar(total_lines: u16, viewport_lines: u16) -> bool {
     total_lines > viewport_lines
 }
 
+pub fn split_area_for_scrollbar(area: Rect) -> (Rect, Option<Rect>) {
+    if area.width <= SCROLLBAR_TOTAL_COLS {
+        return (area, None);
+    }
+    let content_area = Rect {
+        x: area.x,
+        y: area.y,
+        width: area.width.saturating_sub(SCROLLBAR_TOTAL_COLS),
+        height: area.height,
+    };
+    let scrollbar_area = Rect {
+        x: area.right().saturating_sub(1),
+        y: area.y,
+        width: SCROLLBAR_TRACK_COLS,
+        height: area.height,
+    };
+    (content_area, Some(scrollbar_area))
+}
+
