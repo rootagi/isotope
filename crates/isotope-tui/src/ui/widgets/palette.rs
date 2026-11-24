@@ -14,3 +14,17 @@ use ratatui::widgets::{Paragraph, Widget};
 use crate::ui::theme::Theme;
 use crate::ui::widgets::modal_window::{render_modal_window, ModalHitAreas};
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PaletteAction {
+    SwitchChannel(String),
+    OpenDirectMessage(String),
+    RunCommand(String),
+    SetTheme(crate::ui::ThemeKind),
+    OpenVaultFile(String),
+    VerifyPeer(String),
+    ToggleFpsHud,
+    ToggleCoverTraffic,
+    ToggleSidebar,
+    SwitchHub,
+}
+
