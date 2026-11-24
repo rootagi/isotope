@@ -105,3 +105,7 @@ pub fn render_compact_logo(area: Rect, buf: &mut Buffer, theme: &Theme) {
     render_shimmer_art(area, buf, theme, LOGO_COMPACT, theme.gray, theme.accent_self);
 }
 
+pub fn render_full_logo(area: Rect, buf: &mut Buffer, theme: &Theme) {
+    render_logo_adaptive(area, buf, theme, theme.bg_base, crate::ui::terminal::GraphicsMode::Auto);
+}
+
