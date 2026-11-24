@@ -40,3 +40,10 @@ pub fn split_area_for_scrollbar(area: Rect) -> (Rect, Option<Rect>) {
     (content_area, Some(scrollbar_area))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScrollbarClickResult {
+    Top,
+    Bottom,
+    Offset(usize),
+}
+
