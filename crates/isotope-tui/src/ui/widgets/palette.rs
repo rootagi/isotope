@@ -1,0 +1,16 @@
+// Adapted from grok-build (https://github.com/xai-org/grok-build) under Apache-2.0.
+// Modifications: unified Ctrl+P Command Palette & Multi-Section Picker for ISOTOPE v6.0.
+
+//! Unified `Ctrl+P` Command Palette with section headers, fuzzy ranking, and metadata columns.
+
+use fuzzy_matcher::skim::SkimMatcherV2;
+use fuzzy_matcher::FuzzyMatcher;
+use ratatui::buffer::Buffer;
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Paragraph, Widget};
+
+use crate::ui::theme::Theme;
+use crate::ui::widgets::modal_window::{render_modal_window, ModalHitAreas};
+
