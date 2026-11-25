@@ -296,3 +296,51 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) {
             ));
         }
 
+        f.buffer_mut()
+            .set_line(row_rect.x, y, &Line::from(spans), row_rect.width);
+        y += 1;
+    }
+
+    // Blank spacer before DIRECT MESSAGES
+    if y + 2 < list_area.bottom() {
+        y += 1;
+    }
+
+    // DIRECT MESSAGES section
+    if y < list_area.bottom() {
+        f.buffer_mut().set_span(
+            list_area.x,
+            y,
+            &Span::styled(
+                "DIRECT MESSAGES",
+                Style::default()
+                    .fg(theme.gray_bright)
+                    .bg(theme.bg_dark)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            list_area.width,
+        );
+        y += 1;
+    }
+
+    let dm_peers = app.sidebar_dm_peers();
+    if dm_peers.is_empty() {
+        if y < list_area.bottom() {
+            f.buffer_mut().set_span(
+                list_area.x,
+                y,
+                &Span::styled("  No peers online", Style::default().fg(theme.gray_dim).bg(theme.bg_dark)),
+                list_area.width,
+            );
+        }
+    } else {
+        for peer in &dm_peers {
+            if y >= list_area.bottom() {
+                break;
+            }
+            let target = ConversationTarget::Direct(peer.clone());
+            let is_active = app.active_target == target;
+            let unread = app.unread_counts.get(&target).copied().unwrap_or(0);
+            let is_online = app.peers.iter().any(|p| p == peer);
+            let is_typing = typing_set.contains(peer);
+
