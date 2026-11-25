@@ -118,3 +118,61 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) {
         }
     }
 
+    // 3. Clickable CHANNELS & DIRECT MESSAGES
+    let list_area = chunks[2];
+    let mut y = list_area.y;
+    let mouse_pos = app.mouse_pos;
+    let typing_set = app.get_typing_users();
+    let frames = glyphs::braille_spinner_frames();
+    let spin = frames[((app.tick / 3) as usize) % frames.len()];
+
+    // CHANNELS header + clickable `[+]` join pill
+    if y < list_area.bottom() {
+        let plus = "[+]";
+        let plus_w = plus.width() as u16;
+        let plus_x = list_area.right().saturating_sub(plus_w);
+        let plus_rect = Rect {
+            x: plus_x,
+            y,
+            width: plus_w,
+            height: 1,
+        };
+        app.hit_areas.join_channel_btn = Some(plus_rect);
+        let plus_hovered = mouse_pos.is_some_and(|(mx, my)| {
+            my == y && mx >= plus_rect.x && mx < plus_rect.right()
+        });
+        f.buffer_mut().set_span(
+            list_area.x,
+            y,
+            &Span::styled(
+                "CHANNELS",
+                Style::default()
+                    .fg(theme.gray_bright)
+                    .bg(theme.bg_dark)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            list_area.width.saturating_sub(plus_w + 1),
+        );
+        f.buffer_mut().set_span(
+            plus_x,
+            y,
+            &Span::styled(
+                plus,
+                Style::default()
+                    .fg(if plus_hovered {
+                        theme.bg_base
+                    } else {
+                        theme.accent_self
+                    })
+                    .bg(if plus_hovered {
+                        theme.accent_self
+                    } else {
+                        theme.bg_dark
+                    })
+                    .add_modifier(Modifier::BOLD),
+            ),
+            plus_w,
+        );
+        y += 1;
+    }
+
