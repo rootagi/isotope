@@ -16,3 +16,20 @@ use crate::ui::widgets::scrollbar::render_scrollbar_styled;
 
 pub const SETTINGS_COUNT: usize = 13;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingRow {
+    Theme,
+    TextReveal,
+    Sidebar,
+    CompactMode,
+    Timestamps,
+    LogoRendering,
+    AutoCopySelect,
+    TranscriptLogging,
+    RenderHud,
+    PanicConfirm,
+    CoverTraffic,
+    DeadManTimeout,
+    MouseCapture,
+}
+
