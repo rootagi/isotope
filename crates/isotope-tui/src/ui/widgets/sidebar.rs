@@ -176,3 +176,63 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) {
         y += 1;
     }
 
+    let channels: Vec<String> = if app.channels.is_empty() {
+        vec![app.group.clone()]
+    } else {
+        app.channels.clone()
+    };
+
+    // Reserve at least 3 rows for DIRECT MESSAGES if possible
+    let dm_reserve = if list_area.height >= 7 { 4u16 } else { 2u16 };
+    let max_chan_y = list_area.bottom().saturating_sub(dm_reserve);
+
+    for (ch_idx, ch) in channels.iter().enumerate() {
+        if y >= max_chan_y && y >= list_area.y + 2 {
+            break;
+        }
+        if y >= list_area.bottom() {
+            break;
+        }
+        let target = ConversationTarget::Channel(ch.clone());
+        let is_active = app.active_target == target;
+        let unread = app.unread_counts.get(&target).copied().unwrap_or(0);
+        let row_rect = Rect {
+            x: list_area.x,
+            y,
+            width: list_area.width,
+            height: 1,
+        };
+        app.hit_areas.channel_rects.push((ch.clone(), row_rect));
+
+        let hovered = mouse_pos
+            .is_some_and(|(mx, my)| my == y && mx >= row_rect.x && mx < row_rect.right());
+        let bg = if is_active {
+            theme.bg_visual
+        } else if hovered {
+            theme.bg_hover
+        } else {
+            theme.bg_dark
+        };
+        f.buffer_mut().set_style(row_rect, Style::default().bg(bg));
+
+        let is_secondary = ch_idx > 0;
+        let show_close = is_secondary && unread == 0 && (hovered || is_active) && list_area.width >= 14;
+        let badge = if unread > 0 {
+            format!(" ({unread})")
+        } else if show_close {
+            " [x]".to_string()
+        } else {
+            String::new()
+        };
+        let badge_w = badge.width();
+        let prefix = if is_active {
+            format!("{} {} ", glyphs::accent_bar(), glyphs::filled_dot())
+        } else {
+            "  ".to_string()
+        };
+        let prefix_w = prefix.width();
+        let avail_name = (list_area.width as usize).saturating_sub(prefix_w + badge_w + 1);
+        let name_str = truncate_width(&format!("#{ch}"), avail_name);
+        let gap = (list_area.width as usize)
+            .saturating_sub(prefix_w + name_str.width() + badge_w);
+
