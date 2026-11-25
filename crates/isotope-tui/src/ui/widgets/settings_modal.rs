@@ -203,3 +203,13 @@ pub fn step_setting(app: &mut AppState, row_idx: usize, forward: bool) -> Option
     Some(msg)
 }
 
+fn format_dms(secs: u64) -> &'static str {
+    match secs {
+        0 => "Off",
+        300 => "5 min",
+        900 => "15 min",
+        1800 => "30 min",
+        _ => "Custom",
+    }
+}
+
