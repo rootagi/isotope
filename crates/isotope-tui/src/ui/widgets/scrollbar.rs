@@ -110,3 +110,47 @@ pub fn render_scrollbar(
     );
 }
 
+pub fn render_scrollbar_styled(
+    buf: &mut Buffer,
+    scrollbar_area: Option<Rect>,
+    total_lines: u16,
+    viewport_lines: u16,
+    offset: u16,
+    track_style: Style,
+    thumb_style: Style,
+) {
+    let Some(area) = scrollbar_area else { return };
+    if area.width == 0 || area.height == 0 || !needs_scrollbar(total_lines, viewport_lines) {
+        return;
+    }
+
+    let lengths = ScrollLengths {
+        content_len: total_lines as usize,
+        viewport_len: viewport_lines as usize,
+    };
+    let scrollbar = ScrollBar::vertical(lengths).offset(offset as usize);
+
+    let core_area = CoreRect {
+        x: area.x,
+        y: area.y,
+        width: area.width,
+        height: area.height,
+    };
+    let mut scratch = CoreBuffer::empty(core_area);
+    (&scrollbar).render(core_area, &mut scratch);
+
+    let thumb_fill = thumb_fill_style(thumb_style);
+    for row in 0..area.height {
+        let x = area.x;
+        let y = area.y + row;
+        let Some(src) = scratch.cell((x, y)) else { continue };
+        let Some(dst) = buf.cell_mut((x, y)) else { continue };
+        if src.symbol() == " " {
+            dst.set_symbol(" ");
+            dst.set_style(track_style);
+        } else {
+            dst.set_symbol("\u{2588}");
+            dst.set_style(thumb_fill);
+        }
+    }
+}
