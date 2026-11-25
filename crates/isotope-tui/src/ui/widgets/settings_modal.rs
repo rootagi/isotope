@@ -87,3 +87,119 @@ impl SettingRow {
     }
 }
 
+pub fn step_setting(app: &mut AppState, row_idx: usize, forward: bool) -> Option<String> {
+    let row = *SettingRow::ALL.get(row_idx)?;
+    let msg = match row {
+        SettingRow::Theme => {
+            app.settings.theme_kind = if forward {
+                app.settings.theme_kind.next()
+            } else {
+                app.settings.theme_kind.prev()
+            };
+            app.theme = app.settings.theme_kind.resolve();
+            format!("Theme: {}", app.settings.theme_kind.display_name())
+        }
+        SettingRow::TextReveal => {
+            app.settings.reveal_mode = if forward {
+                app.settings.reveal_mode.next()
+            } else {
+                app.settings.reveal_mode.prev()
+            };
+            format!("Text Reveal: {}", app.settings.reveal_mode.display_name())
+        }
+        SettingRow::Sidebar => {
+            app.settings.sidebar_mode = if forward {
+                app.settings.sidebar_mode.next()
+            } else {
+                app.settings.sidebar_mode.prev()
+            };
+            format!("Sidebar: {}", app.settings.sidebar_mode.display_name())
+        }
+        SettingRow::CompactMode => {
+            app.settings.compact_mode = !app.settings.compact_mode;
+            format!(
+                "Compact Mode: {}",
+                if app.settings.compact_mode { "On" } else { "Off" }
+            )
+        }
+        SettingRow::Timestamps => {
+            app.settings.show_timestamps = !app.settings.show_timestamps;
+            format!(
+                "Timestamps: {}",
+                if app.settings.show_timestamps { "On" } else { "Off" }
+            )
+        }
+        SettingRow::LogoRendering => {
+            app.settings.graphics_mode = if forward {
+                app.settings.graphics_mode.next()
+            } else {
+                app.settings.graphics_mode.prev()
+            };
+            app.graphics_mode = app.settings.graphics_mode;
+            format!("Logo Rendering: {}", app.settings.graphics_mode.label())
+        }
+        SettingRow::AutoCopySelect => {
+            app.settings.auto_copy_select = !app.settings.auto_copy_select;
+            format!(
+                "Drag-Select Auto-Copy: {}",
+                if app.settings.auto_copy_select { "On" } else { "Off" }
+            )
+        }
+        SettingRow::TranscriptLogging => {
+            app.settings.transcript_logging = !app.settings.transcript_logging;
+            app.transcript_logging = app.settings.transcript_logging;
+            format!(
+                "Encrypted Local Transcripts: {}",
+                if app.settings.transcript_logging { "On" } else { "Off" }
+            )
+        }
+        SettingRow::RenderHud => {
+            let next = !(app.settings.show_fps_hud || app.show_fps_hud);
+            app.settings.show_fps_hud = next;
+            app.show_fps_hud = next;
+            format!("Render Telemetry HUD: {}", if next { "On" } else { "Off" })
+        }
+        SettingRow::PanicConfirm => {
+            app.settings.panic_double_press = !app.settings.panic_double_press;
+            format!(
+                "Ctrl+X Panic: {}",
+                if app.settings.panic_double_press {
+                    "Double-Press Confirm"
+                } else {
+                    "Instant Shred"
+                }
+            )
+        }
+        SettingRow::CoverTraffic => {
+            app.settings.cover_traffic = !app.settings.cover_traffic;
+            format!(
+                "Cover Traffic: {}",
+                if app.settings.cover_traffic { "Enabled" } else { "Paused" }
+            )
+        }
+        SettingRow::DeadManTimeout => {
+            let presets: &[u64] = &[300, 900, 1800, 0];
+            let pos = presets
+                .iter()
+                .position(|&v| v == app.settings.dead_man_secs)
+                .unwrap_or(0);
+            let next_pos = if forward {
+                (pos + 1) % presets.len()
+            } else {
+                (pos + presets.len() - 1) % presets.len()
+            };
+            app.settings.dead_man_secs = presets[next_pos];
+            format!("Dead Man's Switch: {}", format_dms(app.settings.dead_man_secs))
+        }
+        SettingRow::MouseCapture => {
+            app.settings.mouse_capture = !app.settings.mouse_capture;
+            app.mouse_capture_dirty = true;
+            format!(
+                "Mouse Capture: {}",
+                if app.settings.mouse_capture { "On" } else { "Off" }
+            )
+        }
+    };
+    Some(msg)
+}
+
