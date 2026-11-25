@@ -14,3 +14,15 @@ use unicode_width::UnicodeWidthStr;
 use crate::ui::theme::Theme;
 use crate::ui::widgets::modal_window::{render_modal_window, ModalHitAreas};
 
+/// Exact screen hitboxes for the clickable inline action pills on a selected message.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SelectionPillHits {
+    pub copy_pill: Option<Rect>,
+    pub reply_pill: Option<Rect>,
+    pub pin_pill: Option<Rect>,
+    pub inspect_pill: Option<Rect>,
+    pub accept_pill: Option<Rect>,
+    pub edit_pill: Option<Rect>,
+    pub delete_pill: Option<Rect>,
+}
+
