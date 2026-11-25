@@ -213,3 +213,31 @@ fn format_dms(secs: u64) -> &'static str {
     }
 }
 
+fn current_value(app: &AppState, row: SettingRow) -> String {
+    match row {
+        SettingRow::Theme => app.settings.theme_kind.display_name().to_string(),
+        SettingRow::TextReveal => app.settings.reveal_mode.display_name().to_string(),
+        SettingRow::Sidebar => match app.settings.sidebar_mode {
+            SidebarMode::Auto => "Auto".to_string(),
+            SidebarMode::Shown => "Shown".to_string(),
+            SidebarMode::Hidden => "Hidden".to_string(),
+        },
+        SettingRow::CompactMode => if app.settings.compact_mode { "On" } else { "Off" }.to_string(),
+        SettingRow::Timestamps => if app.settings.show_timestamps { "On" } else { "Off" }.to_string(),
+        SettingRow::LogoRendering => app.settings.graphics_mode.label().to_string(),
+        SettingRow::AutoCopySelect => if app.settings.auto_copy_select { "On" } else { "Off" }.to_string(),
+        SettingRow::TranscriptLogging => if app.settings.transcript_logging || app.transcript_logging { "On" } else { "Off" }.to_string(),
+        SettingRow::RenderHud => if app.settings.show_fps_hud || app.show_fps_hud { "On" } else { "Off" }.to_string(),
+        SettingRow::PanicConfirm => {
+            if app.settings.panic_double_press {
+                "Double-Press".to_string()
+            } else {
+                "Instant".to_string()
+            }
+        }
+        SettingRow::CoverTraffic => if app.settings.cover_traffic { "On" } else { "Off" }.to_string(),
+        SettingRow::DeadManTimeout => format_dms(app.settings.dead_man_secs).to_string(),
+        SettingRow::MouseCapture => if app.settings.mouse_capture { "On" } else { "Off" }.to_string(),
+    }
+}
+
