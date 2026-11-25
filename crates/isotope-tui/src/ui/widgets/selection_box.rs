@@ -148,3 +148,60 @@ pub fn render_selection_box_overlay(
     hits
 }
 
+/// Full-screen `preview_overlay` modal for inspecting long messages, syntax-highlighted code,
+/// ring-signature proofs, or E2EE verification details (`[↗ Inspect]`).
+pub fn render_message_inspect_modal(
+    title: &str,
+    sender: &str,
+    meta: &str,
+    body: &str,
+    scroll: u16,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+) -> ModalHitAreas {
+    let Some(frame) = render_modal_window(
+        buf,
+        area,
+        title,
+        &[("↑↓/PgUp/PgDn", "scroll"), ("C", "copy raw"), ("Esc", "close")],
+        84,
+        82,
+        theme,
+    ) else {
+        return ModalHitAreas::default();
+    };
+    let inner = frame.content;
+    let hit = frame.hits;
+
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(2), Constraint::Min(6)])
+        .split(inner);
+
+    Paragraph::new(Line::from(vec![
+        Span::styled(
+            format!(" {sender} "),
+            Style::default()
+                .fg(theme.accent_self)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(format!(" ·  {meta}"), Style::default().fg(theme.gray)),
+    ]))
+    .render(rows[0], buf);
+
+    // Render full Markdown / LaTeX / GFM tables / Mermaid via `isotope-markdown`!
+    let syntect = isotope_markdown::Syntect::default_dark();
+    let (rendered, _) = isotope_markdown::render_markdown_ratatui_full(
+        body,
+        theme.to_markdown_style(),
+        true,
+        Some(syntect),
+    );
+    Paragraph::new(rendered.lines)
+        .scroll((scroll, 0))
+        .wrap(Wrap { trim: false })
+        .render(rows[1], buf);
+
+    hit
+}
