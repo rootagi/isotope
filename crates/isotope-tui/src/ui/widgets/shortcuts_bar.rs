@@ -17,3 +17,19 @@ pub enum PendingConfirmKind {
     PanicNuke,
 }
 
+impl PendingConfirmKind {
+    pub fn key_display(self) -> &'static str {
+        match self {
+            Self::Quit => "Ctrl+C",
+            Self::PanicNuke => "Ctrl+X",
+        }
+    }
+
+    pub fn prompt(self) -> &'static str {
+        match self {
+            Self::Quit => "press again to safely quit",
+            Self::PanicNuke => "press again to SHRED ALL DATA & broadcast duress",
+        }
+    }
+}
+
