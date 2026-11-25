@@ -396,3 +396,106 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) {
             let gap = (list_area.width as usize)
                 .saturating_sub(prefix_w + name_display.width() + badge_w);
 
+            let mut spans = vec![
+                Span::styled(
+                    rail,
+                    Style::default()
+                        .fg(if is_active { theme.accent_dm } else { theme.gray_dim })
+                        .bg(bg)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(format!("{dot} "), Style::default().fg(dot_color).bg(bg)),
+                Span::styled(
+                    name_display,
+                    Style::default()
+                        .fg(if is_active || hovered || unread > 0 {
+                            theme.text_primary
+                        } else if is_online {
+                            theme.text_secondary
+                        } else {
+                            theme.gray
+                        })
+                        .bg(bg)
+                        .add_modifier(if is_active || unread > 0 {
+                            Modifier::BOLD
+                        } else {
+                            Modifier::empty()
+                        }),
+                ),
+            ];
+            if gap > 0 && !badge.is_empty() {
+                spans.push(Span::styled(" ".repeat(gap), Style::default().bg(bg)));
+            }
+            if !badge.is_empty() {
+                spans.push(Span::styled(
+                    badge,
+                    Style::default()
+                        .fg(theme.accent_warning)
+                        .bg(bg)
+                        .add_modifier(Modifier::BOLD),
+                ));
+            }
+            f.buffer_mut()
+                .set_line(row_rect.x, y, &Line::from(spans), row_rect.width);
+            y += 1;
+        }
+    }
+
+    // 4. Compact Bottom Cipher Footer
+    let foot = chunks[3];
+    let enc_color = if app.encryption_level.contains("KYBER") {
+        theme.accent_quantum
+    } else {
+        theme.accent_warning
+    };
+    let mut fy = foot.y;
+    if fy < foot.bottom() {
+        f.buffer_mut().set_string(
+            foot.x,
+            fy,
+            "─".repeat(foot.width as usize),
+            Style::default().fg(theme.bg_highlight).bg(theme.bg_dark),
+        );
+        fy += 1;
+    }
+    if fy < foot.bottom() {
+        let line = Line::from(vec![
+            Span::styled("CIPHER ", Style::default().fg(theme.gray_dim).bg(theme.bg_dark)),
+            Span::styled(
+                truncate_width(&app.encryption_level, foot.width.saturating_sub(7) as usize),
+                Style::default()
+                    .fg(enc_color)
+                    .bg(theme.bg_dark)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ]);
+        f.buffer_mut().set_line(foot.x, fy, &line, foot.width);
+        fy += 1;
+    }
+    if fy < foot.bottom() {
+        let used = REKEY_MESSAGE_THRESHOLD.saturating_sub(app.dashboard_state.msgs_until_rekey);
+        let line = Line::from(vec![
+            Span::styled("EPOCH  ", Style::default().fg(theme.gray_dim).bg(theme.bg_dark)),
+            Span::styled(
+                format!("#{} ({}/{})", app.dashboard_state.rekey_epoch, used, REKEY_MESSAGE_THRESHOLD),
+                Style::default().fg(theme.gray_bright).bg(theme.bg_dark),
+            ),
+        ]);
+        f.buffer_mut().set_line(foot.x, fy, &line, foot.width);
+        fy += 1;
+    }
+    if fy < foot.bottom() {
+        let line = Line::from(vec![
+            Span::styled("ID     ", Style::default().fg(theme.gray_dim).bg(theme.bg_dark)),
+            Span::styled(
+                truncate_width(&app.identity_fp, foot.width.saturating_sub(7) as usize),
+                Style::default().fg(theme.gray_bright).bg(theme.bg_dark),
+            ),
+        ]);
+        f.buffer_mut().set_line(foot.x, fy, &line, foot.width);
+    }
+
+    if app.focus != Focus::Sidebar && foot.height > 1 {
+        recede_area(f.buffer_mut(), foot, theme.bg_dark, 0.80);
+    }
+}
