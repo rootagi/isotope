@@ -14,3 +14,5 @@ use crate::ui::glyphs;
 use crate::ui::widgets::modal_window::{render_modal_window, ModalHitAreas};
 use crate::ui::widgets::scrollbar::render_scrollbar_styled;
 
+pub const SETTINGS_COUNT: usize = 13;
+
