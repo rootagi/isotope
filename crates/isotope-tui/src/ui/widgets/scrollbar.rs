@@ -79,3 +79,34 @@ fn thumb_fill_style(thumb_style: Style) -> Style {
     }
 }
 
+pub fn render_scrollbar(
+    buf: &mut Buffer,
+    scrollbar_area: Option<Rect>,
+    total_lines: u16,
+    viewport_lines: u16,
+    offset: u16,
+    is_following: bool,
+    theme: &Theme,
+) {
+    let (track_style, thumb_style) = if is_following {
+        (
+            Style::new().bg(theme.scrollbar_bg),
+            Style::new().fg(theme.scrollbar_fg).bg(theme.scrollbar_bg),
+        )
+    } else {
+        (
+            Style::new().bg(theme.bg_highlight),
+            Style::new().fg(theme.gray_bright).bg(theme.bg_highlight),
+        )
+    };
+    render_scrollbar_styled(
+        buf,
+        scrollbar_area,
+        total_lines,
+        viewport_lines,
+        offset,
+        track_style,
+        thumb_style,
+    );
+}
+
