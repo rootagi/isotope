@@ -344,3 +344,55 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) {
             let is_online = app.peers.iter().any(|p| p == peer);
             let is_typing = typing_set.contains(peer);
 
+            let row_rect = Rect {
+                x: list_area.x,
+                y,
+                width: list_area.width,
+                height: 1,
+            };
+            app.hit_areas.dm_rects.push((peer.clone(), row_rect));
+            app.hit_areas.peer_rects.push((peer.clone(), row_rect));
+
+            let hovered = mouse_pos
+                .is_some_and(|(mx, my)| my == y && mx >= row_rect.x && mx < row_rect.right());
+            let bg = if is_active {
+                theme.bg_visual
+            } else if hovered {
+                theme.bg_hover
+            } else {
+                theme.bg_dark
+            };
+            f.buffer_mut().set_style(row_rect, Style::default().bg(bg));
+
+            let dot = if is_typing {
+                spin
+            } else if is_online {
+                glyphs::filled_dot()
+            } else {
+                glyphs::hollow_dot()
+            };
+            let dot_color = if is_typing {
+                theme.accent_warning
+            } else if is_online {
+                theme.accent_success
+            } else {
+                theme.gray_dim
+            };
+
+            let rail = if is_active {
+                format!("{} ", glyphs::accent_bar())
+            } else {
+                "  ".to_string()
+            };
+            let badge = if unread > 0 {
+                format!(" ({unread})")
+            } else {
+                String::new()
+            };
+            let badge_w = badge.width();
+            let prefix_w = rail.width() + dot.width() + 1;
+            let avail_name = (list_area.width as usize).saturating_sub(prefix_w + badge_w + 1);
+            let name_display = truncate_width(&format!("@{peer}"), avail_name);
+            let gap = (list_area.width as usize)
+                .saturating_sub(prefix_w + name_display.width() + badge_w);
+
