@@ -236,3 +236,63 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) {
         let gap = (list_area.width as usize)
             .saturating_sub(prefix_w + name_str.width() + badge_w);
 
+        let mut spans = vec![
+            Span::styled(
+                prefix,
+                Style::default()
+                    .fg(if is_active {
+                        theme.accent_self
+                    } else {
+                        theme.gray_dim
+                    })
+                    .bg(bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                name_str,
+                Style::default()
+                    .fg(if is_active || hovered || unread > 0 {
+                        theme.text_primary
+                    } else {
+                        theme.text_secondary
+                    })
+                    .bg(bg)
+                    .add_modifier(if is_active || unread > 0 {
+                        Modifier::BOLD
+                    } else {
+                        Modifier::empty()
+                    }),
+            ),
+        ];
+        if gap > 0 && !badge.is_empty() {
+            spans.push(Span::styled(" ".repeat(gap), Style::default().bg(bg)));
+        }
+        if unread > 0 {
+            spans.push(Span::styled(
+                badge,
+                Style::default()
+                    .fg(theme.accent_warning)
+                    .bg(bg)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        } else if show_close {
+            let close_w = 3u16; // `[x]`
+            let close_rect = Rect {
+                x: row_rect.right().saturating_sub(close_w),
+                y,
+                width: close_w,
+                height: 1,
+            };
+            let close_hov = mouse_pos
+                .is_some_and(|(mx, my)| my == y && mx >= close_rect.x && mx < close_rect.right());
+            app.hit_areas.channel_close_rects.push((ch.clone(), close_rect));
+            spans.push(Span::styled(" ", Style::default().bg(bg)));
+            spans.push(Span::styled(
+                "[x]",
+                Style::default()
+                    .fg(if close_hov { theme.accent_error } else { theme.gray })
+                    .bg(bg)
+                    .add_modifier(if close_hov { Modifier::BOLD } else { Modifier::empty() }),
+            ));
+        }
+
