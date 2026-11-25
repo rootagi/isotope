@@ -241,3 +241,137 @@ fn current_value(app: &AppState, row: SettingRow) -> String {
     }
 }
 
+pub fn draw(buf: &mut Buffer, full_area: Rect, app: &mut AppState) -> ModalHitAreas {
+    let theme = app.theme;
+    let footer = &[
+        ("↑/↓", "select"),
+        ("←/→ / Enter", "change"),
+        ("Esc", "close"),
+    ];
+
+    let Some(frame) = render_modal_window(buf, full_area, "Settings & Options (Ctrl+,)", footer, 70, 78, &theme) else {
+        return ModalHitAreas::default();
+    };
+
+    let content = frame.content;
+    if content.height < 5 || content.width < 24 {
+        return frame.hits;
+    }
+
+    let sel = app.settings_selected.min(SettingRow::ALL.len() - 1);
+    let list_h = content.height.saturating_sub(4).max(1) as usize;
+    let total = SettingRow::ALL.len();
+    let needs_sb = total > list_h;
+    let scroll = if total <= list_h {
+        0
+    } else {
+        sel.saturating_sub(list_h / 2).min(total.saturating_sub(list_h))
+    };
+    let row_w = if needs_sb {
+        content.width.saturating_sub(2)
+    } else {
+        content.width
+    };
+
+    app.settings_row_rects = vec![Rect::default(); total];
+
+    for (vis_idx, idx) in (scroll..total).take(list_h).enumerate() {
+        let row = SettingRow::ALL[idx];
+        let y = content.y + vis_idx as u16;
+        let is_sel = idx == sel;
+        let row_rect = Rect {
+            x: content.x,
+            y,
+            width: row_w,
+            height: 1,
+        };
+        app.settings_row_rects[idx] = row_rect;
+
+        let bg = if is_sel { theme.bg_visual } else { theme.bg_base };
+        buf.set_style(row_rect, Style::default().bg(bg));
+
+        let marker = if is_sel {
+            Span::styled(
+                format!("{} ", glyphs::selection_bar()),
+                Style::default()
+                    .fg(theme.accent_self)
+                    .bg(bg)
+                    .add_modifier(Modifier::BOLD),
+            )
+        } else {
+            Span::styled("  ", Style::default().bg(bg))
+        };
+
+        let label_style = if is_sel {
+            Style::default()
+                .fg(theme.text_primary)
+                .bg(bg)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(theme.text_secondary).bg(bg)
+        };
+
+        let val_str = format!("‹ {} ›", current_value(app, row));
+        let val_style = Style::default()
+            .fg(if is_sel { theme.accent_self } else { theme.accent_quantum })
+            .bg(bg)
+            .add_modifier(if is_sel { Modifier::BOLD } else { Modifier::empty() });
+
+        let label = row.label();
+        let used = 2 + label.width() + val_str.width();
+        let gap = (row_w as usize).saturating_sub(used);
+
+        let line = Line::from(vec![
+            marker,
+            Span::styled(label, label_style),
+            Span::styled(" ".repeat(gap), Style::default().bg(bg)),
+            Span::styled(val_str, val_style),
+        ]);
+        buf.set_line(content.x, y, &line, row_w);
+    }
+
+    if needs_sb {
+        let sb_area = Rect {
+            x: content.right().saturating_sub(1),
+            y: content.y,
+            width: 1,
+            height: list_h as u16,
+        };
+        render_scrollbar_styled(
+            buf,
+            Some(sb_area),
+            total as u16,
+            list_h as u16,
+            scroll as u16,
+            Style::default().bg(theme.bg_dark),
+            Style::default().fg(theme.gray_bright).bg(theme.bg_dark),
+        );
+    }
+
+    // Bottom description card for currently highlighted setting
+    let desc_y = content.bottom().saturating_sub(3);
+    if desc_y > content.y + 1 {
+        let rule = "─".repeat(content.width as usize);
+        buf.set_string(
+            content.x,
+            desc_y,
+            &rule,
+            Style::default().fg(theme.bg_highlight).bg(theme.bg_base),
+        );
+        let desc = SettingRow::ALL[sel].description();
+        let wrapped = textwrap::wrap(desc, content.width as usize);
+        for (i, l) in wrapped.iter().take(2).enumerate() {
+            buf.set_span(
+                content.x,
+                desc_y + 1 + i as u16,
+                &Span::styled(
+                    l.as_ref(),
+                    Style::default().fg(theme.gray).bg(theme.bg_base),
+                ),
+                content.width,
+            );
+        }
+    }
+
+    frame.hits
+}
