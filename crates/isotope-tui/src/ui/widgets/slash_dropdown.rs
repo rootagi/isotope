@@ -634,3 +634,37 @@ fn find_trailing_mention(input: &str) -> Option<(usize, &str)> {
     Some((token_start, query))
 }
 
+fn build_highlighted_spans(
+    text: &str,
+    indices: &[usize],
+    normal: Style,
+    matched: Style,
+) -> Vec<Span<'static>> {
+    if indices.is_empty() {
+        return vec![Span::styled(text.to_string(), normal)];
+    }
+    let mut spans = Vec::new();
+    let mut run = String::new();
+    let mut run_is_match = false;
+    for (i, ch) in text.chars().enumerate() {
+        let is_m = indices.contains(&i);
+        if i == 0 {
+            run_is_match = is_m;
+            run.push(ch);
+        } else if is_m == run_is_match {
+            run.push(ch);
+        } else {
+            spans.push(Span::styled(
+                std::mem::take(&mut run),
+                if run_is_match { matched } else { normal },
+            ));
+            run_is_match = is_m;
+            run.push(ch);
+        }
+    }
+    if !run.is_empty() {
+        spans.push(Span::styled(run, if run_is_match { matched } else { normal }));
+    }
+    spans
+}
+
