@@ -174,3 +174,63 @@ pub fn draw_top_bar(f: &mut Frame, app: &mut AppState, area: Rect) {
             );
             cx += ew;
 
+            buf.set_span(cx, area.y, &Span::styled(" · ", sep_style), 3);
+            cx += 3;
+        }
+
+        let mw = mode_str.width() as u16;
+        buf.set_span(
+            cx,
+            area.y,
+            &Span::styled(
+                mode_str,
+                Style::default()
+                    .fg(if app.is_direct_mode || app.is_demo_mode {
+                        theme.accent_warning
+                    } else {
+                        theme.accent_success
+                    })
+                    .bg(bar_bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            mw,
+        );
+        cx += mw;
+
+        buf.set_span(cx, area.y, &Span::styled(" · ", sep_style), 3);
+        cx += 3;
+
+        // Clickable `[Ctrl+K]` Quick Switcher button
+        let pw = palette_lbl.width() as u16;
+        let pal_rect = Rect {
+            x: cx,
+            y: area.y,
+            width: pw,
+            height: 1,
+        };
+        app.hit_areas.palette_btn = Some(pal_rect);
+        let pal_hov = app.mouse_pos.is_some_and(|(mx, my)| {
+            my == area.y && mx >= pal_rect.x && mx < pal_rect.right()
+        });
+        buf.set_span(
+            cx,
+            area.y,
+            &Span::styled(
+                palette_lbl,
+                Style::default()
+                    .fg(if pal_hov {
+                        theme.bg_base
+                    } else {
+                        theme.text_secondary
+                    })
+                    .bg(if pal_hov {
+                        theme.accent_self
+                    } else {
+                        theme.bg_highlight
+                    })
+                    .add_modifier(Modifier::BOLD),
+            ),
+            pw,
+        );
+        cx += pw;
+
