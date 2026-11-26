@@ -114,3 +114,63 @@ pub fn draw_top_bar(f: &mut Frame, app: &mut AppState, area: Rect) {
     let room_str = app.active_target.display_name();
     let palette_lbl = "[Ctrl+K]";
 
+    // Decide whether we have room for full right metadata or compact metadata
+    let full_badge = format!(
+        "{} · {} · {} · {} · {} ",
+        room_str, app.encryption_level, mode_str, palette_lbl, time_str
+    );
+    let compact_badge = format!("{} · {} · {} ", mode_str, palette_lbl, time_str);
+
+    let use_full = (full_badge.width() as u16) + x + 2 < area.right();
+    let chosen_w = if use_full {
+        full_badge.width() as u16
+    } else {
+        compact_badge.width() as u16
+    };
+
+    if chosen_w + x + 1 < area.right() {
+        let mut cx = area.right().saturating_sub(chosen_w);
+        let sep_style = Style::default().fg(theme.gray_dim).bg(bar_bg);
+
+        if use_full {
+            let room_color = if app.active_target.is_direct() {
+                theme.accent_dm
+            } else {
+                theme.accent_self
+            };
+            let rw = room_str.width() as u16;
+            buf.set_span(
+                cx,
+                area.y,
+                &Span::styled(
+                    &room_str,
+                    Style::default()
+                        .fg(room_color)
+                        .bg(bar_bg)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                rw,
+            );
+            cx += rw;
+
+            buf.set_span(cx, area.y, &Span::styled(" · ", sep_style), 3);
+            cx += 3;
+
+            let ew = app.encryption_level.width() as u16;
+            buf.set_span(
+                cx,
+                area.y,
+                &Span::styled(
+                    app.encryption_level.as_str(),
+                    Style::default()
+                        .fg(if app.encryption_level.contains("KYBER") {
+                            theme.accent_quantum
+                        } else {
+                            theme.accent_warning
+                        })
+                        .bg(bar_bg),
+                ),
+                ew,
+            );
+            cx += ew;
+
