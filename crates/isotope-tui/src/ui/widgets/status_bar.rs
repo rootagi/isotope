@@ -59,3 +59,58 @@ pub fn draw_top_bar(f: &mut Frame, app: &mut AppState, area: Rect) {
         }
     }
 
+    // 2. Clickable Workspace Tabs
+    let total_unread: usize = app.unread_counts.values().sum();
+    let comms_lbl = if total_unread > 0 && app.current_tab != Tab::Comms {
+        format!(" 1 COMMS ({}) ", total_unread)
+    } else {
+        " 1 COMMS ".to_string()
+    };
+    let tabs: [(Tab, &str); 3] = [
+        (Tab::Comms, comms_lbl.as_str()),
+        (Tab::Vault, " 2 VAULT "),
+        (Tab::Intel, " 3 INTEL "),
+    ];
+    for (idx, (tab, label)) in tabs.iter().enumerate() {
+        let active = app.current_tab == *tab;
+        let w = label.width() as u16;
+        if x + w >= area.right() {
+            break;
+        }
+        let rect = Rect {
+            x,
+            y: area.y,
+            width: w,
+            height: 1,
+        };
+        app.hit_areas.tab_rects[idx] = (*tab, rect);
+
+        let hovered = app
+            .mouse_pos
+            .is_some_and(|(mx, my)| my == area.y && mx >= rect.x && mx < rect.right());
+        let style = if active {
+            Style::default()
+                .fg(theme.text_primary)
+                .bg(theme.bg_visual)
+                .add_modifier(Modifier::BOLD)
+        } else if hovered {
+            Style::default().fg(theme.text_primary).bg(theme.bg_hover)
+        } else {
+            Style::default().fg(theme.gray).bg(bar_bg)
+        };
+        buf.set_span(x, area.y, &Span::styled(*label, style), w);
+        x += w + 1;
+    }
+
+    // 3. Right-aligned Room Breadcrumb · Cipher · Transport · [Ctrl+K] · Clock
+    let time_str = Local::now().format("%H:%M").to_string();
+    let mode_str = if app.is_demo_mode {
+        "DEMO"
+    } else if app.is_direct_mode {
+        "DIRECT"
+    } else {
+        "TOR"
+    };
+    let room_str = app.active_target.display_name();
+    let palette_lbl = "[Ctrl+K]";
+
