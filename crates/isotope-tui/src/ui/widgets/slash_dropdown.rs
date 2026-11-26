@@ -614,3 +614,23 @@ impl SlashDropdownState {
     }
 }
 
+/// Detect a trailing `@mention` token at the end of `input` (e.g. `"hey @gh"` -> `Some((4, "gh"))`,
+/// `"@"` -> `Some((0, ""))`). Ignores email-like tokens where `@` is preceded by an alphanumeric char.
+fn find_trailing_mention(input: &str) -> Option<(usize, &str)> {
+    if input.is_empty() {
+        return None;
+    }
+    let last_ws = input.rfind(|c: char| c.is_whitespace());
+    let token_start = match last_ws {
+        Some(idx) => idx + input[idx..].chars().next().map(|c| c.len_utf8()).unwrap_or(1),
+        None => 0,
+    };
+    let token = &input[token_start..];
+    let query = token.strip_prefix('@')?;
+    // Stop triggering if the user already inserted another `@` inside the token
+    if query.contains('@') {
+        return None;
+    }
+    Some((token_start, query))
+}
+
