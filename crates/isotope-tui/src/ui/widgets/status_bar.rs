@@ -234,3 +234,18 @@ pub fn draw_top_bar(f: &mut Frame, app: &mut AppState, area: Rect) {
         );
         cx += pw;
 
+        buf.set_span(cx, area.y, &Span::styled(" · ", sep_style), 3);
+        cx += 3;
+
+        let tw = time_str.width() as u16;
+        buf.set_span(
+            cx,
+            area.y,
+            &Span::styled(
+                time_str.as_str(),
+                Style::default().fg(theme.gray_bright).bg(bar_bg),
+            ),
+            tw,
+        );
+    }
+}
