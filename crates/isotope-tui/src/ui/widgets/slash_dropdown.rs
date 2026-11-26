@@ -30,3 +30,11 @@ const USER_ARG_COMMANDS: &[(&str, bool)] = &[
     ("/ban ", false),    // /ban <user>
 ];
 
+#[derive(Debug, Clone)]
+pub struct SlashCommandDef {
+    pub command: &'static str,
+    pub insert: &'static str,
+    pub description: &'static str,
+    pub category: &'static str,
+}
+
