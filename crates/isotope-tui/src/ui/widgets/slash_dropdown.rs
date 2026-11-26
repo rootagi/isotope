@@ -71,3 +71,9 @@ pub const SLASH_COMMANDS: &[SlashCommandDef] = &[
     SlashCommandDef { command: "/quit", insert: "/quit", description: "Safely disconnect and exit ISOTOPE", category: "system" },
 ];
 
+#[derive(Debug, Clone)]
+pub struct SlashMatch {
+    pub def: &'static SlashCommandDef,
+    pub indices: Vec<usize>,
+}
+
