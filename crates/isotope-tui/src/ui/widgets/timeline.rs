@@ -9,3 +9,12 @@ use ratatui::style::{Modifier, Style};
 
 use crate::ui::theme::Theme;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimelineMarkerKind {
+    Standard,
+    Pinned,
+    AnonRing,
+    FileOffer,
+    Alert,
+}
+
