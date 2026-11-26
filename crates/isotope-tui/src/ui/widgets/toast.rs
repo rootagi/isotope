@@ -42,3 +42,29 @@ impl Toast {
     }
 }
 
+pub fn render_toast(buf: &mut Buffer, area: Rect, toast: &Toast, anchor_rect: Rect, theme: &Theme) {
+    if area.width < 12 || area.height < 2 {
+        return;
+    }
+    let max_body = (area.width as usize).saturating_sub(6);
+    let body = truncate_width(&toast.message, max_body);
+    let pill = format!(" {} ", body);
+    let w = pill.width() as u16;
+
+    let y = anchor_rect.y.saturating_sub(1).max(area.y);
+    let x = anchor_rect.right().saturating_sub(w + 1).max(area.x);
+
+    let fg = match toast.level {
+        ToastLevel::Info => theme.accent_self,
+        ToastLevel::Success => theme.accent_success,
+        ToastLevel::Warning => theme.accent_warning,
+        ToastLevel::Error => theme.accent_error,
+    };
+
+    let style = Style::default()
+        .fg(fg)
+        .bg(theme.bg_highlight)
+        .add_modifier(Modifier::BOLD);
+
+    buf.set_span(x, y, &Span::styled(pill, style), w.min(area.right().saturating_sub(x)));
+}
