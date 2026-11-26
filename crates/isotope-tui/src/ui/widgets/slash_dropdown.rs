@@ -77,3 +77,10 @@ pub struct SlashMatch {
     pub indices: Vec<usize>,
 }
 
+#[derive(Debug, Clone)]
+pub struct PeerMatch {
+    pub username: String,
+    pub online: bool,
+    pub indices: Vec<usize>,
+}
+
