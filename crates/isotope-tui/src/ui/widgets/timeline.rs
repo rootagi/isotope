@@ -18,3 +18,9 @@ pub enum TimelineMarkerKind {
     Alert,
 }
 
+#[derive(Debug, Clone)]
+pub struct TimelineTick {
+    pub message_idx: usize,
+    pub kind: TimelineMarkerKind,
+}
+
