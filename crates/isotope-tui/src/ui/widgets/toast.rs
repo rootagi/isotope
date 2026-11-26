@@ -28,3 +28,17 @@ pub struct Toast {
     pub expires_at: Instant,
 }
 
+impl Toast {
+    pub fn new(message: impl Into<String>, level: ToastLevel, ttl: Duration) -> Self {
+        Self {
+            message: message.into(),
+            level,
+            expires_at: Instant::now() + ttl,
+        }
+    }
+
+    pub fn is_expired(&self) -> bool {
+        Instant::now() >= self.expires_at
+    }
+}
+
