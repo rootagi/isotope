@@ -21,3 +21,10 @@ pub enum ToastLevel {
     Error,
 }
 
+#[derive(Debug, Clone)]
+pub struct Toast {
+    pub message: String,
+    pub level: ToastLevel,
+    pub expires_at: Instant,
+}
+
