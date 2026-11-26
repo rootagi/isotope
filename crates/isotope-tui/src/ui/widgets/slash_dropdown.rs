@@ -21,3 +21,12 @@ use crate::ui::widgets::scrollbar::render_scrollbar_styled;
 
 pub const MAX_DROPDOWN_ROWS: usize = 8;
 
+/// Commands whose first argument is a room username (triggers automatic scrollable peer list).
+const USER_ARG_COMMANDS: &[(&str, bool)] = &[
+    ("/msg ", true),     // /msg <user> <text>  -> append space so user types message immediately
+    ("/ttl ", true),     // /ttl <user> <sec> <text>
+    ("/verify ", false), // /verify <user>
+    ("/kick ", false),   // /kick <user>
+    ("/ban ", false),    // /ban <user>
+];
+
