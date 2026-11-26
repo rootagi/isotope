@@ -84,3 +84,16 @@ pub struct PeerMatch {
     pub indices: Vec<usize>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum DropdownMode {
+    #[default]
+    SlashCommand,
+    CommandUserArg {
+        cmd_prefix: String,
+        append_space: bool,
+    },
+    Mention {
+        at_byte_start: usize,
+    },
+}
+
