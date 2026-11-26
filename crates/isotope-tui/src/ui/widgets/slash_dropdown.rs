@@ -668,3 +668,24 @@ fn build_highlighted_spans(
     spans
 }
 
+pub fn truncate_width(s: &str, max_w: usize) -> String {
+    if max_w == 0 {
+        return String::new();
+    }
+    if s.width() <= max_w {
+        return s.to_string();
+    }
+    let mut out = String::new();
+    let mut w = 0usize;
+    let target = max_w.saturating_sub(1);
+    for ch in s.chars() {
+        let cw = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0);
+        if w + cw > target {
+            break;
+        }
+        out.push(ch);
+        w += cw;
+    }
+    out.push('…');
+    out
+}
