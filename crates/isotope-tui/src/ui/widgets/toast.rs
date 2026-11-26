@@ -13,3 +13,11 @@ use unicode_width::UnicodeWidthStr;
 use crate::ui::theme::Theme;
 use crate::ui::widgets::slash_dropdown::truncate_width;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToastLevel {
+    Info,
+    Success,
+    Warning,
+    Error,
+}
+
