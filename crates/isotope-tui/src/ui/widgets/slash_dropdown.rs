@@ -19,3 +19,5 @@ use crate::ui::glyphs;
 use crate::ui::theme::Theme;
 use crate::ui::widgets::scrollbar::render_scrollbar_styled;
 
+pub const MAX_DROPDOWN_ROWS: usize = 8;
+
