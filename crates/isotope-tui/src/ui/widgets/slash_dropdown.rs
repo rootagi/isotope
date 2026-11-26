@@ -97,3 +97,15 @@ pub enum DropdownMode {
     },
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct SlashDropdownState {
+    pub open: bool,
+    pub mode: DropdownMode,
+    pub matches: Vec<SlashMatch>,
+    pub peer_matches: Vec<PeerMatch>,
+    pub selected: usize,
+    pub hovered: Option<usize>,
+    pub last_area: Option<Rect>,
+    pub scroll_offset: usize,
+}
+
