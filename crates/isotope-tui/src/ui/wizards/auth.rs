@@ -1,0 +1,50 @@
+//! Complete Big-Logo Interactive Client Login, Registration, Ghost Mode, Shamir Recovery,
+//! Duress Unlock, Encrypted Hub Bookmarks & Animated Handshake TUI Wizard.
+//!
+//! 100% ISOTOPE-branded (zero third-party notices inside the TUI).
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use crossterm::event::{
+    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
+};
+use crossterm::execute;
+use crossterm::terminal::{
+    disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
+};
+use ratatui::backend::CrosstermBackend;
+use ratatui::buffer::Buffer;
+use ratatui::layout::{Alignment, Constraint, Direction, Flex, Layout, Rect};
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Widget, Wrap};
+use ratatui::Terminal;
+use unicode_width::UnicodeWidthStr;
+
+use isotope_crypto::{
+    combine_shards, split_secret, validate_password, Identity, RecoveryShard, SafetyNumber,
+    TrustState, TrustStore,
+};
+use isotope_net::{parse_proxy_chain, parse_target_address};
+use isotope_vault::{
+    load_bookmarks, load_profile, load_trust_store, parse_invite_uri, save_bookmarks, save_profile,
+    save_trust_store, upsert_bookmark, HiddenVault, HubBookmark, TransportKind, VaultProfile,
+    DEFAULT_HIDDEN_VAULT_BLOCKS,
+};
+
+use crate::ui::color::blend_color;
+use crate::ui::glyphs;
+use crate::ui::selection::DragSelection;
+use crate::ui::terminal::{
+    copy_to_clipboard, probe_terminal_caps, read_from_clipboard, GraphicsMode,
+};
+use crate::ui::theme::{Theme, ThemeKind};
+use crate::ui::widgets::logo::render_logo_adaptive;
+use crate::ui::widgets::shortcuts_bar::render_shortcuts_bar;
+use crate::ui::widgets::slash_dropdown::truncate_width;
+use crate::ui::widgets::toast::{render_toast, Toast, ToastLevel};
+
