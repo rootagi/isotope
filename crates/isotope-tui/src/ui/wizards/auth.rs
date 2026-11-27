@@ -48,3 +48,24 @@ use crate::ui::widgets::shortcuts_bar::render_shortcuts_bar;
 use crate::ui::widgets::slash_dropdown::truncate_width;
 use crate::ui::widgets::toast::{render_toast, Toast, ToastLevel};
 
+/// Screen states for the Big-Logo Client Auth & Connection Wizard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AuthScreen {
+    /// Case 1A: First-time welcome (no local Vault found).
+    WelcomeFirstTime,
+    /// Case 1B: Create encrypted identity + Real & optional Duress passwords.
+    CreateIdentity,
+    /// Case 1C: Optional Shamir 3-of-5 recovery shards display after creation.
+    ShamirBackup,
+    /// Case 2A: Returning user masked password unlock (handles Real & Duress identically).
+    VaultSignIn,
+    /// Case 3: Ephemeral zero-disk Ghost session callsign picker.
+    GhostSetup,
+    /// Case 4: Shamir M-of-N recovery shard entry + new password reset.
+    ShamirRecover,
+    /// Case 2B: Saved encrypted Hub bookmarks + new `.onion` / `isotope://` / LAN connection form.
+    HubConnect,
+    /// Case 2C: Live animated Handshake & TOFU Hub Fingerprint pinning screen.
+    Connecting,
+}
+
