@@ -109,3 +109,23 @@ pub enum AuthOutcome {
     Quit,
 }
 
+/// Background Argon2id KDF & Vault operation result so the TUI stays animated instead of freezing.
+enum PendingAuthResult {
+    Created {
+        identity: Identity,
+        vault: HiddenVault,
+        profile: VaultProfile,
+        shards: Vec<String>,
+    },
+    SignedIn {
+        identity: Identity,
+        vault: Option<HiddenVault>,
+        is_duress: bool,
+        profile: VaultProfile,
+        bookmarks: Vec<HubBookmark>,
+        trust_store: TrustStore,
+    },
+    CreateError(String),
+    SignInFailed,
+}
+
