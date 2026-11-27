@@ -85,3 +85,20 @@ pub struct HandshakeStep {
     pub state: HandshakeStepState,
 }
 
+/// Resolved connection & session bundle returned once the user completes the Wizard.
+pub struct ConnectionParams {
+    pub data_dir: PathBuf,
+    pub username: String,
+    pub address: String,
+    pub peer_fingerprint: String,
+    pub channel: String,
+    pub transport: TransportKind,
+    pub cover_traffic: bool,
+    pub is_ghost: bool,
+    pub is_duress: bool,
+    pub transcript_logging: bool,
+    pub identity: Identity,
+    pub vault: Option<HiddenVault>,
+    pub trust_store: TrustStore,
+}
+
