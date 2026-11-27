@@ -471,3 +471,156 @@ fn draw_file_list_pane(f: &mut Frame, app: &mut AppState, area: Rect, draw_right
     }
 }
 
+fn draw_live_preview_pane(f: &mut Frame, app: &mut AppState, area: Rect) {
+    let theme = app.theme;
+    let buf = f.buffer_mut();
+    buf.set_style(area, Style::default().bg(theme.bg_base));
+
+    let inner = Rect {
+        x: area.x + 1,
+        y: area.y,
+        width: area.width.saturating_sub(2),
+        height: area.height,
+    };
+    if inner.width < 12 || inner.height < 4 {
+        return;
+    }
+
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(2), // Preview header + clickable `[m Mode]` `[↓ Extract]`
+            Constraint::Min(2),    // Live RAM preview body
+            Constraint::Length(1), // Zeroized RAM status strip
+        ])
+        .split(inner);
+
+    if let Some(ref prev) = app.vault_live_preview {
+        let mode_lbl = "[m Mode]";
+        let ext_lbl = "[↓ Extract]";
+        let btns_w = (mode_lbl.width() + 1 + ext_lbl.width()) as u16;
+
+        let hdr_line = Line::from(vec![
+            Span::styled(
+                truncate_width(
+                    &prev.filename,
+                    rows[0].width.saturating_sub(btns_w + 22) as usize,
+                ),
+                Style::default()
+                    .fg(theme.text_primary)
+                    .bg(theme.bg_base)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("  [{}]", prev.mode.label()),
+                Style::default()
+                    .fg(theme.accent_quantum)
+                    .bg(theme.bg_base)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("  ({})", format_bytes(prev.bytes.len() as u64)),
+                Style::default().fg(theme.gray).bg(theme.bg_base),
+            ),
+        ]);
+        buf.set_line(
+            rows[0].x,
+            rows[0].y,
+            &hdr_line,
+            rows[0].width.saturating_sub(btns_w + 1),
+        );
+
+        if rows[0].width > btns_w + 16 {
+            let mut bx = rows[0].right().saturating_sub(btns_w);
+            let mouse_pos = app.mouse_pos;
+            for (i, (lbl, is_mode)) in [(mode_lbl, true), (ext_lbl, false)].iter().enumerate() {
+                if i > 0 {
+                    bx += 1;
+                }
+                let w = lbl.width() as u16;
+                let rect = Rect {
+                    x: bx,
+                    y: rows[0].y,
+                    width: w,
+                    height: 1,
+                };
+                let hov = mouse_pos.is_some_and(|(mx, my)| {
+                    my == rect.y && mx >= rect.x && mx < rect.right()
+                });
+                buf.set_span(
+                    bx,
+                    rows[0].y,
+                    &Span::styled(
+                        *lbl,
+                        Style::default()
+                            .fg(if hov { theme.bg_base } else { theme.accent_self })
+                            .bg(if hov { theme.accent_self } else { theme.bg_highlight })
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    w,
+                );
+                if *is_mode {
+                    app.hit_areas.vault_mode_btn = Some(rect);
+                } else {
+                    app.hit_areas.vault_extract_btn = Some(rect);
+                }
+                bx += w;
+            }
+        }
+
+        if rows[0].height >= 2 {
+            buf.set_string(
+                rows[0].x,
+                rows[0].y + 1,
+                "─".repeat(rows[0].width as usize),
+                Style::default().fg(theme.bg_highlight).bg(theme.bg_base),
+            );
+        }
+
+        // Live decrypted RAM preview body (Code/MD, Hex Dump, or Native Half-Block Image)
+        render_vault_preview_body(prev, rows[1], buf, &theme);
+
+        // Zero-disk RAM footer
+        let foot = Line::from(vec![
+            Span::styled("◈ ", Style::default().fg(theme.accent_quantum)),
+            Span::styled(
+                "Zero-Disk RAM Preview · PgUp/PgDn scroll · m switch mode · auto-zeroized on leave",
+                Style::default().fg(theme.gray_dim),
+            ),
+        ]);
+        buf.set_line(rows[2].x, rows[2].y, &foot, rows[2].width);
+    } else {
+        buf.set_span(
+            rows[0].x,
+            rows[0].y,
+            &Span::styled(
+                "Live Zero-Disk Preview",
+                Style::default()
+                    .fg(theme.gray_bright)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            rows[0].width,
+        );
+        if rows[0].height >= 2 {
+            buf.set_string(
+                rows[0].x,
+                rows[0].y + 1,
+                "─".repeat(rows[0].width as usize),
+                Style::default().fg(theme.bg_highlight).bg(theme.bg_base),
+            );
+        }
+        let empty = Paragraph::new(vec![
+            Line::from(""),
+            Line::from(Span::styled(
+                "Select an encrypted file on the left to inspect it live in zeroized RAM.",
+                Style::default().fg(theme.gray),
+            )),
+            Line::from(Span::styled(
+                "Supports syntax-highlighted Code/Markdown, Hex Dump, and Native Half-Block Images.",
+                Style::default().fg(theme.gray_dim),
+            )),
+        ])
+        .wrap(Wrap { trim: false });
+        f.render_widget(empty, rows[1]);
+    }
+}
