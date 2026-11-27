@@ -102,3 +102,10 @@ pub struct ConnectionParams {
     pub trust_store: TrustStore,
 }
 
+/// Final outcome of running the interactive Client Auth Wizard.
+pub enum AuthOutcome {
+    Connect(Box<ConnectionParams>),
+    LaunchDemo,
+    Quit,
+}
+
