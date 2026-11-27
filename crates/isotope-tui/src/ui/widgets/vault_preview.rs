@@ -196,3 +196,30 @@ pub fn render_vault_preview_body(
     }
 }
 
+pub fn render_vault_preview_modal(
+    preview: &VaultPreviewState,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+) -> ModalHitAreas {
+    let title = format!(
+        "In-RAM Vault Preview · {} [{}] ({} B · Zeroized on close)",
+        preview.filename,
+        preview.mode.label(),
+        preview.bytes.len()
+    );
+    let Some(frame) = render_modal_window(
+        buf,
+        area,
+        &title,
+        &[("M", "cycle view"), ("↑↓", "scroll"), ("Esc", "close")],
+        86,
+        84,
+        theme,
+    ) else {
+        return ModalHitAreas::default();
+    };
+    render_vault_preview_body(preview, frame.content, buf, theme);
+    frame.hits
+}
+
