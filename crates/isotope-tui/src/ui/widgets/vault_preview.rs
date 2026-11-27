@@ -223,3 +223,11 @@ pub fn render_vault_preview_modal(
     frame.hits
 }
 
+/// Out-of-Band Peer Safety Number & QR Verification Modal (`/verify @peer`).
+pub struct SafetyVerifyModalState {
+    pub peer_handle: String,
+    pub peer_fp: String,
+    pub safety: SafetyNumber,
+    pub trust_state: TrustState,
+}
+
