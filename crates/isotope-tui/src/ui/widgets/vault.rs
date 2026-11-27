@@ -220,3 +220,254 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) {
     }
 }
 
+fn draw_file_list_pane(f: &mut Frame, app: &mut AppState, area: Rect, draw_right_divider: bool) {
+    let theme = app.theme;
+    let buf = f.buffer_mut();
+    buf.set_style(area, Style::default().bg(theme.bg_dark));
+
+    if draw_right_divider && area.width > 2 {
+        let div_x = area.right().saturating_sub(1);
+        for y in area.y..area.bottom() {
+            if let Some(cell) = buf.cell_mut((div_x, y)) {
+                cell.set_symbol("│");
+                cell.set_style(Style::default().fg(theme.bg_highlight).bg(theme.bg_dark));
+            }
+        }
+    }
+
+    let inner = Rect {
+        x: area.x + 1,
+        y: area.y,
+        width: area.width.saturating_sub(if draw_right_divider { 3 } else { 2 }),
+        height: area.height,
+    };
+    if inner.width < 10 || inner.height < 4 {
+        return;
+    }
+
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(2), // Inline `/` Filter bar + divider
+            Constraint::Min(2),    // Clickable encrypted file list
+            Constraint::Length(2), // Action bar / shred confirmation
+        ])
+        .split(inner);
+
+    // Inline `/` Filter Bar
+    let filter_line = if app.vault_filter_active {
+        Line::from(vec![
+            Span::styled(
+                "⌕ ",
+                Style::default()
+                    .fg(theme.accent_self)
+                    .bg(theme.bg_dark)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("{}▏", app.vault_filter),
+                Style::default().fg(theme.text_primary).bg(theme.bg_dark),
+            ),
+        ])
+    } else if !app.vault_filter.is_empty() {
+        Line::from(vec![
+            Span::styled("⌕ ", Style::default().fg(theme.accent_self).bg(theme.bg_dark)),
+            Span::styled(
+                format!("{}  (Esc clear)", app.vault_filter),
+                Style::default().fg(theme.text_secondary).bg(theme.bg_dark),
+            ),
+        ])
+    } else {
+        Line::from(vec![
+            Span::styled("⌕ ", Style::default().fg(theme.gray).bg(theme.bg_dark)),
+            Span::styled(
+                "Press / to filter files...",
+                Style::default().fg(theme.gray_dim).bg(theme.bg_dark),
+            ),
+        ])
+    };
+    buf.set_line(rows[0].x, rows[0].y, &filter_line, rows[0].width);
+    if rows[0].height >= 2 {
+        buf.set_string(
+            rows[0].x,
+            rows[0].y + 1,
+            "─".repeat(rows[0].width as usize),
+            Style::default().fg(theme.bg_highlight).bg(theme.bg_dark),
+        );
+    }
+
+    // Filtered File List
+    let filtered: Vec<(usize, String, u64)> = app
+        .filtered_vault_files()
+        .into_iter()
+        .map(|(orig_idx, (n, s))| (orig_idx, n.clone(), *s))
+        .collect();
+
+    if filtered.is_empty() {
+        let empty_msg = if app.vault_filter.is_empty() {
+            "No user files yet. Press 'a' to add (or '.' for system files)."
+        } else {
+            "No files match filter."
+        };
+        buf.set_span(
+            rows[1].x,
+            rows[1].y,
+            &Span::styled(empty_msg, Style::default().fg(theme.gray).bg(theme.bg_dark)),
+            rows[1].width,
+        );
+    } else {
+        let sel = app
+            .vault_state
+            .selected()
+            .unwrap_or(0)
+            .min(filtered.len().saturating_sub(1));
+        app.vault_state.select(Some(sel));
+
+        let vis = rows[1].height as usize;
+        let scroll = sel.saturating_sub(vis / 2).min(filtered.len().saturating_sub(vis));
+        let mouse_pos = app.mouse_pos;
+
+        for (vis_i, (_, name, size)) in filtered.iter().enumerate().skip(scroll).take(vis) {
+            let y = rows[1].y + (vis_i - scroll) as u16;
+            let row_rect = Rect {
+                x: rows[1].x,
+                y,
+                width: rows[1].width,
+                height: 1,
+            };
+            app.hit_areas.vault_row_rects.push((vis_i, row_rect));
+
+            let is_sel = vis_i == sel;
+            let hovered = mouse_pos
+                .is_some_and(|(mx, my)| my == y && mx >= row_rect.x && mx < row_rect.right());
+            let bg = if is_sel {
+                theme.bg_visual
+            } else if hovered {
+                theme.bg_hover
+            } else {
+                theme.bg_dark
+            };
+            buf.set_style(row_rect, Style::default().bg(bg));
+
+            let is_protected = isotope_vault::is_protected_vault_entry(name);
+            let size_str = if is_protected {
+                format!("[SYS] {}", format_bytes(*size))
+            } else {
+                format_bytes(*size)
+            };
+            let prefix = if is_sel {
+                format!("{} ▸ ", glyphs::accent_bar())
+            } else {
+                "    ".to_string()
+            };
+            let prefix_w = prefix.width();
+            let size_w = size_str.width();
+            let avail_name = (rows[1].width as usize).saturating_sub(prefix_w + size_w + 2);
+            let name_disp = truncate_width(name, avail_name);
+            let gap = (rows[1].width as usize)
+                .saturating_sub(prefix_w + name_disp.width() + size_w);
+
+            let line = Line::from(vec![
+                Span::styled(
+                    prefix,
+                    Style::default()
+                        .fg(if is_sel { theme.accent_self } else { theme.gray_dim })
+                        .bg(bg)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    name_disp,
+                    Style::default()
+                        .fg(if is_sel || hovered {
+                            theme.text_primary
+                        } else {
+                            theme.text_secondary
+                        })
+                        .bg(bg)
+                        .add_modifier(if is_sel { Modifier::BOLD } else { Modifier::empty() }),
+                ),
+                Span::styled(" ".repeat(gap), Style::default().bg(bg)),
+                Span::styled(size_str, Style::default().fg(theme.gray).bg(bg)),
+            ]);
+            buf.set_line(row_rect.x, y, &line, row_rect.width);
+        }
+    }
+
+    // Bottom Action Bar (or Shred Confirmation Banner)
+    let act_y = rows[2].bottom().saturating_sub(1);
+    if rows[2].height >= 2 {
+        buf.set_string(
+            rows[2].x,
+            rows[2].y,
+            "─".repeat(rows[2].width as usize),
+            Style::default().fg(theme.bg_highlight).bg(theme.bg_dark),
+        );
+    }
+
+    if let Some(ref target_name) = app.vault_confirm_delete {
+        let warn = format!(
+            "SHRED '{}'? Press d again or Esc",
+            truncate_width(target_name, 14)
+        );
+        buf.set_span(
+            rows[2].x,
+            act_y,
+            &Span::styled(
+                warn,
+                Style::default()
+                    .fg(theme.bg_base)
+                    .bg(theme.accent_error)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            rows[2].width,
+        );
+    } else {
+        let mut bx = rows[2].x;
+        let mouse_pos = app.mouse_pos;
+        let btns: [(&str, ratatui::style::Color, usize); 3] = [
+            ("[a Add]", theme.accent_self, 0),
+            ("[↓ Extract]", theme.text_secondary, 1),
+            ("[d Shred]", theme.accent_error, 2),
+        ];
+        for (i, (lbl, fg, idx)) in btns.iter().enumerate() {
+            if i > 0 {
+                bx += 1;
+            }
+            let w = lbl.width() as u16;
+            if bx + w > rows[2].right() {
+                break;
+            }
+            let rect = Rect {
+                x: bx,
+                y: act_y,
+                width: w,
+                height: 1,
+            };
+            let hov = mouse_pos.is_some_and(|(mx, my)| my == act_y && mx >= rect.x && mx < rect.right());
+            buf.set_span(
+                bx,
+                act_y,
+                &Span::styled(
+                    *lbl,
+                    Style::default()
+                        .fg(if hov { theme.bg_base } else { *fg })
+                        .bg(if hov { *fg } else { theme.bg_highlight })
+                        .add_modifier(Modifier::BOLD),
+                ),
+                w,
+            );
+            match idx {
+                0 => {
+                    if app.hit_areas.vault_add_btn.is_none() {
+                        app.hit_areas.vault_add_btn = Some(rect);
+                    }
+                }
+                1 => app.hit_areas.vault_extract_btn = Some(rect),
+                2 => app.hit_areas.vault_shred_btn = Some(rect),
+                _ => {}
+            }
+            bx += w;
+        }
+    }
+}
+
