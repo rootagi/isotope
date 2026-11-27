@@ -66,3 +66,55 @@ impl Drop for VaultPreviewState {
     }
 }
 
+impl VaultPreviewState {
+    pub fn new(filename: String, bytes: Vec<u8>) -> Self {
+        let lower = filename.to_ascii_lowercase();
+        let mode = if lower.ends_with(".png")
+            || lower.ends_with(".jpg")
+            || lower.ends_with(".jpeg")
+            || lower.ends_with(".webp")
+            || lower.ends_with(".gif")
+        {
+            VaultPreviewMode::Image
+        } else if std::str::from_utf8(&bytes).is_ok() {
+            VaultPreviewMode::TextCode
+        } else {
+            VaultPreviewMode::HexDump
+        };
+        Self {
+            filename,
+            bytes,
+            compare_name: None,
+            compare_bytes: None,
+            mode,
+            scroll: 0,
+        }
+    }
+
+    pub fn format_hex_lines(&self, max_bytes: usize) -> Vec<Line<'static>> {
+        self.format_hex_lines_for_width(max_bytes, 80)
+    }
+
+    pub fn format_hex_lines_for_width(&self, max_bytes: usize, width: u16) -> Vec<Line<'static>> {
+        let bytes_per_row = if width < 78 { 8usize } else { 16usize };
+        let hex_pad = bytes_per_row * 3;
+        let slice = &self.bytes[..self.bytes.len().min(max_bytes)];
+        slice
+            .chunks(bytes_per_row)
+            .enumerate()
+            .map(|(row, chunk)| {
+                let offset = row * bytes_per_row;
+                let hex_part: String = chunk
+                    .iter()
+                    .map(|b| format!("{b:02x} "))
+                    .collect();
+                let ascii_part: String = chunk
+                    .iter()
+                    .map(|&b| if (0x20..=0x7e).contains(&b) { b as char } else { '.' })
+                    .collect();
+                Line::from(format!("{offset:08x}  {hex_part:<hex_pad$}  |{ascii_part}|"))
+            })
+            .collect()
+    }
+}
+
