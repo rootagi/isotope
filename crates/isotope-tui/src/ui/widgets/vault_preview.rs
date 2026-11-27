@@ -27,3 +27,23 @@ pub enum VaultPreviewMode {
     Diff,
 }
 
+impl VaultPreviewMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::TextCode => "Text / Code",
+            Self::HexDump => "Hex Dump",
+            Self::Image => "Native Image",
+            Self::Diff => "Unified Diff",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::TextCode => Self::HexDump,
+            Self::HexDump => Self::Image,
+            Self::Image => Self::TextCode,
+            Self::Diff => Self::TextCode,
+        }
+    }
+}
+
