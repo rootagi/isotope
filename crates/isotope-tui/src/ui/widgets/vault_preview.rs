@@ -231,3 +231,77 @@ pub struct SafetyVerifyModalState {
     pub trust_state: TrustState,
 }
 
+pub fn render_safety_verify_modal(
+    state: &SafetyVerifyModalState,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+) -> ModalHitAreas {
+    let title = format!("Safety Number Verification · @{}", state.peer_handle);
+    let Some(frame) = render_modal_window(
+        buf,
+        area,
+        &title,
+        &[("V/Enter", "mark verified"), ("Esc", "close")],
+        86,
+        86,
+        theme,
+    ) else {
+        return ModalHitAreas::default();
+    };
+    let inner = frame.content;
+    let hit = frame.hits;
+
+    let qr_payload = state.safety.qr_payload(&state.peer_handle);
+    let raw_qr = ServerWizardState::render_qr_lines(&qr_payload);
+    let qr_w = raw_qr
+        .iter()
+        .map(|l| l.chars().count())
+        .max()
+        .unwrap_or(30) as u16;
+    let qr_col_w = (qr_w + 2).min(inner.width.saturating_sub(32).max(20));
+
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Min(32), Constraint::Length(qr_col_w)])
+        .split(inner);
+
+    let (badge, badge_col) = match state.trust_state {
+        TrustState::Verified => ("✔ VERIFIED OUT-OF-BAND", theme.accent_success),
+        TrustState::TofuPinned => ("◈ TOFU PINNED (UNVERIFIED)", theme.accent_warning),
+        TrustState::KeyChanged => ("⚠ KEY CHANGED — POTENTIAL MITM!", theme.accent_error),
+    };
+
+    let groups: Vec<&str> = state.safety.numeric.split_whitespace().collect();
+    let row1 = groups.get(0..4).unwrap_or(&[]).join("   ");
+    let row2 = groups.get(4..8).unwrap_or(&[]).join("   ");
+    let row3 = groups.get(8..12).unwrap_or(&[]).join("   ");
+
+    let left_lines = vec![
+        Line::from(Span::styled(badge, Style::default().fg(badge_col).add_modifier(Modifier::BOLD))),
+        Line::from(""),
+        Line::from(Span::styled("Visual Glyphs (Compare Voice/In-Person):", Style::default().fg(theme.gray))),
+        Line::from(Span::styled(
+            format!("  {}", state.safety.visual_glyphs),
+            Style::default().fg(theme.accent_quantum).add_modifier(Modifier::BOLD),
+        )),
+        Line::from(""),
+        Line::from(Span::styled("60-Digit Safety Number:", Style::default().fg(theme.gray))),
+        Line::from(Span::styled(format!("  {row1}"), Style::default().fg(theme.text_primary).add_modifier(Modifier::BOLD))),
+        Line::from(Span::styled(format!("  {row2}"), Style::default().fg(theme.text_primary).add_modifier(Modifier::BOLD))),
+        Line::from(Span::styled(format!("  {row3}"), Style::default().fg(theme.text_primary).add_modifier(Modifier::BOLD))),
+    ];
+    Paragraph::new(left_lines)
+        .wrap(Wrap { trim: false })
+        .render(cols[0], buf);
+
+    let qr_lines: Vec<Line> = raw_qr
+        .into_iter()
+        .map(|l| Line::from(Span::styled(l, Style::default().fg(theme.text_primary))))
+        .collect();
+    Paragraph::new(qr_lines)
+        .alignment(Alignment::Center)
+        .render(cols[1], buf);
+
+    hit
+}
