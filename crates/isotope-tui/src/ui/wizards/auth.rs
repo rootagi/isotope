@@ -69,3 +69,12 @@ pub enum AuthScreen {
     Connecting,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HandshakeStepState {
+    Pending,
+    Active,
+    Done,
+    WaitingApproval,
+    Failed,
+}
+
