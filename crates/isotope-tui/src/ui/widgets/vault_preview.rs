@@ -118,3 +118,81 @@ impl VaultPreviewState {
     }
 }
 
+/// Render the decrypted in-RAM preview content (`TextCode`, `HexDump`, `Image`, or `Diff`)
+/// directly into any target `Rect` (shared by Split-Pane Vault Studio and full-screen modal).
+pub fn render_vault_preview_body(
+    preview: &VaultPreviewState,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+) {
+    if area.width < 4 || area.height == 0 {
+        return;
+    }
+    match preview.mode {
+        VaultPreviewMode::Image => {
+            if let Some(hb) = HalfBlockImage::from_bytes(&preview.bytes, area.width, area.height) {
+                hb.render_centered(area, buf, theme.bg_dark);
+            } else {
+                Paragraph::new("Not a decodable image (press m to switch to Hex Dump)")
+                    .alignment(Alignment::Center)
+                    .style(Style::default().fg(theme.accent_warning))
+                    .render(area, buf);
+            }
+        }
+        VaultPreviewMode::HexDump => {
+            let lines = preview.format_hex_lines_for_width(8192, area.width);
+            Paragraph::new(lines)
+                .style(Style::default().fg(theme.text_secondary))
+                .scroll((preview.scroll, 0))
+                .render(area, buf);
+        }
+        VaultPreviewMode::Diff => {
+            let left = String::from_utf8_lossy(&preview.bytes);
+            let right = preview
+                .compare_bytes
+                .as_deref()
+                .map(String::from_utf8_lossy)
+                .unwrap_or_default();
+            let diff = TextDiff::from_lines(left.as_ref(), right.as_ref());
+            let mut lines = Vec::new();
+            for change in diff.iter_all_changes() {
+                let (sign, col) = match change.tag() {
+                    ChangeTag::Delete => ("-", theme.accent_error),
+                    ChangeTag::Insert => ("+", theme.accent_success),
+                    ChangeTag::Equal => (" ", theme.text_secondary),
+                };
+                lines.push(Line::from(Span::styled(
+                    format!("{sign}{}", change.value().trim_end_matches('\n')),
+                    Style::default().fg(col),
+                )));
+            }
+            Paragraph::new(lines)
+                .scroll((preview.scroll, 0))
+                .render(area, buf);
+        }
+        VaultPreviewMode::TextCode => {
+            let text = String::from_utf8_lossy(&preview.bytes);
+            let ext = preview.filename.rsplit('.').next().unwrap_or("");
+            let wrapped = if ext.eq_ignore_ascii_case("md") {
+                text.to_string()
+            } else if !ext.is_empty() && ext.len() <= 8 && !ext.eq_ignore_ascii_case("enc") {
+                format!("```{ext}\n{text}\n```")
+            } else {
+                text.to_string()
+            };
+            let syntect = isotope_markdown::Syntect::default_dark();
+            let (rendered, _) = isotope_markdown::render_markdown_ratatui_full(
+                &wrapped,
+                theme.to_markdown_style(),
+                true,
+                Some(syntect),
+            );
+            Paragraph::new(rendered.lines)
+                .scroll((preview.scroll, 0))
+                .wrap(Wrap { trim: false })
+                .render(area, buf);
+        }
+    }
+}
+
