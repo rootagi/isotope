@@ -19,3 +19,11 @@ use crate::ui::theme::Theme;
 use crate::ui::widgets::modal_window::{render_modal_window, ModalHitAreas};
 use crate::ui::wizards::server_tui::ServerWizardState;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultPreviewMode {
+    TextCode,
+    HexDump,
+    Image,
+    Diff,
+}
+
