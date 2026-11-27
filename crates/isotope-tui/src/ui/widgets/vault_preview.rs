@@ -1,0 +1,21 @@
+//! In-RAM Encrypted Vault File Previewer (Markdown/Code, Hex Dump, Unified Diff, HD Image)
+//! AND Out-of-Band Safety Number / QR Peer Verification Modal.
+//!
+//! Zero-Disk Guarantee: decrypted Vault buffers live strictly in zeroized RAM and are never
+//! written to `/tmp` or OS caches during preview.
+
+use ratatui::buffer::Buffer;
+use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Paragraph, Widget, Wrap};
+use similar::{ChangeTag, TextDiff};
+use zeroize::Zeroize;
+
+use isotope_crypto::{SafetyNumber, TrustState};
+
+use crate::ui::graphics::HalfBlockImage;
+use crate::ui::theme::Theme;
+use crate::ui::widgets::modal_window::{render_modal_window, ModalHitAreas};
+use crate::ui::wizards::server_tui::ServerWizardState;
+
