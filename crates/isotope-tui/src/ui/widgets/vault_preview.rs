@@ -57,3 +57,12 @@ pub struct VaultPreviewState {
     pub scroll: u16,
 }
 
+impl Drop for VaultPreviewState {
+    fn drop(&mut self) {
+        self.bytes.zeroize();
+        if let Some(ref mut b) = self.compare_bytes {
+            b.zeroize();
+        }
+    }
+}
+
