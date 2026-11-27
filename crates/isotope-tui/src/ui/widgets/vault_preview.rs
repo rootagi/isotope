@@ -47,3 +47,13 @@ impl VaultPreviewMode {
     }
 }
 
+/// Decrypted in-RAM preview payload (auto-zeroized on Drop!).
+pub struct VaultPreviewState {
+    pub filename: String,
+    pub bytes: Vec<u8>,
+    pub compare_name: Option<String>,
+    pub compare_bytes: Option<Vec<u8>>,
+    pub mode: VaultPreviewMode,
+    pub scroll: u16,
+}
+
