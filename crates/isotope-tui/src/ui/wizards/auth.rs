@@ -129,3 +129,74 @@ enum PendingAuthResult {
     SignInFailed,
 }
 
+/// Complete state machine for all Client Auth / Onboarding / Hub Connection screens.
+pub struct AuthWizardState {
+    pub screen: AuthScreen,
+    pub data_dir: PathBuf,
+    pub theme_kind: ThemeKind,
+    pub graphics_mode: GraphicsMode,
+    pub tick: u64,
+    /// Non-empty while a background Argon2id KDF / HiddenVault operation is running.
+    pub busy_message: Option<String>,
+    pending_auth_rx: Option<mpsc::Receiver<PendingAuthResult>>,
+
+    // Menu selection on WelcomeFirstTime
+    pub welcome_selected: usize,
+
+    // Case 1B: CreateIdentity form fields
+    pub create_focus: usize, // 0=callsign, 1=pass, 2=confirm, 3=duress_toggle, 4=duress_pass
+    pub callsign: String,
+    pub password: String,
+    pub confirm_password: String,
+    pub enable_duress: bool,
+    pub duress_password: String,
+
+    // Case 1C: ShamirBackup generated shards
+    pub generated_shards: Vec<String>,
+    pub selected_shard: usize,
+
+    // Case 2A: Returning SignIn
+    pub signin_password: String,
+    pub failed_attempts: u32,
+    pub locked_until: Option<Instant>,
+
+    // Case 3: Ghost mode
+    pub ghost_callsign: String,
+    pub is_ghost: bool,
+    pub is_duress: bool,
+
+    // Case 4: ShamirRecover
+    pub recover_input: String,
+    pub recover_shards: Vec<RecoveryShard>,
+    pub recover_new_password: String,
+    pub recover_focus: usize, // 0=shard_input, 1=new_password
+
+    // Unlocked session state (passed into HubConnect)
+    pub unlocked_identity: Option<Identity>,
+    pub unlocked_vault: Option<HiddenVault>,
+    pub profile: VaultProfile,
+    pub trust_store: TrustStore,
+    pub bookmarks: Vec<HubBookmark>,
+    pub selected_bookmark: usize,
+
+    // Case 2B: HubConnect form
+    pub hub_focus: usize, // 0=bookmarks, 1=address, 2=transport, 3=proxy_val, 4=channel, 5=fp, 6=cover, 7=save
+    pub hub_address: String,
+    pub hub_transport_idx: usize, // 0=Tor SOCKS5, 1=Multi-Hop Chain, 2=Direct LAN/Local
+    pub hub_proxy_value: String,
+    pub hub_channel: String,
+    pub hub_fingerprint: String,
+    pub hub_cover_traffic: bool,
+    pub hub_save_bookmark: bool,
+
+    // Case 2C: Handshake status checklist
+    pub handshake_steps: Vec<HandshakeStep>,
+    pub pending_tofu_fp: Option<String>,
+    pub tofu_mitm_warning: bool,
+
+    // Feedback banner & floating toast + instant drag-select copy
+    pub status_msg: Option<(String, bool)>, // (message, is_error)
+    pub toast: Option<Toast>,
+    pub drag_selection: DragSelection,
+}
+
