@@ -78,3 +78,10 @@ pub enum HandshakeStepState {
     Failed,
 }
 
+#[derive(Debug, Clone)]
+pub struct HandshakeStep {
+    pub label: String,
+    pub detail: String,
+    pub state: HandshakeStepState,
+}
+
