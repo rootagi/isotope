@@ -1619,3 +1619,74 @@ fn render_create_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, the
         .render(inset(area, 2, 1), buf);
 }
 
+fn render_shamir_backup_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    let inner = inset(area, 2, 1);
+    if inner.height < 4 || inner.width < 20 {
+        return;
+    }
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(2), // Header instructions
+            Constraint::Min(5),    // 5 single-line shards (no ugly wrap!)
+            Constraint::Length(2), // Pinned bottom action controls (never clipped!)
+        ])
+        .split(inner);
+
+    Paragraph::new(Line::from(Span::styled(
+        "Store these 5 shards in separate offline locations. Any 3 shards recover your identity.",
+        Style::default().fg(theme.text_secondary),
+    )))
+    .wrap(Wrap { trim: false })
+    .render(rows[0], buf);
+
+    let max_shard_w = (rows[1].width as usize).saturating_sub(7);
+    let mut shard_lines = Vec::with_capacity(state.generated_shards.len());
+    for (idx, shard) in state.generated_shards.iter().enumerate() {
+        let sel = idx == state.selected_shard;
+        let bg = if sel { theme.bg_highlight } else { theme.bg_dark };
+        let disp = if shard.width() > max_shard_w {
+            truncate_width(shard, max_shard_w)
+        } else {
+            shard.clone()
+        };
+        shard_lines.push(Line::from(vec![
+            Span::styled(
+                if sel { "▸ " } else { "  " },
+                Style::default()
+                    .fg(theme.accent_self)
+                    .bg(bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("#{}/5 ", idx + 1),
+                Style::default().fg(theme.gray).bg(bg),
+            ),
+            Span::styled(
+                disp,
+                Style::default()
+                    .fg(if sel { theme.accent_quantum } else { theme.text_primary })
+                    .bg(bg)
+                    .add_modifier(if sel { Modifier::BOLD } else { Modifier::empty() }),
+            ),
+        ]));
+    }
+    Paragraph::new(shard_lines).render(rows[1], buf);
+
+    let footer_lines = vec![
+        Line::from(Span::styled(
+            "─".repeat(rows[2].width as usize),
+            Style::default().fg(theme.bg_highlight),
+        )),
+        Line::from(vec![
+            Span::styled("[C] ", Style::default().fg(theme.accent_self).add_modifier(Modifier::BOLD)),
+            Span::styled("Copy selected shard   ", Style::default().fg(theme.gray)),
+            Span::styled("[Enter] ", Style::default().fg(theme.accent_success).add_modifier(Modifier::BOLD)),
+            Span::styled("Continue → Connect to Hub   ", Style::default().fg(theme.gray)),
+            Span::styled("[S] ", Style::default().fg(theme.text_secondary)),
+            Span::styled("Skip", Style::default().fg(theme.gray)),
+        ]),
+    ];
+    Paragraph::new(footer_lines).render(rows[2], buf);
+}
+
