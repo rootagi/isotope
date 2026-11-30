@@ -2021,3 +2021,49 @@ fn render_hub_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, theme:
         .render(form_area, buf);
 }
 
+fn render_connecting_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    let frames = glyphs::braille_spinner_frames();
+    let spin = frames[((state.tick / 3) as usize) % frames.len()];
+    let mut lines = Vec::new();
+
+    for step in &state.handshake_steps {
+        let (icon, col) = match step.state {
+            HandshakeStepState::Pending => ("○", theme.gray_dim),
+            HandshakeStepState::Active => (spin, theme.accent_self),
+            HandshakeStepState::Done => ("✓", theme.accent_success),
+            HandshakeStepState::WaitingApproval => ("!", theme.accent_warning),
+            HandshakeStepState::Failed => ("✗", theme.accent_error),
+        };
+        lines.push(Line::from(vec![
+            Span::styled(format!("  {icon} "), Style::default().fg(col).add_modifier(Modifier::BOLD)),
+            Span::styled(step.label.clone(), Style::default().fg(theme.text_primary)),
+            Span::styled(format!("  ·  {}", step.detail), Style::default().fg(theme.gray)),
+        ]));
+    }
+
+    if let Some(ref fp) = state.pending_tofu_fp {
+        let sn = SafetyNumber::compute(fp.as_bytes(), state.hub_address.as_bytes());
+        lines.push(Line::from(""));
+        if state.tofu_mitm_warning {
+            lines.push(Line::from(Span::styled(
+                "  ! CRITICAL: HUB IDENTITY KEY CHANGED SINCE LAST PIN (POSSIBLE MITM)",
+                Style::default().fg(theme.accent_error).add_modifier(Modifier::BOLD),
+            )));
+        }
+        lines.push(Line::from(vec![
+            Span::styled("  Hub Visual Hash: ", Style::default().fg(theme.gray)),
+            Span::styled(sn.visual_glyphs, Style::default().fg(theme.accent_quantum).add_modifier(Modifier::BOLD)),
+        ]));
+        lines.push(Line::from(vec![
+            Span::styled("  [T / Enter] ", Style::default().fg(theme.accent_warning).add_modifier(Modifier::BOLD)),
+            Span::styled("Trust & Re-Pin Key    ", Style::default().fg(theme.text_primary)),
+            Span::styled("[Esc / A] ", Style::default().fg(theme.accent_error).add_modifier(Modifier::BOLD)),
+            Span::styled("Abort Connection", Style::default().fg(theme.text_primary)),
+        ]));
+    }
+
+    Paragraph::new(lines)
+        .wrap(Wrap { trim: false })
+        .render(inset(area, 2, 1), buf);
+}
+
