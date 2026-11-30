@@ -1775,3 +1775,58 @@ fn render_ghost_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, them
         .render(inset(area, 2, 1), buf);
 }
 
+fn render_recover_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    let mut lines = vec![
+        Line::from(Span::styled(
+            format!("Collected valid shards: {}", state.recover_shards.len()),
+            Style::default().fg(theme.accent_success).add_modifier(Modifier::BOLD),
+        )),
+        Line::from(""),
+        Line::from(vec![
+            Span::styled(
+                if state.recover_focus == 0 { "▸ " } else { "  " },
+                Style::default().fg(theme.accent_self).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("Paste Shard: ", Style::default().fg(theme.gray)),
+            Span::styled(
+                format!(
+                    "{}{}",
+                    state.recover_input,
+                    if state.recover_focus == 0 { "▏" } else { "" }
+                ),
+                Style::default().fg(theme.text_primary),
+            ),
+        ]),
+        Line::from(vec![
+            Span::styled(
+                if state.recover_focus == 1 { "▸ " } else { "  " },
+                Style::default().fg(theme.accent_self).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("New Master Password: ", Style::default().fg(theme.gray)),
+            Span::styled(
+                format!(
+                    "{}{}",
+                    "•".repeat(state.recover_new_password.chars().count()),
+                    if state.recover_focus == 1 { "▏" } else { "" }
+                ),
+                Style::default().fg(theme.text_primary),
+            ),
+        ]),
+        Line::from(""),
+        Line::from(Span::styled(
+            "Press Enter after each shard to verify its BLAKE3 checksum, then Tab to set a new password.",
+            Style::default().fg(theme.gray),
+        )),
+    ];
+    for s in &state.recover_shards {
+        lines.push(Line::from(Span::styled(
+            format!("  ✔ Shard #{} of {} (threshold {}) verified", s.index, s.total, s.threshold),
+            Style::default().fg(theme.accent_success),
+        )));
+    }
+
+    Paragraph::new(lines)
+        .wrap(Wrap { trim: false })
+        .render(inset(area, 2, 1), buf);
+}
+
