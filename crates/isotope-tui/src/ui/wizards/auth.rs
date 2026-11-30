@@ -1286,3 +1286,33 @@ impl AuthWizardState {
     }
 }
 
+fn default_handshake_steps() -> Vec<HandshakeStep> {
+    vec![
+        HandshakeStep {
+            label: "Transport Circuit (Tor SOCKS5 / Direct)".into(),
+            detail: "Establishing stream".into(),
+            state: HandshakeStepState::Pending,
+        },
+        HandshakeStep {
+            label: "Noise_XX Mutual Authentication".into(),
+            detail: "25519 + ChaChaPoly + BLAKE2b".into(),
+            state: HandshakeStepState::Pending,
+        },
+        HandshakeStep {
+            label: "Hub Identity Fingerprint (TOFU Pin)".into(),
+            detail: "Checking Vault trust store".into(),
+            state: HandshakeStepState::Pending,
+        },
+        HandshakeStep {
+            label: "Kyber-1024 Post-Quantum Ratchet".into(),
+            detail: "ML-KEM-1024 encapsulation".into(),
+            state: HandshakeStepState::Pending,
+        },
+        HandshakeStep {
+            label: "PQXDH PreKey Bundle & Channel Sync".into(),
+            detail: "Zero-Knowledge E2EE active".into(),
+            state: HandshakeStepState::Pending,
+        },
+    ]
+}
+
