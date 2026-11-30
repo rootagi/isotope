@@ -1316,3 +1316,154 @@ fn default_handshake_steps() -> Vec<HandshakeStep> {
     ]
 }
 
+/// Render the active Big-Logo Auth / Onboarding / Connection screen into a Ratatui `Buffer`.
+pub fn render_auth_wizard(state: &AuthWizardState, area: Rect, buf: &mut Buffer) {
+    let theme = state.theme_kind.resolve();
+    Clear.render(area, buf);
+    Block::default()
+        .style(Style::default().bg(theme.bg_base))
+        .render(area, buf);
+
+    if area.width < 40 || area.height < 16 {
+        Paragraph::new("Terminal too small for ISOTOPE (min 40×16)")
+            .alignment(Alignment::Center)
+            .style(Style::default().fg(theme.accent_warning))
+            .render(area, buf);
+        return;
+    }
+
+    // Reserve prominent top space for the BIG ISOTOPE Orbital Logo (slightly more compact on ShamirBackup so all 5 shards fit!)
+    let logo_h: u16 = if state.screen == AuthScreen::ShamirBackup {
+        if area.height >= 34 { 7 } else { 5 }
+    } else if area.height >= 36 {
+        12
+    } else if area.height >= 26 {
+        9
+    } else {
+        6
+    };
+
+    let [_, top_logo, title_bar, card_slot, footer_bar, _] = Layout::vertical([
+        Constraint::Min(0),
+        Constraint::Length(logo_h),
+        Constraint::Length(2),
+        Constraint::Length(area.height.saturating_sub(logo_h + 6).clamp(11, 22)),
+        Constraint::Length(2),
+        Constraint::Min(0),
+    ])
+    .flex(Flex::Center)
+    .areas(area);
+
+    // Big HD Logo centered at the top of every entry screen
+    let logo_w = (logo_h * 2 + 6).min(area.width.saturating_sub(4));
+    let [_, logo_rect, _] = Layout::horizontal([
+        Constraint::Min(0),
+        Constraint::Length(logo_w),
+        Constraint::Min(0),
+    ])
+    .flex(Flex::Center)
+    .areas(top_logo);
+    render_logo_adaptive(logo_rect, buf, &theme, theme.bg_base, state.graphics_mode);
+
+    // ISOTOPE Brand Title + Subtitle (zero third-party notices!)
+    Paragraph::new(vec![
+        Line::from(vec![
+            Span::styled(
+                "I S O T O P E",
+                Style::default()
+                    .fg(theme.text_primary)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("   v6.1.0", Style::default().fg(theme.accent_self)),
+        ]),
+        Line::from(Span::styled(
+            "Zero-Knowledge Post-Quantum Messenger · Tor · Double Ratchet · HiddenVault",
+            Style::default().fg(theme.gray),
+        )),
+    ])
+    .alignment(Alignment::Center)
+    .render(title_bar, buf);
+
+    // Centered rounded card
+    let max_card_w = if state.screen == AuthScreen::ShamirBackup {
+        106
+    } else {
+        88
+    };
+    let card_w = area.width.saturating_sub(4).min(max_card_w);
+    let [_, card_rect, _] = Layout::horizontal([
+        Constraint::Min(0),
+        Constraint::Length(card_w),
+        Constraint::Min(0),
+    ])
+    .flex(Flex::Center)
+    .areas(card_slot);
+
+    let border_col = blend_color(theme.bg_base, theme.accent_self, 0.55).unwrap_or(theme.accent_self);
+    let card_title = match state.screen {
+        AuthScreen::WelcomeFirstTime => " Welcome · Choose Session Mode ",
+        AuthScreen::CreateIdentity => " Create Encrypted Identity & Dual-Region Vault ",
+        AuthScreen::ShamirBackup => " Shamir 3-of-5 Recovery Shards (GF256) ",
+        AuthScreen::VaultSignIn => " Unlock Encrypted Vault ",
+        AuthScreen::GhostSetup => " Ephemeral Ghost Session (Zero-Disk RAM) ",
+        AuthScreen::ShamirRecover => " Recover Identity from Shamir Shards ",
+        AuthScreen::HubConnect => " Connect to ISOTOPE Hub ",
+        AuthScreen::Connecting => " Post-Quantum Handshake & TOFU Verification ",
+    };
+
+    let block = Block::default()
+        .title(Span::styled(
+            card_title,
+            Style::default()
+                .fg(theme.text_primary)
+                .add_modifier(Modifier::BOLD),
+        ))
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(border_col))
+        .style(Style::default().bg(theme.bg_dark));
+    let inner = block.inner(card_rect);
+    block.render(card_rect, buf);
+
+    match state.screen {
+        AuthScreen::WelcomeFirstTime => render_welcome_card(state, inner, buf, &theme),
+        AuthScreen::CreateIdentity => render_create_card(state, inner, buf, &theme),
+        AuthScreen::ShamirBackup => render_shamir_backup_card(state, inner, buf, &theme),
+        AuthScreen::VaultSignIn => render_signin_card(state, inner, buf, &theme),
+        AuthScreen::GhostSetup => render_ghost_card(state, inner, buf, &theme),
+        AuthScreen::ShamirRecover => render_recover_card(state, inner, buf, &theme),
+        AuthScreen::HubConnect => render_hub_card(state, inner, buf, &theme),
+        AuthScreen::Connecting => render_connecting_card(state, inner, buf, &theme),
+    }
+
+    // Always keep the bottom Grok-Build ShortcutsBar visible
+    let bar_rect = Rect {
+        x: area.x,
+        y: area.bottom().saturating_sub(1),
+        width: area.width,
+        height: 1,
+    };
+    let right = format!("Theme: {} · Drag text to copy", state.theme_kind.display_name());
+    render_shortcuts_bar(
+        buf,
+        bar_rect,
+        &theme,
+        &[
+            ("Tab/↑↓", "navigate"),
+            ("Enter", "confirm"),
+            ("Ctrl+V", "paste"),
+            ("Ctrl+T", "theme"),
+            ("Esc", "back"),
+        ],
+        None,
+        Some(&right),
+    );
+
+    if let Some(ref toast) = state.toast {
+        if !toast.is_expired() {
+            render_toast(buf, area, toast, bar_rect, &theme);
+        }
+    }
+    let _ = footer_bar;
+}
+
