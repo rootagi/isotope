@@ -264,3 +264,24 @@ impl ServerWizardState {
     }
 }
 
+/// Render either the Big-Logo Grok-Build Server Setup Wizard or the Live Operations Dashboard.
+pub fn render_server_tui(state: &mut ServerWizardState, area: Rect, buf: &mut Buffer) {
+    let theme = state.theme_kind.resolve();
+    Clear.render(area, buf);
+    Block::default()
+        .style(Style::default().bg(theme.bg_base))
+        .render(area, buf);
+
+    match state.mode {
+        ServerTuiMode::Setup => render_server_setup(state, area, buf, &theme),
+        ServerTuiMode::Dashboard => render_server_dashboard(state, area, buf, &theme),
+    }
+
+    if let Some(ref toast) = state.toast {
+        if !toast.is_expired() {
+            let anchor = Rect::new(area.x, area.bottom().saturating_sub(1), area.width, 1);
+            render_toast(buf, area, toast, anchor, &theme);
+        }
+    }
+}
+
