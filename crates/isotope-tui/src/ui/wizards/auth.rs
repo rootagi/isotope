@@ -2076,3 +2076,66 @@ fn inset(r: Rect, dx: u16, dy: u16) -> Rect {
     }
 }
 
+/// Run the interactive Big-Logo Client Auth & Hub Connection TUI loop until the user
+/// connects, launches Demo, or quits. Supports full bracketed paste, `Ctrl+V` clipboard paste,
+/// and instant drag-to-select copy.
+pub fn run_auth_wizard(data_dir: &Path) -> Result<AuthOutcome> {
+    let _caps = probe_terminal_caps();
+    enable_raw_mode()?;
+    let mut stdout = std::io::stdout();
+    execute!(
+        stdout,
+        EnterAlternateScreen,
+        EnableBracketedPaste,
+        EnableMouseCapture
+    )?;
+    let backend = CrosstermBackend::new(stdout);
+    let mut terminal = Terminal::new(backend)?;
+    terminal.clear()?;
+
+    let mut state = AuthWizardState::new(data_dir.to_path_buf());
+    let outcome = loop {
+        state.tick = state.tick.wrapping_add(1);
+        state.poll_pending_auth();
+        let theme = state.theme_kind.resolve();
+        terminal.draw(|f| {
+            let area = f.area();
+            render_auth_wizard(&state, area, f.buffer_mut());
+            state.drag_selection.capture_buffer(f.buffer_mut());
+            state.drag_selection.render_highlight(f.buffer_mut(), &theme);
+        })?;
+
+        if event::poll(Duration::from_millis(33))? {
+            match event::read()? {
+                Event::Key(key) => {
+                    if let Some(res) = state.handle_key(key) {
+                        break res;
+                    }
+                }
+                Event::Paste(text) => {
+                    state.handle_paste(&text);
+                }
+                Event::Mouse(mouse) => {
+                    if let Some(copied) = state.drag_selection.handle_mouse(mouse) {
+                        state.show_toast(
+                            format!("Copied {} chars to clipboard", copied.chars().count()),
+                            ToastLevel::Success,
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+    };
+
+    disable_raw_mode()?;
+    execute!(
+        terminal.backend_mut(),
+        DisableMouseCapture,
+        DisableBracketedPaste,
+        LeaveAlternateScreen
+    )?;
+    terminal.show_cursor()?;
+    Ok(outcome)
+}
+
