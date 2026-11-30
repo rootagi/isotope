@@ -1527,3 +1527,95 @@ fn render_welcome_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, th
         .render(inset(area, 2, 1), buf);
 }
 
+fn render_create_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    let (score, strength_lbl) = AuthWizardState::password_strength(&state.password);
+    let meter = "█".repeat(score) + &"░".repeat(4 - score);
+    let meter_col = match score {
+        0 | 1 => theme.accent_error,
+        2 => theme.accent_warning,
+        _ => theme.accent_success,
+    };
+
+    let field_line = |idx: usize, label: &str, val: &str, masked: bool| -> Line<'static> {
+        let active = state.create_focus == idx;
+        let shown = if masked {
+            "•".repeat(val.chars().count())
+        } else {
+            val.to_string()
+        };
+        let cursor = if active { "▏" } else { "" };
+        Line::from(vec![
+            Span::styled(
+                if active { "▸ " } else { "  " },
+                Style::default().fg(theme.accent_self).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(format!("{label:<22}"), Style::default().fg(theme.gray)),
+            Span::styled(
+                format!("{shown}{cursor}"),
+                Style::default()
+                    .fg(if active { theme.text_primary } else { theme.text_secondary })
+                    .add_modifier(if active { Modifier::BOLD } else { Modifier::empty() }),
+            ),
+        ])
+    };
+
+    let mut lines = vec![
+        field_line(0, "Callsign (@handle):", &state.callsign, false),
+        Line::from(""),
+        field_line(1, "Master Password:", &state.password, true),
+        Line::from(vec![
+            Span::styled("                        ", Style::default()),
+            Span::styled(format!("[{meter}] {strength_lbl}"), Style::default().fg(meter_col)),
+            Span::styled("  (min 8 chars, 1 upper, 1 digit)", Style::default().fg(theme.gray)),
+        ]),
+        field_line(2, "Confirm Password:", &state.confirm_password, true),
+        Line::from(""),
+        Line::from(vec![
+            Span::styled(
+                if state.create_focus == 3 { "▸ " } else { "  " },
+                Style::default().fg(theme.accent_self).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("[{}] ", if state.enable_duress { "✓" } else { " " }),
+                Style::default().fg(theme.accent_quantum).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                "Enable Plausible Deniability Duress Compartment (Space to toggle)",
+                Style::default().fg(theme.text_primary),
+            ),
+        ]),
+    ];
+
+    if state.enable_duress {
+        lines.push(field_line(4, "Duress Password:", &state.duress_password, true));
+    }
+    lines.push(Line::from(""));
+    if let Some(ref busy) = state.busy_message {
+        let frames = glyphs::braille_spinner_frames();
+        let spin = frames[((state.tick / 2) as usize) % frames.len()];
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("{spin} "),
+                Style::default()
+                    .fg(theme.accent_quantum)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                busy.clone(),
+                Style::default()
+                    .fg(theme.accent_self)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ]));
+    } else {
+        lines.push(Line::from(Span::styled(
+            "Press Enter on the final field to derive Argon2id keys & initialize HiddenVault.",
+            Style::default().fg(theme.gray),
+        )));
+    }
+
+    Paragraph::new(lines)
+        .wrap(Wrap { trim: false })
+        .render(inset(area, 2, 1), buf);
+}
+
