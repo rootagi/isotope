@@ -1830,3 +1830,194 @@ fn render_recover_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, th
         .render(inset(area, 2, 1), buf);
 }
 
+fn render_hub_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    let inner = inset(area, 1, 1);
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(36), Constraint::Percentage(64)])
+        .split(inner);
+
+    // Left: Saved Encrypted Hub Bookmarks
+    let bm_block = Block::default()
+        .title(Span::styled(
+            if state.is_ghost {
+                " Bookmarks (Ghost) "
+            } else {
+                " Encrypted Bookmarks "
+            },
+            Style::default().fg(if state.hub_focus == 0 {
+                theme.accent_self
+            } else {
+                theme.gray
+            }),
+        ))
+        .borders(Borders::RIGHT)
+        .border_style(Style::default().fg(theme.gray_dim));
+    let bm_inner = bm_block.inner(cols[0]);
+    bm_block.render(cols[0], buf);
+
+    let mut bm_lines = Vec::new();
+    if state.bookmarks.is_empty() {
+        bm_lines.push(Line::from(Span::styled(
+            "No saved Hubs yet.",
+            Style::default().fg(theme.gray),
+        )));
+        bm_lines.push(Line::from(Span::styled(
+            "Enter an .onion or",
+            Style::default().fg(theme.gray),
+        )));
+        bm_lines.push(Line::from(Span::styled(
+            "isotope:// invite URI →",
+            Style::default().fg(theme.gray),
+        )));
+    } else {
+        for (i, bm) in state.bookmarks.iter().enumerate() {
+            let sel = state.hub_focus == 0 && i == state.selected_bookmark;
+            bm_lines.push(Line::from(vec![
+                Span::styled(
+                    if sel { "▸ " } else { "  " },
+                    Style::default().fg(theme.accent_self),
+                ),
+                Span::styled(
+                    format!("[{}] ", bm.transport.short_badge()),
+                    Style::default().fg(theme.accent_quantum),
+                ),
+                Span::styled(
+                    bm.label.clone(),
+                    Style::default().fg(if sel {
+                        theme.text_primary
+                    } else {
+                        theme.text_secondary
+                    }),
+                ),
+            ]));
+        }
+    }
+    Paragraph::new(bm_lines).render(bm_inner, buf);
+
+    // Right: Connection Form
+    let form_area = inset(cols[1], 1, 0);
+    let transport_lbl = match state.hub_transport_idx {
+        0 => "◀ Tor SOCKS5 (Recommended) ▶",
+        1 => "◀ Multi-Hop Proxy Chain ▶",
+        _ => "◀ Direct LAN / Localhost ▶",
+    };
+
+    let val_max = form_area.width.saturating_sub(18).max(12) as usize;
+    let row = |idx: usize, lbl: &str, val: &str| -> Line<'static> {
+        let act = state.hub_focus == idx;
+        // Horizontally window long strings (e.g., isotope:// URIs or 44-char fingerprints) so they stay on 1 crisp row!
+        let chars: Vec<char> = val.chars().collect();
+        let display_val: String = if chars.len() > val_max {
+            format!("…{}", chars[chars.len() - (val_max - 1)..].iter().collect::<String>())
+        } else {
+            val.to_string()
+        };
+        let val_style = if act {
+            Style::default()
+                .fg(theme.text_primary)
+                .bg(theme.bg_highlight)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(theme.text_secondary)
+        };
+        Line::from(vec![
+            Span::styled(
+                if act { "▸ " } else { "  " },
+                Style::default().fg(theme.accent_self).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(format!("{lbl:<14}"), Style::default().fg(theme.gray)),
+            Span::styled(
+                format!(" {display_val}{} ", if act { "▏" } else { "" }),
+                val_style,
+            ),
+        ])
+    };
+
+    let mut toggle_spans = vec![
+        Span::styled(
+            if state.hub_focus == 6 { "▸ " } else { "  " },
+            Style::default().fg(theme.accent_self),
+        ),
+        Span::styled(
+            format!(
+                "[{}] Cover-Traffic Padding",
+                if state.hub_cover_traffic { "✓" } else { " " }
+            ),
+            Style::default().fg(theme.text_secondary),
+        ),
+    ];
+    if !state.is_ghost {
+        toggle_spans.push(Span::raw("   "));
+        toggle_spans.push(Span::styled(
+            if state.hub_focus == 7 { "▸ " } else { "  " },
+            Style::default().fg(theme.accent_self),
+        ));
+        toggle_spans.push(Span::styled(
+            format!(
+                "[{}] Save Bookmark",
+                if state.hub_save_bookmark { "✓" } else { " " }
+            ),
+            Style::default().fg(theme.text_secondary),
+        ));
+    }
+
+    let mut form_lines = vec![
+        row(1, "Hub / URI:", &state.hub_address),
+        Line::from(vec![
+            Span::styled(
+                if state.hub_focus == 2 { "▸ " } else { "  " },
+                Style::default().fg(theme.accent_self).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("Transport:    ", Style::default().fg(theme.gray)),
+            Span::styled(
+                transport_lbl,
+                Style::default().fg(if state.hub_transport_idx == 2 {
+                    theme.accent_warning
+                } else {
+                    theme.accent_quantum
+                }),
+            ),
+        ]),
+        row(
+            3,
+            if state.hub_transport_idx == 1 {
+                "Proxy Chain:"
+            } else {
+                "SOCKS5 Addr:"
+            },
+            if state.hub_transport_idx == 2 {
+                "(bypassed — direct TCP)"
+            } else {
+                &state.hub_proxy_value
+            },
+        ),
+        row(4, "Channel (#):", &state.hub_channel),
+        row(5, "Hub Pin FP:", if state.hub_fingerprint.is_empty() { "(auto TOFU pin)" } else { &state.hub_fingerprint }),
+        Line::from(toggle_spans),
+    ];
+
+    if state.hub_transport_idx == 2
+        && !state.hub_address.is_empty()
+        && !state.hub_address.starts_with("127.0.0.1")
+        && !state.hub_address.starts_with("localhost")
+    {
+        form_lines.push(Line::from(Span::styled(
+            "! Direct mode bypasses Tor anonymity — use only on trusted LAN/localhost",
+            Style::default().fg(theme.accent_warning).add_modifier(Modifier::BOLD),
+        )));
+    } else {
+        form_lines.push(Line::from(Span::styled(
+            format!(
+                "● Signed in as @{} · Ctrl+V to paste isotope:// URI · Enter to connect",
+                state.profile.callsign
+            ),
+            Style::default().fg(theme.accent_success),
+        )));
+    }
+
+    Paragraph::new(form_lines)
+        .wrap(Wrap { trim: false })
+        .render(form_area, buf);
+}
+
