@@ -66,3 +66,10 @@ pub struct ServerStreamEntry {
     pub reveal: MessageReveal,
 }
 
+#[derive(Debug, Default, Clone)]
+struct CopyHitAreas {
+    endpoint_row: Option<Rect>,
+    fp_row: Option<Rect>,
+    invite_row: Option<Rect>,
+}
+
