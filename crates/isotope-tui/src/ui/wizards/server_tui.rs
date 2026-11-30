@@ -51,3 +51,9 @@ use crate::ui::widgets::slash_dropdown::truncate_width;
 use crate::ui::widgets::toast::{render_toast, Toast, ToastLevel};
 use unicode_width::UnicodeWidthStr;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerTuiMode {
+    Setup,
+    Dashboard,
+}
+
