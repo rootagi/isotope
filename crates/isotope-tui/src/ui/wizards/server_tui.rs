@@ -57,3 +57,12 @@ pub enum ServerTuiMode {
     Dashboard,
 }
 
+/// Smooth-revealing colored Markdown entry inside the Server Operations Stream.
+pub struct ServerStreamEntry {
+    pub timestamp: String,
+    pub icon: String,
+    pub level: String,
+    pub markdown: String,
+    pub reveal: MessageReveal,
+}
+
