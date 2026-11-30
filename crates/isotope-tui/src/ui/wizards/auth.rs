@@ -2067,3 +2067,12 @@ fn render_connecting_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer,
         .render(inset(area, 2, 1), buf);
 }
 
+fn inset(r: Rect, dx: u16, dy: u16) -> Rect {
+    Rect {
+        x: r.x.saturating_add(dx),
+        y: r.y.saturating_add(dy),
+        width: r.width.saturating_sub(dx * 2),
+        height: r.height.saturating_sub(dy * 2),
+    }
+}
+
