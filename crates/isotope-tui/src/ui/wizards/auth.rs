@@ -1690,3 +1690,62 @@ fn render_shamir_backup_card(state: &AuthWizardState, area: Rect, buf: &mut Buff
     Paragraph::new(footer_lines).render(rows[2], buf);
 }
 
+fn render_signin_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    let masked = "•".repeat(state.signin_password.chars().count());
+    let status_line = if let Some(ref busy) = state.busy_message {
+        let frames = glyphs::braille_spinner_frames();
+        let spin = frames[((state.tick / 2) as usize) % frames.len()];
+        Line::from(vec![
+            Span::styled(
+                format!("{spin} "),
+                Style::default()
+                    .fg(theme.accent_quantum)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                busy.clone(),
+                Style::default()
+                    .fg(theme.accent_self)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ])
+    } else {
+        Line::from(Span::styled(
+            "Argon2id + Dual-Region HiddenVault unlock. Press Enter to sign in.",
+            Style::default().fg(theme.gray),
+        ))
+    };
+    let lines = vec![
+        Line::from(vec![
+            Span::styled("Vault Path   ", Style::default().fg(theme.gray)),
+            Span::styled(
+                state.vault_path().display().to_string(),
+                Style::default().fg(theme.text_secondary),
+            ),
+        ]),
+        Line::from(""),
+        Line::from(vec![
+            Span::styled("▸ Passphrase  ", Style::default().fg(theme.accent_self).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                format!("{masked}▏"),
+                Style::default().fg(theme.text_primary).add_modifier(Modifier::BOLD),
+            ),
+        ]),
+        Line::from(""),
+        status_line,
+        Line::from(""),
+        Line::from(vec![
+            Span::styled("Alt+G ", Style::default().fg(theme.accent_quantum).add_modifier(Modifier::BOLD)),
+            Span::styled("Ghost Session (RAM-only)   ", Style::default().fg(theme.gray)),
+            Span::styled("Alt+R ", Style::default().fg(theme.accent_warning).add_modifier(Modifier::BOLD)),
+            Span::styled("Recover Shards   ", Style::default().fg(theme.gray)),
+            Span::styled("Alt+D ", Style::default().fg(theme.accent_success).add_modifier(Modifier::BOLD)),
+            Span::styled("Offline Demo", Style::default().fg(theme.gray)),
+        ]),
+    ];
+
+    Paragraph::new(lines)
+        .wrap(Wrap { trim: false })
+        .render(inset(area, 2, 1), buf);
+}
+
