@@ -73,3 +73,38 @@ struct CopyHitAreas {
     invite_row: Option<Rect>,
 }
 
+pub struct ServerWizardState {
+    pub mode: ServerTuiMode,
+    pub data_dir: PathBuf,
+    pub theme_kind: ThemeKind,
+    pub graphics_mode: GraphicsMode,
+    pub tick: u64,
+
+    // Setup form fields
+    pub focus: usize, // 0=exposure, 1=bind, 2=port, 3=channel, 4=admin_fp, 5=password
+    pub exposure_idx: usize, // 0=Tor Auto-Onion (9051), 1=Localhost Manual Tor, 2=Direct LAN
+    pub bind_addr: String,
+    pub port_str: String,
+    pub default_channel: String,
+    pub admin_fp: String,
+    pub server_password: String,
+    pub tor_control_addr: String,
+
+    // Running Hub Dashboard state
+    pub hub: Option<HubHandle>,
+    pub selected_user: usize,
+    pub show_qr: bool,
+    pub pending_quit: Option<Instant>,
+    pub toast: Option<Toast>,
+    pub drag_selection: DragSelection,
+    copy_hits: CopyHitAreas,
+
+    // Smooth-revealing colored Markdown log stream
+    pub stream: Vec<ServerStreamEntry>,
+    synced_log_count: usize,
+    pub log_scroll: usize,
+    pub follow_tail: bool,
+    syntax_set: SyntaxSet,
+    theme_set: ThemeSet,
+}
+
