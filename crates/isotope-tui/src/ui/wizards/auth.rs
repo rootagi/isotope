@@ -2139,3 +2139,31 @@ pub fn run_auth_wizard(data_dir: &Path) -> Result<AuthOutcome> {
     Ok(outcome)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::backend::TestBackend;
+
+    #[test]
+    fn auth_wizard_renders_all_screens_cleanly() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut st = AuthWizardState::new(dir.path().to_path_buf());
+        for screen in [
+            AuthScreen::WelcomeFirstTime,
+            AuthScreen::CreateIdentity,
+            AuthScreen::ShamirBackup,
+            AuthScreen::VaultSignIn,
+            AuthScreen::GhostSetup,
+            AuthScreen::ShamirRecover,
+            AuthScreen::HubConnect,
+            AuthScreen::Connecting,
+        ] {
+            st.screen = screen;
+            let backend = TestBackend::new(120, 40);
+            let mut terminal = Terminal::new(backend).unwrap();
+            terminal
+                .draw(|f| render_auth_wizard(&st, f.area(), f.buffer_mut()))
+                .unwrap();
+        }
+    }
+}
