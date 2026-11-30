@@ -1467,3 +1467,63 @@ pub fn render_auth_wizard(state: &AuthWizardState, area: Rect, buf: &mut Buffer)
     let _ = footer_bar;
 }
 
+fn render_welcome_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    let items = [
+        (
+            "1",
+            "Create Encrypted Identity",
+            "Generate Ed25519 + Kyber-1024 keys & Dual-Region Plausible-Deniability Vault",
+            theme.accent_self,
+        ),
+        (
+            "2",
+            "Ephemeral Ghost Session",
+            "Zero disk I/O — temporary RAM-only keys & anonymous session",
+            theme.accent_quantum,
+        ),
+        (
+            "3",
+            "Recover from Shamir Shards",
+            "Reconstruct your identity from M-of-N checksummed recovery shards",
+            theme.accent_warning,
+        ),
+        (
+            "4",
+            "Explore Offline Demo",
+            "Preview ISOTOPE's E2EE TUI, Markdown/LaTeX/Mermaid & Vault immediately",
+            theme.accent_success,
+        ),
+    ];
+
+    let mut lines = vec![
+        Line::from(Span::styled(
+            format!("Profile directory: {}", state.data_dir.display()),
+            Style::default().fg(theme.gray),
+        )),
+        Line::from(""),
+    ];
+
+    for (idx, (num, title, desc, accent)) in items.iter().enumerate() {
+        let selected = idx == state.welcome_selected;
+        let prefix = if selected { " ▸ " } else { "   " };
+        let title_style = if selected {
+            Style::default().fg(*accent).add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(theme.text_primary)
+        };
+        lines.push(Line::from(vec![
+            Span::styled(prefix, Style::default().fg(*accent).add_modifier(Modifier::BOLD)),
+            Span::styled(format!("[{num}] "), Style::default().fg(theme.gray)),
+            Span::styled(*title, title_style),
+        ]));
+        lines.push(Line::from(Span::styled(
+            format!("       {desc}"),
+            Style::default().fg(if selected { theme.text_secondary } else { theme.gray }),
+        )));
+    }
+
+    Paragraph::new(lines)
+        .wrap(Wrap { trim: false })
+        .render(inset(area, 2, 1), buf);
+}
+
