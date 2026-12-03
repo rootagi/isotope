@@ -479,3 +479,409 @@ fn render_server_setup(state: &ServerWizardState, area: Rect, buf: &mut Buffer, 
     );
 }
 
+fn render_server_dashboard(
+    state: &mut ServerWizardState,
+    area: Rect,
+    buf: &mut Buffer,
+    theme: &Theme,
+) {
+    let Some(ref hub) = state.hub else {
+        return;
+    };
+
+    let uptime = hub.state.started_at.elapsed().as_secs();
+    let e2ee_cnt = hub.state.e2ee_frames_routed.load(Ordering::Relaxed);
+    let anon_cnt = hub.state.anon_frames_routed.load(Ordering::Relaxed);
+    let peer_cnt = hub.state.users.len();
+    let endpoint_raw = hub
+        .onion
+        .as_ref()
+        .map(|o| o.address())
+        .unwrap_or_else(|| hub.local_addr.to_string());
+    let endpoint_tag = if hub.onion.is_some() {
+        "TOR v3 ONION"
+    } else {
+        "LOCAL LOOPBACK"
+    };
+    let hub_fp = hub.fingerprint.clone();
+    let invite_uri = hub.invite_uri();
+
+    let mut users: Vec<(String, String, String)> = hub
+        .state
+        .users
+        .iter()
+        .map(|r| {
+            (
+                r.value().username.clone(),
+                r.value().group.clone(),
+                r.key().chars().take(12).collect(),
+            )
+        })
+        .collect();
+    users.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let root = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1), // Top Grok-Build Status Strip
+            Constraint::Length(6), // Clean Rounded Connection & Quick-Copy Card
+            Constraint::Min(8),    // Main Split: Operatives Sidebar + Colored Markdown Stream (+ QR)
+            Constraint::Length(1), // Bottom Grok-Build ShortcutsBar
+        ])
+        .split(area);
+
+    // 1. Top Grok-Build Status Strip (minimal monochrome glyphs only)
+    Block::default()
+        .style(Style::default().bg(theme.bg_dark))
+        .render(root[0], buf);
+    Paragraph::new(Line::from(vec![
+        Span::styled(
+            " ● ONLINE ",
+            Style::default()
+                .fg(theme.accent_success)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled("│ ", Style::default().fg(theme.gray_dim)),
+        Span::styled(
+            "ISOTOPE HUB v6.1.0",
+            Style::default()
+                .fg(theme.text_primary)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled("  ·  ", Style::default().fg(theme.gray_dim)),
+        Span::styled(format!("Peers {peer_cnt}"), Style::default().fg(theme.accent_self)),
+        Span::styled("  ·  ", Style::default().fg(theme.gray_dim)),
+        Span::styled(format!("E2EE {e2ee_cnt}"), Style::default().fg(theme.accent_quantum)),
+        Span::styled("  ·  ", Style::default().fg(theme.gray_dim)),
+        Span::styled(format!("Anon {anon_cnt}"), Style::default().fg(theme.accent_warning)),
+        Span::styled("  ·  ", Style::default().fg(theme.gray_dim)),
+        Span::styled("Plaintext 0B", Style::default().fg(theme.accent_success)),
+        Span::styled(
+            format!("  ·  {:02}m {:02}s", uptime / 60, uptime % 60),
+            Style::default().fg(theme.gray),
+        ),
+    ]))
+    .render(root[0], buf);
+
+    // 2. Rounded Connection & Instant-Copy Card
+    let border_col =
+        blend_color(theme.bg_base, theme.gray_dim, 0.7).unwrap_or(theme.gray_dim);
+    let card_block = Block::default()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(border_col))
+        .style(Style::default().bg(theme.bg_base));
+    let card_inner = card_block.inner(root[1]);
+    card_block.render(root[1], buf);
+
+    let card_cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Length(12), Constraint::Min(30)])
+        .split(card_inner);
+    render_logo_adaptive(card_cols[0], buf, theme, theme.bg_base, state.graphics_mode);
+
+    let info = card_cols[1];
+    state.copy_hits = CopyHitAreas {
+        endpoint_row: Some(Rect::new(info.x, info.y, info.width, 1)),
+        fp_row: Some(Rect::new(info.x, info.y + 1, info.width, 1)),
+        invite_row: Some(Rect::new(info.x, info.y + 2, info.width, 1)),
+    };
+
+    let copy_pill = |key: &str| -> Span<'static> {
+        Span::styled(
+            format!(" [{key} copy] "),
+            Style::default()
+                .fg(theme.bg_base)
+                .bg(theme.accent_self)
+                .add_modifier(Modifier::BOLD),
+        )
+    };
+
+    let info_w = info.width as usize;
+    let pill_w = " [c copy] ".width();
+    let tag_str = format!("  ({endpoint_tag})");
+    let ep_max = info_w.saturating_sub(10 + tag_str.width() + 2 + pill_w + 1).max(12);
+    let ep_disp = truncate_width(&endpoint_raw, ep_max);
+    let fp_max = info_w.saturating_sub(10 + 2 + pill_w + 1).max(12);
+    let fp_disp = truncate_width(&hub_fp, fp_max);
+    let inv_max = info_w.saturating_sub(10 + 2 + pill_w + 1).max(12);
+    let inv_disp = truncate_width(&invite_uri, inv_max);
+
+    let card_lines = vec![
+        Line::from(vec![
+            Span::styled("Endpoint  ", Style::default().fg(theme.gray)),
+            Span::styled(
+                ep_disp,
+                Style::default()
+                    .fg(theme.accent_quantum)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(format!("{tag_str}  "), Style::default().fg(theme.gray)),
+            copy_pill("e"),
+        ]),
+        Line::from(vec![
+            Span::styled("Hub Key   ", Style::default().fg(theme.gray)),
+            Span::styled(fp_disp, Style::default().fg(theme.text_primary)),
+            Span::raw("  "),
+            copy_pill("f"),
+        ]),
+        Line::from(vec![
+            Span::styled("Invite    ", Style::default().fg(theme.gray)),
+            Span::styled(inv_disp, Style::default().fg(theme.accent_self)),
+            Span::raw("  "),
+            copy_pill("c"),
+        ]),
+        Line::from(Span::styled(
+            "Click any row above or drag-select anywhere to copy instantly to clipboard",
+            Style::default().fg(theme.gray_dim),
+        )),
+    ];
+    Paragraph::new(card_lines).render(info, buf);
+
+    // 3. Main Split Workspace (Invite QR renders as a centered modal overlay so it never clips!)
+    let sidebar_w = if area.width >= 108 { 30 } else { 26 };
+    let body_cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Length(sidebar_w), Constraint::Min(36)])
+        .split(root[2]);
+
+    // 3A. Left Sidebar: Connected Operatives
+    let peers_block = Block::default()
+        .title(Span::styled(
+            format!(" Operatives ({peer_cnt}) "),
+            Style::default()
+                .fg(theme.text_primary)
+                .add_modifier(Modifier::BOLD),
+        ))
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(border_col))
+        .style(Style::default().bg(theme.bg_base));
+    let peers_inner = peers_block.inner(body_cols[0]);
+    peers_block.render(body_cols[0], buf);
+
+    let peer_lines: Vec<Line> = if users.is_empty() {
+        vec![
+            Line::from(""),
+            Line::from(Span::styled(
+                "  ○ No operatives yet",
+                Style::default().fg(theme.gray),
+            )),
+            Line::from(Span::styled(
+                "    Share the invite URI",
+                Style::default().fg(theme.gray_dim),
+            )),
+        ]
+    } else {
+        let inner_w = peers_inner.width as usize;
+        users
+            .iter()
+            .enumerate()
+            .map(|(i, (name, grp, fp_short))| {
+                let sel = i == state.selected_user;
+                let bg = if sel { theme.bg_highlight } else { theme.bg_base };
+                let fp_tag: String = fp_short.chars().take(6).collect();
+                // Budget: 4 ("┃ ● ") + name + " #" + grp + " " + fp(6)
+                let avail_mid = inner_w.saturating_sub(4 + 1 + fp_tag.width());
+                let ch_max = avail_mid.saturating_sub(8).min(10);
+                let ch_disp = if ch_max >= 3 {
+                    format!(" #{}", truncate_width(grp, ch_max.saturating_sub(2)))
+                } else {
+                    String::new()
+                };
+                let name_max = avail_mid.saturating_sub(ch_disp.width()).max(4);
+                let name_disp = truncate_width(&format!("@{name}"), name_max);
+                let used = 4 + name_disp.width() + ch_disp.width() + 1 + fp_tag.width();
+                let gap = inner_w.saturating_sub(used);
+                Line::from(vec![
+                    Span::styled(
+                        if sel { "┃ " } else { "  " },
+                        Style::default().fg(theme.accent_self).bg(bg),
+                    ),
+                    Span::styled("● ", Style::default().fg(theme.accent_success).bg(bg)),
+                    Span::styled(
+                        name_disp,
+                        Style::default()
+                            .fg(theme.text_primary)
+                            .bg(bg)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(ch_disp, Style::default().fg(theme.accent_quantum).bg(bg)),
+                    Span::styled(" ".repeat(gap + 1), Style::default().bg(bg)),
+                    Span::styled(fp_tag, Style::default().fg(theme.gray_dim).bg(bg)),
+                ])
+            })
+            .collect()
+    };
+    Paragraph::new(peer_lines).render(peers_inner, buf);
+
+    // 3B. Center Pane: Smooth-Revealing Colored Markdown Operations Log Stream
+    let log_block = Block::default()
+        .title(Span::styled(
+            " Operations Stream (Markdown · Drag to Copy) ",
+            Style::default()
+                .fg(theme.text_primary)
+                .add_modifier(Modifier::BOLD),
+        ))
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(border_col))
+        .style(Style::default().bg(theme.bg_base));
+    let log_outer = log_block.inner(body_cols[1]);
+    log_block.render(body_cols[1], buf);
+
+    let (log_content, sb_area) = split_area_for_scrollbar(log_outer);
+    // Reserve 1 col left margin + 4 cols for `"┃   "` + 1 col right breathing room so wrapping NEVER clips a char
+    let body_w = log_content.width.saturating_sub(6).max(16);
+    let theme_kind = state.theme_kind;
+    let syntax_set = &state.syntax_set;
+    let theme_set = &state.theme_set;
+
+    let mut flat_lines: Vec<Line<'static>> = Vec::new();
+    for item in &mut state.stream {
+        let rail_col = match item.level.as_str() {
+            "BOOT" | "JOIN" => theme.accent_success,
+            "TOR" | "PREKEY" | "ANON" | "CHAN" => theme.accent_quantum,
+            "DOS" | "CAP" | "KICK" => theme.accent_warning,
+            "ERR" | "NET" | "BAN" => theme.accent_error,
+            _ => theme.gray,
+        };
+
+        // Crisp Grok-Build header row: `┃ ● LEVEL · HH:MM:SS`
+        flat_lines.push(Line::from(vec![
+            Span::styled("┃ ", Style::default().fg(rail_col).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                format!("{} {} ", item.icon, item.level),
+                Style::default().fg(rail_col).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("· ", Style::default().fg(theme.gray_dim)),
+            Span::styled(item.timestamp.clone(), Style::default().fg(theme.gray)),
+        ]));
+
+        // Colored Markdown body rendered via `isotope-markdown` + smooth reveal!
+        let md_lines = item.reveal.ensure_rendered(
+            &item.markdown,
+            body_w,
+            theme_kind,
+            theme,
+            syntax_set,
+            theme_set,
+        );
+        for md_line in md_lines {
+            let mut spans = Vec::with_capacity(md_line.spans.len() + 1);
+            spans.push(Span::styled("┃   ", Style::default().fg(rail_col)));
+            for sp in &md_line.spans {
+                spans.push(Span::styled(sp.content.to_string(), sp.style));
+            }
+            flat_lines.push(Line::from(spans));
+        }
+        flat_lines.push(Line::from(""));
+    }
+
+    let total_lines = flat_lines.len();
+    let viewport = log_content.height as usize;
+    let max_scroll = total_lines.saturating_sub(viewport);
+    if state.follow_tail {
+        state.log_scroll = max_scroll;
+    } else if state.log_scroll > max_scroll {
+        state.log_scroll = max_scroll;
+    }
+
+    for vis_y in 0..viewport {
+        if let Some(line) = flat_lines.get(state.log_scroll + vis_y) {
+            buf.set_line(
+                log_content.x + 1,
+                log_content.y + vis_y as u16,
+                line,
+                log_content.width.saturating_sub(1),
+            );
+        }
+    }
+
+    render_scrollbar(
+        buf,
+        sb_area,
+        total_lines.min(u16::MAX as usize) as u16,
+        viewport.min(u16::MAX as usize) as u16,
+        state.log_scroll.min(u16::MAX as usize) as u16,
+        state.follow_tail,
+        theme,
+    );
+
+    // 3C. Centered Modal Overlay for Terminal Unicode Invite QR (dynamically sized so QR never clips!)
+    if state.show_qr {
+        let raw_qr = ServerWizardState::render_qr_lines(&invite_uri);
+        let qr_w = raw_qr.iter().map(|l| l.width()).max().unwrap_or(32) as u16;
+        let qr_h = raw_qr.len() as u16;
+        let modal_w = (qr_w + 6).clamp(42, area.width.saturating_sub(2));
+        let modal_h = (qr_h + 6).clamp(14, area.height.saturating_sub(2));
+        let modal_rect = Rect {
+            x: area.x + area.width.saturating_sub(modal_w) / 2,
+            y: area.y + area.height.saturating_sub(modal_h) / 2,
+            width: modal_w,
+            height: modal_h,
+        };
+        dim_area(buf, area, theme.bg_base, 0.50);
+        Clear.render(modal_rect, buf);
+        let qr_block = Block::default()
+            .title(Span::styled(
+                " Hub Invite QR (Scan or Press c to Copy) ",
+                Style::default()
+                    .fg(theme.accent_quantum)
+                    .add_modifier(Modifier::BOLD),
+            ))
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(Style::default().fg(theme.accent_quantum))
+            .style(Style::default().bg(theme.bg_base));
+        let qr_inner = qr_block.inner(modal_rect);
+        qr_block.render(modal_rect, buf);
+
+        let qr_rows = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Min(4), Constraint::Length(2)])
+            .split(qr_inner);
+
+        let qr_lines: Vec<Line> = raw_qr
+            .into_iter()
+            .map(|l| Line::from(Span::styled(l, Style::default().fg(theme.text_primary))))
+            .collect();
+        Paragraph::new(qr_lines)
+            .alignment(Alignment::Center)
+            .render(qr_rows[0], buf);
+
+        let uri_preview = truncate_width(&invite_uri, qr_rows[1].width.saturating_sub(2) as usize);
+        Paragraph::new(vec![
+            Line::from(Span::styled(uri_preview, Style::default().fg(theme.accent_self))),
+            Line::from(vec![
+                Span::styled("c", Style::default().fg(theme.text_secondary).add_modifier(Modifier::BOLD)),
+                Span::styled(" copy URI   ", Style::default().fg(theme.gray)),
+                Span::styled("q / Esc", Style::default().fg(theme.text_secondary).add_modifier(Modifier::BOLD)),
+                Span::styled(" close", Style::default().fg(theme.gray)),
+            ]),
+        ])
+        .alignment(Alignment::Center)
+        .render(qr_rows[1], buf);
+    }
+
+    // 4. Bottom Grok-Build ShortcutsBar
+    let pending_kind = state.pending_quit.map(|_| PendingConfirmKind::Quit);
+    let right = format!("Theme: {} · Drag anywhere to copy", state.theme_kind.display_name());
+    render_shortcuts_bar(
+        buf,
+        root[3],
+        theme,
+        &[
+            ("c", "copy invite"),
+            ("e", "copy addr"),
+            ("f", "copy fp"),
+            ("q", "QR"),
+            ("K/B", "kick/ban"),
+            ("Ctrl+T", "theme"),
+            ("Ctrl+C", "quit"),
+        ],
+        pending_kind,
+        Some(&right),
+    );
+}
+
