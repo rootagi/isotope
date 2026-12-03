@@ -885,3 +885,116 @@ fn render_server_dashboard(
     );
 }
 
+/// Interactive async runner for `isotope server` (Big-Logo Setup → Grok-Build Operations Dashboard).
+pub async fn run_server_tui(data_dir: &Path) -> Result<()> {
+    let _caps = probe_terminal_caps();
+    set_tui_stdout_suppressed(true);
+    enable_raw_mode()?;
+    let mut stdout = std::io::stdout();
+    execute!(
+        stdout,
+        EnterAlternateScreen,
+        EnableBracketedPaste,
+        EnableMouseCapture
+    )?;
+    let backend = CrosstermBackend::new(stdout);
+    let mut terminal = Terminal::new(backend)?;
+    terminal.clear()?;
+
+    let mut state = ServerWizardState::new(data_dir.to_path_buf());
+
+    loop {
+        state.tick = state.tick.wrapping_add(1);
+        state.sync_and_tick_stream();
+        if let Some(at) = state.pending_quit {
+            if at.elapsed() > Duration::from_secs(2) {
+                state.pending_quit = None;
+            }
+        }
+        let theme = state.theme_kind.resolve();
+
+        terminal.draw(|f| {
+            let area = f.area();
+            render_server_tui(&mut state, area, f.buffer_mut());
+            state.drag_selection.capture_buffer(f.buffer_mut());
+            state.drag_selection.render_highlight(f.buffer_mut(), &theme);
+        })?;
+
+        if event::poll(Duration::from_millis(33))? {
+            match event::read()? {
+                Event::Key(key) => {
+                    if key.kind != KeyEventKind::Press {
+                        continue;
+                    }
+                    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+                        if state.mode == ServerTuiMode::Setup {
+                            break;
+                        }
+                        if let Some(at) = state.pending_quit {
+                            if at.elapsed() <= Duration::from_secs(2) {
+                                break;
+                            }
+                        }
+                        state.pending_quit = Some(Instant::now());
+                        state.show_toast(
+                            "Press Ctrl+C again within 2s to shut down the live Hub",
+                            ToastLevel::Warning,
+                        );
+                        continue;
+                    }
+                    if key.modifiers.contains(KeyModifiers::CONTROL)
+                        && (key.code == KeyCode::Char('t') || key.code == KeyCode::Char(','))
+                    {
+                        state.theme_kind = state.theme_kind.next();
+                        state.show_toast(
+                            format!("Theme: {}", state.theme_kind.display_name()),
+                            ToastLevel::Info,
+                        );
+                        continue;
+                    }
+                    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('v') {
+                        if let Some(clip) = read_from_clipboard() {
+                            state.handle_paste(&clip);
+                        }
+                        continue;
+                    }
+
+                    match state.mode {
+                        ServerTuiMode::Setup => {
+                            if handle_setup_key(&mut state, key).await {
+                                break;
+                            }
+                        }
+                        ServerTuiMode::Dashboard => {
+                            if handle_dashboard_key(&mut state, key) {
+                                break;
+                            }
+                        }
+                    }
+                }
+                Event::Paste(text) => {
+                    state.handle_paste(&text);
+                }
+                Event::Mouse(mouse) => {
+                    handle_server_mouse(&mut state, mouse);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    if let Some(ref mut hub) = state.hub {
+        hub.shutdown();
+    }
+    set_tui_stdout_suppressed(false);
+    disable_raw_mode()?;
+    execute!(
+        terminal.backend_mut(),
+        DisableMouseCapture,
+        DisableBracketedPaste,
+        LeaveAlternateScreen
+    )?;
+    terminal.show_cursor()?;
+    Ok(())
+}
+
