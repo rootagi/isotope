@@ -285,3 +285,197 @@ pub fn render_server_tui(state: &mut ServerWizardState, area: Rect, buf: &mut Bu
     }
 }
 
+fn render_server_setup(state: &ServerWizardState, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    let logo_h: u16 = if area.height >= 34 { 11 } else { 7 };
+    let [_, logo_slot, title_slot, card_slot, _] = Layout::vertical([
+        Constraint::Min(0),
+        Constraint::Length(logo_h),
+        Constraint::Length(2),
+        Constraint::Length(17.min(area.height.saturating_sub(logo_h + 5))),
+        Constraint::Min(2),
+    ])
+    .flex(Flex::Center)
+    .areas(area);
+
+    let logo_w = (logo_h * 2 + 8).min(area.width.saturating_sub(4));
+    let [_, logo_rect, _] = Layout::horizontal([
+        Constraint::Min(0),
+        Constraint::Length(logo_w),
+        Constraint::Min(0),
+    ])
+    .flex(Flex::Center)
+    .areas(logo_slot);
+    render_logo_adaptive(logo_rect, buf, theme, theme.bg_base, state.graphics_mode);
+
+    Paragraph::new(vec![
+        Line::from(vec![
+            Span::styled(
+                "I S O T O P E   H U B",
+                Style::default()
+                    .fg(theme.text_primary)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("   v6.1.0", Style::default().fg(theme.accent_self)),
+        ]),
+        Line::from(Span::styled(
+            "Zero-Knowledge Post-Quantum Relay · Tor v3 Auto-Onion · Blind E2EE Routing",
+            Style::default().fg(theme.gray),
+        )),
+    ])
+    .alignment(Alignment::Center)
+    .render(title_slot, buf);
+
+    let card_w = area.width.saturating_sub(6).min(84);
+    let [_, card_rect, _] = Layout::horizontal([
+        Constraint::Min(0),
+        Constraint::Length(card_w),
+        Constraint::Min(0),
+    ])
+    .flex(Flex::Center)
+    .areas(card_slot);
+
+    let border_col =
+        blend_color(theme.bg_base, theme.accent_self, 0.55).unwrap_or(theme.accent_self);
+    let block = Block::default()
+        .title(Span::styled(
+            " Configure & Launch ISOTOPE Hub ",
+            Style::default()
+                .fg(theme.text_primary)
+                .add_modifier(Modifier::BOLD),
+        ))
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(border_col))
+        .style(Style::default().bg(theme.bg_dark));
+    let inner = block.inner(card_rect);
+    block.render(card_rect, buf);
+
+    let exposure_lbl = match state.exposure_idx {
+        0 => "◀ Auto-Provision Tor v3 .onion (ControlPort 9051) ▶",
+        1 => "◀ Localhost Only (Manual Tor HiddenService) ▶",
+        _ => "◀ Direct LAN / Localhost (0.0.0.0) ▶",
+    };
+
+    let row = |idx: usize, lbl: &str, val: &str, masked: bool| -> Line<'static> {
+        let act = state.focus == idx;
+        let shown = if masked {
+            "•".repeat(val.chars().count())
+        } else {
+            val.to_string()
+        };
+        let val_style = if act {
+            Style::default()
+                .fg(theme.text_primary)
+                .bg(theme.bg_highlight)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(theme.text_secondary)
+        };
+        Line::from(vec![
+            Span::styled(
+                if act { "▸ " } else { "  " },
+                Style::default()
+                    .fg(theme.accent_self)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(format!("{lbl:<20}"), Style::default().fg(theme.gray)),
+            Span::styled(
+                format!(" {shown}{} ", if act { "▏" } else { "" }),
+                val_style,
+            ),
+        ])
+    };
+
+    let id_exists = state.server_id_path().exists();
+    let lines = vec![
+        Line::from(vec![
+            Span::styled(
+                if state.focus == 0 { "▸ " } else { "  " },
+                Style::default()
+                    .fg(theme.accent_self)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("Exposure Mode:      ", Style::default().fg(theme.gray)),
+            Span::styled(
+                exposure_lbl,
+                Style::default().fg(if state.exposure_idx == 2 {
+                    theme.accent_warning
+                } else {
+                    theme.accent_quantum
+                }),
+            ),
+        ]),
+        row(1, "Bind Address:", &state.bind_addr, false),
+        row(2, "Listen Port:", &state.port_str, false),
+        row(3, "Default Channel:", &state.default_channel, false),
+        row(
+            4,
+            "Admin FP (opt):",
+            if state.admin_fp.is_empty() {
+                "(none — local dashboard admin)"
+            } else {
+                &state.admin_fp
+            },
+            false,
+        ),
+        row(
+            5,
+            if id_exists {
+                "Hub Key Password:"
+            } else {
+                "New Key Password:"
+            },
+            &state.server_password,
+            true,
+        ),
+        Line::from(""),
+        Line::from(Span::styled(
+            if id_exists {
+                "· Existing server.id detected — leave blank for ephemeral key or enter password."
+            } else {
+                "· Leave password blank for ephemeral Hub key, or set password to persist server.id."
+            },
+            Style::default().fg(theme.gray),
+        )),
+        Line::from(Span::styled(
+            "● Press Enter to start the Zero-Knowledge Hub and open the Operations Dashboard.",
+            Style::default().fg(theme.accent_success),
+        )),
+    ];
+
+    Paragraph::new(lines)
+        .wrap(Wrap { trim: false })
+        .render(
+            Rect {
+                x: inner.x + 2,
+                y: inner.y + 1,
+                width: inner.width.saturating_sub(4),
+                height: inner.height.saturating_sub(2),
+            },
+            buf,
+        );
+
+    let bar_rect = Rect {
+        x: area.x,
+        y: area.bottom().saturating_sub(1),
+        width: area.width,
+        height: 1,
+    };
+    let right = format!("Theme: {}", state.theme_kind.display_name());
+    render_shortcuts_bar(
+        buf,
+        bar_rect,
+        theme,
+        &[
+            ("Tab/↑↓", "navigate"),
+            ("Space/←→", "mode"),
+            ("Ctrl+V", "paste"),
+            ("Enter", "launch"),
+            ("Ctrl+T", "theme"),
+            ("Esc", "quit"),
+        ],
+        None,
+        Some(&right),
+    );
+}
+
