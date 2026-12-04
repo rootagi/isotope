@@ -1051,3 +1051,133 @@ fn handle_server_mouse(state: &mut ServerWizardState, mouse: MouseEvent) {
     }
 }
 
+async fn handle_setup_key(state: &mut ServerWizardState, key: KeyEvent) -> bool {
+    match key.code {
+        KeyCode::Esc => return true,
+        KeyCode::Tab | KeyCode::Down => state.focus = (state.focus + 1) % 6,
+        KeyCode::BackTab | KeyCode::Up => {
+            state.focus = if state.focus == 0 { 5 } else { state.focus - 1 };
+        }
+        KeyCode::Left | KeyCode::Right | KeyCode::Char(' ') if state.focus == 0 => {
+            state.exposure_idx = (state.exposure_idx + 1) % 3;
+            state.bind_addr = if state.exposure_idx == 2 {
+                "0.0.0.0".into()
+            } else {
+                "127.0.0.1".into()
+            };
+        }
+        KeyCode::Backspace => match state.focus {
+            1 => {
+                state.bind_addr.pop();
+            }
+            2 => {
+                state.port_str.pop();
+            }
+            3 => {
+                state.default_channel.pop();
+            }
+            4 => {
+                state.admin_fp.pop();
+            }
+            5 => {
+                state.server_password.pop();
+            }
+            _ => {}
+        },
+        KeyCode::Char(c) => match state.focus {
+            1 if state.bind_addr.len() < 64 => state.bind_addr.push(c),
+            2 if c.is_ascii_digit() && state.port_str.len() < 5 => state.port_str.push(c),
+            3 if !c.is_whitespace() && state.default_channel.len() < 48 => {
+                state.default_channel.push(c);
+            }
+            4 if !c.is_whitespace() && state.admin_fp.len() < 96 => state.admin_fp.push(c),
+            5 if state.server_password.len() < 128 => state.server_password.push(c),
+            _ => {}
+        },
+        KeyCode::Enter => {
+            let port: u16 = match state.port_str.trim().parse() {
+                Ok(p) if p > 0 => p,
+                _ => {
+                    state.show_toast("Invalid TCP port (1–65535)", ToastLevel::Error);
+                    return false;
+                }
+            };
+            let _ = std::fs::create_dir_all(&state.data_dir);
+            let id_path = state.server_id_path();
+            let id_str = id_path.to_string_lossy().to_string();
+
+            let identity = if state.server_password.is_empty() {
+                match Identity::generate_ephemeral() {
+                    Ok(id) => id,
+                    Err(e) => {
+                        state.show_toast(format!("Keygen error: {e}"), ToastLevel::Error);
+                        return false;
+                    }
+                }
+            } else if id_path.exists() {
+                match Identity::load(&id_str, &state.server_password) {
+                    Ok(id) => id,
+                    Err(_) => {
+                        state.show_toast("Incorrect server.id password", ToastLevel::Error);
+                        state.server_password.clear();
+                        return false;
+                    }
+                }
+            } else {
+                if let Err(e) = validate_password(&state.server_password) {
+                    state.show_toast(format!("Password: {e}"), ToastLevel::Error);
+                    return false;
+                }
+                let duress = format!("SrvDurA1_{}", hex::encode(rand::random::<[u8; 10]>()));
+                if let Err(e) = Identity::setup_dual(&id_str, &state.server_password, &duress) {
+                    state.show_toast(format!("Failed saving server.id: {e}"), ToastLevel::Error);
+                    return false;
+                }
+                match Identity::load(&id_str, &state.server_password) {
+                    Ok(id) => id,
+                    Err(e) => {
+                        state.show_toast(format!("Reload error: {e}"), ToastLevel::Error);
+                        return false;
+                    }
+                }
+            };
+
+            let cfg = HubConfig {
+                bind_addr: state.bind_addr.trim().to_string(),
+                port,
+                admin_fps: if state.admin_fp.trim().is_empty() {
+                    Vec::new()
+                } else {
+                    vec![state.admin_fp.trim().to_string()]
+                },
+                persist_state: true,
+                auto_onion: state.exposure_idx == 0,
+                tor_control_addr: state.tor_control_addr.clone(),
+                tor_control_password: None,
+                default_channel: state.default_channel.trim().trim_start_matches('#').to_string(),
+            };
+
+            match spawn_hub(cfg, identity).await {
+                Ok(handle) => {
+                    let welcome_md = format!(
+                        "**Zero-Knowledge Hub Ready** · Copy invite URI (`c` or click/drag) and paste into any ISOTOPE client:\n`{}`",
+                        handle.invite_uri()
+                    );
+                    handle.state.push_log("◆", "READY", welcome_md);
+                    if let Some(ref warn) = handle.tor_warning {
+                        state.show_toast(format!("Hub online locally · {warn}"), ToastLevel::Warning);
+                    } else {
+                        state.show_toast("Zero-Knowledge Hub ONLINE", ToastLevel::Success);
+                    }
+                    state.server_password.clear();
+                    state.hub = Some(handle);
+                    state.mode = ServerTuiMode::Dashboard;
+                }
+                Err(e) => state.show_toast(format!("Failed to bind Hub: {e}"), ToastLevel::Error),
+            }
+        }
+        _ => {}
+    }
+    false
+}
+
