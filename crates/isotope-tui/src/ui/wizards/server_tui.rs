@@ -1181,3 +1181,123 @@ async fn handle_setup_key(state: &mut ServerWizardState, key: KeyEvent) -> bool 
     false
 }
 
+fn handle_dashboard_key(state: &mut ServerWizardState, key: KeyEvent) -> bool {
+    match key.code {
+        KeyCode::Esc => {
+            if state.show_qr {
+                state.show_qr = false;
+            } else {
+                state.show_toast(
+                    "Hub is live — press Ctrl+C twice to shut down safely",
+                    ToastLevel::Info,
+                );
+            }
+            return false;
+        }
+        KeyCode::Char('q') | KeyCode::Char('Q') => {
+            state.show_qr = !state.show_qr;
+        }
+        KeyCode::Char('c') | KeyCode::Char('C') => {
+            if let Some(ref hub) = state.hub {
+                let uri = hub.invite_uri();
+                let _ = copy_to_clipboard(&uri);
+                state.show_toast("Copied isotope:// invite URI to clipboard", ToastLevel::Success);
+            }
+        }
+        KeyCode::Char('e') | KeyCode::Char('E') => {
+            if let Some(ref hub) = state.hub {
+                let ep = hub
+                    .onion
+                    .as_ref()
+                    .map(|o| o.address())
+                    .unwrap_or_else(|| hub.local_addr.to_string());
+                let _ = copy_to_clipboard(&ep);
+                state.show_toast(format!("Copied endpoint {ep}"), ToastLevel::Success);
+            }
+        }
+        KeyCode::Char('f') | KeyCode::Char('F') => {
+            if let Some(ref hub) = state.hub {
+                let fp = hub.fingerprint.clone();
+                let _ = copy_to_clipboard(&fp);
+                state.show_toast("Copied Hub fingerprint to clipboard", ToastLevel::Success);
+            }
+        }
+        KeyCode::PageUp => {
+            state.follow_tail = false;
+            state.log_scroll = state.log_scroll.saturating_sub(8);
+        }
+        KeyCode::PageDown => {
+            state.log_scroll = state.log_scroll.saturating_add(8);
+        }
+        KeyCode::End => {
+            state.follow_tail = true;
+        }
+        KeyCode::Up | KeyCode::Char('k') if key.modifiers.is_empty() => {
+            state.selected_user = state.selected_user.saturating_sub(1);
+        }
+        KeyCode::Down | KeyCode::Char('j') => {
+            if let Some(ref hub) = state.hub {
+                let len = hub.state.users.len();
+                if len > 0 {
+                    state.selected_user = (state.selected_user + 1).min(len - 1);
+                }
+            }
+        }
+        KeyCode::Char('K') => {
+            if let Some(ref hub) = state.hub {
+                let mut fps: Vec<(String, String)> = hub
+                    .state
+                    .users
+                    .iter()
+                    .map(|r| (r.value().username.clone(), r.key().clone()))
+                    .collect();
+                fps.sort_by(|a, b| a.0.cmp(&b.0));
+                if let Some((uname, fp)) = fps.get(state.selected_user) {
+                    hub.state.send_to_fp(
+                        fp,
+                        ClientOut::Kick(WireMessage::System {
+                            content: "Disconnected by Hub operator".into(),
+                        }),
+                    );
+                    hub.state
+                        .push_log("!", "KICK", format!("Operator disconnected **@{uname}**"));
+                    state.show_toast(format!("Kicked @{uname}"), ToastLevel::Warning);
+                }
+            }
+        }
+        KeyCode::Char('B') | KeyCode::Char('b') => {
+            if let Some(ref hub) = state.hub {
+                let mut fps: Vec<(String, String)> = hub
+                    .state
+                    .users
+                    .iter()
+                    .map(|r| (r.value().username.clone(), r.key().clone()))
+                    .collect();
+                fps.sort_by(|a, b| a.0.cmp(&b.0));
+                if let Some((uname, fp)) = fps.get(state.selected_user) {
+                    hub.state
+                        .blacklist
+                        .insert(fp.clone(), "Banned by Hub operator".into());
+                    hub.state.send_to_fp(
+                        fp,
+                        ClientOut::Kick(WireMessage::System {
+                            content: "Your identity fingerprint has been banned".into(),
+                        }),
+                    );
+                    hub.state.push_log(
+                        "✗",
+                        "BAN",
+                        format!(
+                            "Operator banned **@{uname}** (`{}…`)",
+                            &fp[..fp.len().min(12)]
+                        ),
+                    );
+                    state.show_toast(format!("Banned @{uname}'s fingerprint"), ToastLevel::Error);
+                }
+            }
+        }
+        _ => {}
+    }
+    false
+}
+
