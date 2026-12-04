@@ -998,3 +998,56 @@ pub async fn run_server_tui(data_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+fn handle_server_mouse(state: &mut ServerWizardState, mouse: MouseEvent) {
+    match mouse.kind {
+        MouseEventKind::ScrollUp => {
+            state.follow_tail = false;
+            state.log_scroll = state.log_scroll.saturating_sub(3);
+            return;
+        }
+        MouseEventKind::ScrollDown => {
+            state.log_scroll = state.log_scroll.saturating_add(3);
+            return;
+        }
+        _ => {}
+    }
+
+    // Instant drag-to-select copy anywhere on screen!
+    if let Some(copied) = state.drag_selection.handle_mouse(mouse) {
+        state.show_toast(
+            format!("Copied {} chars to clipboard", copied.chars().count()),
+            ToastLevel::Success,
+        );
+        return;
+    }
+
+    // One-click copy on Endpoint, Hub Key, or Invite URI rows in Dashboard!
+    if state.mode == ServerTuiMode::Dashboard
+        && matches!(mouse.kind, MouseEventKind::Up(MouseButton::Left))
+    {
+        let (x, y) = (mouse.column, mouse.row);
+        let in_rect = |opt: Option<Rect>| -> bool {
+            opt.is_some_and(|r| x >= r.x && x < r.right() && y >= r.y && y < r.bottom())
+        };
+        if let Some(ref hub) = state.hub {
+            if in_rect(state.copy_hits.invite_row) {
+                let uri = hub.invite_uri();
+                let _ = copy_to_clipboard(&uri);
+                state.show_toast("Copied isotope:// invite URI to clipboard", ToastLevel::Success);
+            } else if in_rect(state.copy_hits.fp_row) {
+                let fp = hub.fingerprint.clone();
+                let _ = copy_to_clipboard(&fp);
+                state.show_toast("Copied Hub fingerprint to clipboard", ToastLevel::Success);
+            } else if in_rect(state.copy_hits.endpoint_row) {
+                let ep = hub
+                    .onion
+                    .as_ref()
+                    .map(|o| o.address())
+                    .unwrap_or_else(|| hub.local_addr.to_string());
+                let _ = copy_to_clipboard(&ep);
+                state.show_toast(format!("Copied endpoint {ep}"), ToastLevel::Success);
+            }
+        }
+    }
+}
+
