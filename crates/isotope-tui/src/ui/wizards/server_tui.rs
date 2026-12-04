@@ -1301,3 +1301,39 @@ fn handle_dashboard_key(state: &mut ServerWizardState, key: KeyEvent) -> bool {
     false
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::backend::TestBackend;
+
+    #[test]
+    fn server_setup_and_qr_render_cleanly() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut st = ServerWizardState::new(dir.path().to_path_buf());
+        let backend = TestBackend::new(120, 40);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|f| render_server_tui(&mut st, f.area(), f.buffer_mut()))
+            .unwrap();
+
+        let qr = ServerWizardState::render_qr_lines("isotope://abc.onion:7878?fp=123&ch=ops");
+        assert!(qr.len() >= 10);
+    }
+
+    #[test]
+    fn dashboard_esc_closes_qr_and_never_kills_hub() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut st = ServerWizardState::new(dir.path().to_path_buf());
+        st.mode = ServerTuiMode::Dashboard;
+        st.show_qr = true;
+
+        // First Esc closes the QR overlay without exiting
+        let should_exit = handle_dashboard_key(&mut st, KeyEvent::from(KeyCode::Esc));
+        assert!(!should_exit, "Esc must close QR instead of killing the Hub");
+        assert!(!st.show_qr, "Esc must dismiss the QR overlay");
+
+        // Second Esc on Dashboard still does NOT kill the Hub
+        let should_exit2 = handle_dashboard_key(&mut st, KeyEvent::from(KeyCode::Esc));
+        assert!(!should_exit2, "Esc on Dashboard must never kill the live Hub");
+    }
+}
