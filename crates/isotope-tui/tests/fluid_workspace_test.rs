@@ -13,3 +13,15 @@ use isotope_tui::ui::{
     SidebarMode, Tab, ThemeKind,
 };
 
+fn buffer_text(buf: &Buffer) -> String {
+    let area = buf.area;
+    let mut out = String::new();
+    for y in area.y..area.bottom() {
+        for x in area.x..area.right() {
+            out.push_str(buf[(x, y)].symbol());
+        }
+        out.push('\n');
+    }
+    out
+}
+
