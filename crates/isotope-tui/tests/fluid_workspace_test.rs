@@ -130,3 +130,42 @@ fn test_v61_sidebar_channels_dms_unread_and_zen_toggle() {
     assert_eq!(app.active_room_message_indices().len(), 1);
 }
 
+#[test]
+fn test_v61_inline_search_bar_and_scopes() {
+    let mut app = sample_app();
+    app.open_inline_search();
+    app.perform_search("Ristretto255".into());
+    assert!(app.inline_search_open);
+    assert_eq!(app.search_matches.len(), 1);
+    assert_eq!(app.selected_msg_index, Some(1));
+
+    let backend = TestBackend::new(120, 40);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+
+    let text = buffer_text(terminal.backend().buffer());
+    assert!(text.contains("Search:"), "Inline search bar must render");
+    assert!(text.contains("Ristretto255"), "Inline search query must render");
+    assert!(text.contains("(1/1)"), "Match counter must render");
+    assert!(text.contains("[This Room ▾]"), "Scope toggle pill must render");
+    assert!(app.hit_areas.search_scope_btn.is_some());
+    assert!(app.hit_areas.search_prev_btn.is_some());
+    assert!(app.hit_areas.search_next_btn.is_some());
+    assert!(app.hit_areas.search_close_btn.is_some());
+
+    // Scope -> All Rooms finds messages in #general and @Cipher too
+    app.inline_search_scope = SearchScope::All;
+    app.perform_search("PQXDH".into());
+    assert_eq!(app.search_matches.len(), 1);
+    assert_eq!(app.active_target, ConversationTarget::Direct("Cipher".into()));
+
+    // Scope -> Vault finds vault filenames
+    app.inline_search_scope = SearchScope::Vault;
+    app.perform_search("audit".into());
+    assert_eq!(app.search_matches, vec![0]);
+
+    app.close_inline_search();
+    assert!(!app.inline_search_open);
+    assert!(app.search_matches.is_empty());
+}
+
