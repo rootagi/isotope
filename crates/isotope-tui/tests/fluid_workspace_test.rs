@@ -97,3 +97,36 @@ fn sample_app() -> AppState {
     app
 }
 
+#[test]
+fn test_v61_sidebar_channels_dms_unread_and_zen_toggle() {
+    let mut app = sample_app();
+    let backend = TestBackend::new(120, 40);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+
+    let text = buffer_text(terminal.backend().buffer());
+    assert!(text.contains("CHANNELS"), "Sidebar should render CHANNELS header");
+    assert!(text.contains("DIRECT MESSAGES"), "Sidebar should render DIRECT MESSAGES header");
+    assert!(text.contains("#ops"), "Sidebar should show active channel #ops");
+    assert!(text.contains("@Cipher"), "Sidebar should show @Cipher DM");
+    assert!(text.contains("(1)"), "Sidebar should show unread badge (1)");
+    assert!(app.sidebar_visible_last_frame);
+    assert_eq!(app.hit_areas.channel_rects.len(), 3);
+    assert_eq!(app.hit_areas.dm_rects.len(), 3);
+    assert!(app.hit_areas.join_channel_btn.is_some());
+
+    // Ctrl+B Zen Mode toggle collapses sidebar and clears sidebar hitboxes
+    app.toggle_sidebar();
+    assert_eq!(app.settings.sidebar_mode, SidebarMode::Hidden);
+    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    assert!(!app.sidebar_visible_last_frame);
+    assert!(app.hit_areas.channel_rects.is_empty());
+    assert!(app.hit_areas.dm_rects.is_empty());
+
+    // Switching to @Cipher DM clears unread badge and filters messages to DM stream
+    app.open_dm("Cipher");
+    assert_eq!(app.active_target, ConversationTarget::Direct("Cipher".into()));
+    assert!(!app.unread_counts.contains_key(&ConversationTarget::Direct("Cipher".into())));
+    assert_eq!(app.active_room_message_indices().len(), 1);
+}
+
