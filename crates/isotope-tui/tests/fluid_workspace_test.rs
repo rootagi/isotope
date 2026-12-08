@@ -169,3 +169,69 @@ fn test_v61_inline_search_bar_and_scopes() {
     assert!(app.search_matches.is_empty());
 }
 
+#[test]
+fn test_v61_composer_chips_reply_banner_and_clickable_selection_box() {
+    let mut app = sample_app();
+    app.anon_mode = true;
+    app.cycle_composer_ttl(); // -> 30s
+    assert_eq!(app.composer_ttl, Some(30));
+    app.set_reply_to_message(1);
+    assert!(app.reply_to.is_some());
+    // Select message 1 in Message Action Mode
+    app.selected_msg_index = Some(1);
+
+    let backend = TestBackend::new(128, 42);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+
+    let text = buffer_text(terminal.backend().buffer());
+    // Composer Mode Chips & Reply Banner
+    assert!(text.contains("ANON: ON"), "ANON chip must show ON state");
+    assert!(text.contains("TTL: 30s"), "TTL chip must show 30s");
+    assert!(text.contains("Replying to @Valkyrie"), "Reply banner must appear above composer");
+    assert!(app.hit_areas.composer_chips.anon_chip.is_some());
+    assert!(app.hit_areas.composer_chips.ttl_chip.is_some());
+    assert!(app.hit_areas.composer_chips.attach_chip.is_some());
+    assert!(app.hit_areas.composer_chips.cmds_chip.is_some());
+    assert!(app.hit_areas.composer_chips.reply_clear_btn.is_some());
+
+    // Distinct Quoted Reply Card + `↩ REPLY` header badge + `◄ REPLIED TO` parent badge!
+    assert!(text.contains("Reply to @Cipher (#1)"), "Quoted reply card should name sender & #id");
+    assert!(text.contains("↩ REPLY"), "Reply message header should display distinct ↩ REPLY badge");
+    assert!(text.contains("◄ REPLIED TO"), "Original parent message should highlight ◄ REPLIED TO when its reply is selected");
+    assert_eq!(app.hit_areas.reply_jump_rects.len(), 1);
+    assert_eq!(app.hit_areas.reply_jump_rects[0].0, 1);
+
+    // Clicking / jumping to parent message selects original message #1 (index 0)
+    assert!(app.jump_to_message_id(1));
+    assert_eq!(app.selected_msg_index, Some(0));
+
+    // Wire encode/decode round-trip preserves reply context cleanly
+    let encoded = isotope_tui::ui::app::encode_reply_wire_content(
+        Some(&(1, "Cipher".into(), "Quantum tunnel established".into())),
+        "Roger that!",
+    );
+    let (decoded_reply, decoded_body) = isotope_tui::ui::app::decode_reply_wire_content(&encoded);
+    assert_eq!(
+        decoded_reply,
+        Some((1, "Cipher".into(), "Quantum tunnel established".into()))
+    );
+    assert_eq!(decoded_body, "Roger that!");
+
+    // Clickable SelectionBox pills & message bounding boxes
+    assert!(!app.hit_areas.message_rects.is_empty());
+    assert!(app.hit_areas.selection_pills.copy_pill.is_some());
+    assert!(app.hit_areas.selection_pills.reply_pill.is_some());
+    assert!(app.hit_areas.selection_pills.pin_pill.is_some());
+    assert!(app.hit_areas.selection_pills.inspect_pill.is_some());
+    assert!(text.contains("[y Copy]"));
+    assert!(text.contains("[r Reply]"));
+    assert!(text.contains("[p Unpin]")); // message #2 is pinned
+    assert!(text.contains("[o Inspect]"));
+
+    // Verify zero legacy color chrome emojis in rendered UI
+    assert!(!text.contains('📌'));
+    assert!(!text.contains('⏱'));
+    assert!(!text.contains('🚨'));
+}
+
