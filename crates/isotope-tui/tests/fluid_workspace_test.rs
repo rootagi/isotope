@@ -276,3 +276,42 @@ fn test_v61_split_pane_vault_studio_modes_filter_and_zeroize_on_leave() {
     assert!(app.vault_preview_filename.is_none());
 }
 
+#[test]
+fn test_v61_settings_13_rows_and_updated_help_overlay() {
+    assert_eq!(SETTINGS_COUNT, 13);
+    assert_eq!(SettingRow::ALL.len(), 13);
+
+    let mut app = sample_app();
+    // Step all 13 settings forward & verify v6.1 fields update cleanly
+    for idx in 0..SETTINGS_COUNT {
+        let msg = step_setting(&mut app, idx, true);
+        assert!(msg.is_some(), "Setting index {idx} should step cleanly");
+    }
+    assert_ne!(app.settings.graphics_mode, GraphicsMode::Auto);
+    assert_eq!(app.graphics_mode, app.settings.graphics_mode);
+    assert!(!app.settings.auto_copy_select);
+    assert!(app.settings.transcript_logging);
+    assert!(app.show_fps_hud);
+
+    let backend = TestBackend::new(110, 34);
+    let mut terminal = Terminal::new(backend).unwrap();
+
+    app.active_modal = ActiveModal::Settings;
+    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    let s_text = buffer_text(terminal.backend().buffer());
+    assert!(s_text.contains("Logo Rendering"));
+    assert!(s_text.contains("Drag-Select Auto-Copy"));
+
+    // Verify Help overlay contains all unified v6.1 shortcuts
+    app.active_modal = ActiveModal::Help;
+    for needle in ["Ctrl+K", "Ctrl+F", "Ctrl+B", "Ctrl+E", "Ctrl+L"] {
+        app.help_search = needle.into();
+        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        let h_text = buffer_text(terminal.backend().buffer());
+        assert!(
+            h_text.contains(needle),
+            "Help overlay should contain unified shortcut {needle}"
+        );
+    }
+}
+
