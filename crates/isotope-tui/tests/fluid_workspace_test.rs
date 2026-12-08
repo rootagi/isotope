@@ -235,3 +235,44 @@ fn test_v61_composer_chips_reply_banner_and_clickable_selection_box() {
     assert!(!text.contains('🚨'));
 }
 
+#[test]
+fn test_v61_split_pane_vault_studio_modes_filter_and_zeroize_on_leave() {
+    let mut app = sample_app();
+    app.set_tab(Tab::Vault);
+    app.vault_live_preview = Some(VaultPreviewState::new(
+        "audit-report.md".into(),
+        b"# Post-Quantum Audit\n\n- Kyber-1024 active\n```rust\nlet k = 1024;\n```\n".to_vec(),
+    ));
+
+    let backend = TestBackend::new(120, 38);
+    let mut terminal = Terminal::new(backend).unwrap();
+
+    // Test TextCode, HexDump, and Image preview modes in Split-Pane Vault Studio
+    for mode in [VaultPreviewMode::TextCode, VaultPreviewMode::HexDump, VaultPreviewMode::Image] {
+        if let Some(ref mut prev) = app.vault_live_preview {
+            prev.mode = mode;
+        }
+        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        let text = buffer_text(terminal.backend().buffer());
+        assert!(text.contains("HIDDEN VOLUME"));
+        assert!(text.contains("audit-report.md"));
+        assert!(text.contains("[m Mode]"));
+        assert_eq!(app.hit_areas.vault_row_rects.len(), 3);
+        assert!(app.hit_areas.vault_mode_btn.is_some());
+        assert!(app.hit_areas.vault_add_btn.is_some());
+        assert!(app.hit_areas.vault_extract_btn.is_some());
+        assert!(app.hit_areas.vault_shred_btn.is_some());
+    }
+
+    // Inline filter narrows file list
+    app.vault_filter = "shards".into();
+    assert_eq!(app.filtered_vault_files().len(), 1);
+    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    assert_eq!(app.hit_areas.vault_row_rects.len(), 1);
+
+    // Leaving Vault tab automatically zeroizes & drops the in-RAM live preview
+    app.set_tab(Tab::Comms);
+    assert!(app.vault_live_preview.is_none());
+    assert!(app.vault_preview_filename.is_none());
+}
+
