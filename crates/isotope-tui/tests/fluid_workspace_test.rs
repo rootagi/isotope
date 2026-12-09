@@ -429,3 +429,295 @@ fn test_v61_responsive_sizes_and_all_7_themes() {
     }
 }
 
+#[test]
+fn test_v61_audit_p0_p1_p2_and_new_features() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use isotope_crypto::{SafetyNumber, TrustState};
+    use isotope_tui::ui::smooth_text::render_markdown_message;
+    use isotope_tui::ui::widgets::shortcuts_bar::render_shortcuts_bar;
+    use isotope_tui::ui::widgets::vault_preview::SafetyVerifyModalState;
+    use isotope_tui::ui::wizards::auth::{
+        render_auth_wizard, AuthOutcome, AuthScreen, AuthWizardState,
+    };
+    use isotope_vault::{is_protected_vault_entry, TransportKind};
+    use ratatui::layout::Rect;
+    use syntect::highlighting::ThemeSet;
+    use syntect::parsing::SyntaxSet;
+
+    // 1. P0 #4 + P1 #11 + P2 #9: Typed (non-bracketed) isotope:// URI, ↑/↓ nav, Ghost hides bookmark
+    let dir = tempfile::tempdir().unwrap();
+    let mut wiz = AuthWizardState::new(dir.path().to_path_buf());
+    wiz.screen = AuthScreen::HubConnect;
+    wiz.is_ghost = true;
+    wiz.hub_focus = 1;
+    let typed_uri = "isotope://127.0.0.1:17878?fp=TESTFP999&ch=ops";
+    for ch in typed_uri.chars() {
+        let res = wiz.handle_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE));
+        assert!(res.is_none());
+    }
+    // Typing must NOT prematurely split the URI before Enter/Tab!
+    assert_eq!(wiz.hub_address, typed_uri);
+
+    // Pressing Down moves cleanly between fields (never stuck on field 1!) and skips Save Bookmark in Ghost mode
+    wiz.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    assert_eq!(wiz.hub_address, "127.0.0.1:17878");
+    assert_eq!(wiz.hub_channel, "ops");
+    assert_eq!(wiz.hub_fingerprint, "TESTFP999");
+    assert_eq!(wiz.hub_focus, 2); // Moved from 1 -> 2 (Transport)
+
+    // Render Ghost HubConnect and verify Save Bookmark is hidden
+    {
+        let backend = TestBackend::new(120, 36);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|f| render_auth_wizard(&wiz, f.area(), f.buffer_mut()))
+            .unwrap();
+        let txt = buffer_text(terminal.backend().buffer());
+        assert!(!txt.contains("Save Bookmark"), "Ghost mode must hide Save Bookmark");
+    }
+
+    // Invalid port shows inline error instead of returning AuthOutcome::Connect
+    wiz.hub_address = "127.0.0.1:999999".into();
+    let bad = wiz.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert!(bad.is_none(), "Malformed port must show inline error instead of crashing");
+
+    // Valid address connects cleanly
+    wiz.hub_address = "127.0.0.1:17878".into();
+    let ok = wiz.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    match ok {
+        Some(AuthOutcome::Connect(params)) => {
+            assert_eq!(params.address, "127.0.0.1:17878");
+            assert_eq!(params.channel, "ops");
+            assert_eq!(params.peer_fingerprint, "TESTFP999");
+            assert_eq!(params.transport, TransportKind::Direct);
+        }
+        _ => panic!("Expected AuthOutcome::Connect for valid typed URI"),
+    }
+
+    // 2. P1 #12: ShamirBackup renders all 5 shards on single lines + pinned Continue footer
+    wiz.screen = AuthScreen::ShamirBackup;
+    wiz.generated_shards = (1..=5)
+        .map(|i| format!("ISO-SHARD-3OF5-{i}-ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890"))
+        .collect();
+    {
+        let backend = TestBackend::new(120, 36);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|f| render_auth_wizard(&wiz, f.area(), f.buffer_mut()))
+            .unwrap();
+        let txt = buffer_text(terminal.backend().buffer());
+        assert!(txt.contains("#1/5") && txt.contains("#5/5"));
+        assert!(txt.contains("Continue"), "Continue action must stay pinned and visible");
+    }
+
+    // 3. P0 #5: Protected Vault metadata dotfiles hidden by default & protected
+    assert!(is_protected_vault_entry(".isotope_bookmarks.json"));
+    assert!(is_protected_vault_entry(".isotope_profile.json"));
+    assert!(is_protected_vault_entry(".isotope_trust.json"));
+    assert!(is_protected_vault_entry(".isotope_transcripts.json"));
+    assert!(!is_protected_vault_entry("audit.md"));
+
+    let mut app = sample_app();
+    app.vault_files.insert(0, (".isotope_bookmarks.json".into(), 256));
+    app.vault_files.insert(1, (".isotope_profile.json".into(), 128));
+    app.vault_files.insert(2, (".isotope_trust.json".into(), 64));
+    assert_eq!(
+        app.filtered_vault_files().len(),
+        3,
+        "Internal .isotope_*.json dotfiles must be hidden by default"
+    );
+    app.vault_show_system_files = true;
+    assert_eq!(app.filtered_vault_files().len(), 6);
+    app.vault_show_system_files = false;
+
+    // 4. P1 #6 & #9: SafetyVerify renders all 60 digits at 120×36 without clipping
+    let sn = SafetyNumber::compute(b"alice_key_bytes_1234", b"bob_key_bytes_5678");
+    let groups: Vec<String> = sn
+        .numeric
+        .split_whitespace()
+        .map(|s| s.to_string())
+        .collect();
+    assert_eq!(groups.len(), 12);
+    app.safety_verify = Some(SafetyVerifyModalState {
+        peer_handle: "Bob".into(),
+        peer_fp: "deadbeef".into(),
+        safety: sn,
+        trust_state: TrustState::TofuPinned,
+    });
+    app.active_modal = ActiveModal::SafetyVerify;
+    {
+        let backend = TestBackend::new(120, 36);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        let txt = buffer_text(terminal.backend().buffer());
+        for g in &groups {
+            assert!(txt.contains(g), "Safety Number group {g} was clipped in modal!");
+        }
+    }
+    app.active_modal = ActiveModal::None;
+
+    // 5. P1 #8 + P2 #2 + Recommended #3 & #4: SelectionBox clean right edge, no spurious Scrolled up,
+    //    interactive `[a Accept]` pill on file offer & `[e Edit]`/`[x Del]` pills on own message
+    app.add_msg_in_room(
+        50,
+        app.username.clone(),
+        "My editable dispatch".into(),
+        MessageKind::Normal,
+        None,
+        ConversationTarget::Channel("ops".into()),
+        None,
+    );
+    let own_idx = app.messages.len() - 1;
+    app.selected_msg_index = Some(own_idx);
+    {
+        let backend = TestBackend::new(120, 36);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        let txt = buffer_text(terminal.backend().buffer());
+        assert!(txt.contains("[e Edit]"), "Own message should show [e Edit] pill");
+        assert!(txt.contains("[x Del]"), "Own message should show [x Del] pill");
+        assert!(app.hit_areas.selection_pills.edit_pill.is_some());
+        assert!(app.hit_areas.selection_pills.delete_pill.is_some());
+        // No `:┆` timestamp bleed on right dashed border
+        assert!(!txt.contains(":┆"), "Timestamp bled across SelectionBox right border!");
+    }
+
+    // Replying when messages fit in viewport must NOT leave spurious `⇣ Scrolled up` banner
+    app.set_reply_to_message(own_idx);
+    {
+        let backend = TestBackend::new(120, 36);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        let txt = buffer_text(terminal.backend().buffer());
+        assert!(!txt.contains("Scrolled up"), "Spurious Scrolled up banner when viewport fits all messages");
+    }
+    app.clear_reply_to();
+
+    // File offer message exposes `[a Accept]` pill
+    app.add_msg_in_room(
+        51,
+        "SYSTEM".into(),
+        "**Cipher** offered `secret.txt` (128 B).".into(),
+        MessageKind::System,
+        None,
+        ConversationTarget::Channel("ops".into()),
+        None,
+    );
+    let offer_idx = app.messages.len() - 1;
+    app.messages[offer_idx].file_offer_id = Some(5721);
+    app.selected_msg_index = Some(offer_idx);
+    {
+        let backend = TestBackend::new(120, 36);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        let txt = buffer_text(terminal.backend().buffer());
+        assert!(txt.contains("[a Accept]"), "File offer message should show [a Accept] pill");
+        assert!(app.hit_areas.selection_pills.accept_pill.is_some());
+    }
+    app.selected_msg_index = None;
+
+    // 6. P2 #3: ShortcutsBar never leaves a dangling trailing `│`
+    {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 56, 1));
+        render_shortcuts_bar(
+            &mut buf,
+            Rect::new(0, 0, 56, 1),
+            &app.theme,
+            &[
+                ("Enter", "send"),
+                ("Ctrl+K", "switch"),
+                ("Ctrl+F", "search"),
+                ("Ctrl+E", "anon"),
+                ("Ctrl+L", "lock"),
+            ],
+            None,
+            Some("Night · ONLINE"),
+        );
+        let row_txt = buffer_text(&buf);
+        let left_part = row_txt.split("Night").next().unwrap_or("").trim_end();
+        assert!(
+            !left_part.ends_with('│'),
+            "ShortcutsBar left dangling separator: '{left_part}'"
+        );
+    }
+
+    // 7. P2 #4: Exact `/verify Cipher` executes on single Enter
+    app.composer.set_text("/verify Cipher");
+    app.refresh_composer_dropdown();
+    let (applied, exec_now) = app.slash_dropdown.apply_selected("/verify Cipher").unwrap();
+    assert_eq!(applied, "/verify Cipher");
+    assert!(exec_now, "Exact /verify match must execute immediately on Enter");
+
+    // 8. P2 #5: HexDump switches to 8 bytes/row when width < 78
+    let hex_prev = VaultPreviewState::new("shards.bin".into(), vec![0x41u8; 32]);
+    let narrow_hex = hex_prev.format_hex_lines_for_width(32, 72);
+    assert_eq!(narrow_hex.len(), 4, "32 bytes at 8 B/row = 4 rows");
+    assert!(narrow_hex[0].width() <= 50, "8-byte hex row must fit inside 72 cols");
+    let wide_hex = hex_prev.format_hex_lines_for_width(32, 82);
+    assert_eq!(wide_hex.len(), 2, "32 bytes at 16 B/row = 2 rows");
+
+    // 9. P2 #8: Word-boundary wrapping never splits "ISOTOPE" mid-word
+    let ss = SyntaxSet::load_defaults_newlines();
+    let ts = ThemeSet::load_defaults();
+    let wrapped = render_markdown_message(
+        "Copy invite URI and paste into any ISOTOPE client now",
+        38,
+        &app.theme,
+        &ss,
+        &ts,
+    );
+    let joined: Vec<String> = wrapped.iter().map(|l| l.to_string()).collect();
+    assert!(
+        joined.iter().any(|l| l.contains("ISOTOPE")),
+        "Word wrapping must not split ISOTOPE mid-word: {joined:?}"
+    );
+
+    // 10. P2 #9 + Recommended #1 & #6: `1 peer` grammar, `/leave`, Pinned Messages Drawer, `You DM`
+    app.channel_members.insert("ops".into(), vec![app.username.clone(), "Cipher".into()]);
+    assert_eq!(app.active_channel_peer_count(), 1);
+    {
+        let backend = TestBackend::new(120, 36);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        let txt = buffer_text(terminal.backend().buffer());
+        assert!(txt.contains("1 peer") && !txt.contains("1 peers"), "Singular 1 peer grammar");
+        assert!(app.hit_areas.room_pinned_btn.is_some(), "◆ pinned badge must be clickable");
+    }
+
+    // Open Pinned Messages Drawer
+    app.active_modal = ActiveModal::PinnedDrawer;
+    {
+        let backend = TestBackend::new(120, 36);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        let txt = buffer_text(terminal.backend().buffer());
+        assert!(txt.contains("Pinned Messages"));
+        assert!(!app.hit_areas.pinned_row_rects.is_empty());
+    }
+    app.active_modal = ActiveModal::None;
+
+    // Leave secondary channel `#ops` (primary `#general` cannot be left)
+    assert!(app.leave_channel("general").is_none(), "Cannot leave primary channel");
+    assert_eq!(app.leave_channel("ops"), Some("ops".into()));
+    assert!(!app.channels.contains(&"ops".to_string()));
+
+    // Inside `@Cipher` DM room, outbound DM displays `You DM` (not `You -> Cipher DM`)
+    app.open_dm("Cipher");
+    app.add_msg_in_room(
+        77,
+        "You -> Cipher".into(),
+        "Direct hello".into(),
+        MessageKind::DirectMessage,
+        None,
+        ConversationTarget::Direct("Cipher".into()),
+        None,
+    );
+    {
+        let backend = TestBackend::new(120, 36);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        let txt = buffer_text(terminal.backend().buffer());
+        assert!(txt.contains("You DM"), "DM room should display 'You DM'");
+        assert!(!txt.contains("You -> Cipher DM"), "DM room should not display 'You -> Cipher DM'");
+    }
+}
