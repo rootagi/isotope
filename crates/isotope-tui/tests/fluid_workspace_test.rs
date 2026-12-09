@@ -401,3 +401,31 @@ fn test_v61_user_picker_for_commands_and_at_mention_tagging() {
     assert!(chat_txt.contains("@Valkyrie"));
 }
 
+#[test]
+fn test_v61_responsive_sizes_and_all_7_themes() {
+    assert_eq!(ThemeKind::ALL.len(), 7);
+    for &tk in ThemeKind::ALL {
+        let mut app = sample_app();
+        app.settings.theme_kind = tk;
+        app.theme = tk.resolve();
+        app.inline_search_open = true;
+        app.perform_search("Epoch".into());
+        app.set_reply_to_message(0);
+        app.anon_mode = true;
+
+        for (w, h) in [(80u16, 24u16), (120, 40), (180, 50)] {
+            let backend = TestBackend::new(w, h);
+            let mut terminal = Terminal::new(backend).unwrap();
+
+            for tab in [Tab::Comms, Tab::Vault, Tab::Intel] {
+                app.current_tab = tab;
+                terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+            }
+            app.current_tab = Tab::Comms;
+            app.open_command_palette();
+            terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+            app.active_modal = ActiveModal::None;
+        }
+    }
+}
+
