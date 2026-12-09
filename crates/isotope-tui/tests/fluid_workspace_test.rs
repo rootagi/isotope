@@ -315,3 +315,89 @@ fn test_v61_settings_13_rows_and_updated_help_overlay() {
     }
 }
 
+#[test]
+fn test_v61_user_picker_for_commands_and_at_mention_tagging() {
+    use isotope_tui::ui::widgets::slash_dropdown::DropdownMode;
+
+    let mut app = sample_app();
+    app.peers = vec![
+        "Cipher".into(),
+        "Valkyrie".into(),
+        "Nyx".into(),
+        "ghost-e741".into(),
+    ];
+
+    // 1. Typing `/msg ` automatically opens the scrollable room-user picker!
+    app.composer.set_text("/msg ");
+    app.refresh_composer_dropdown();
+    assert!(app.slash_dropdown.open);
+    assert!(matches!(
+        app.slash_dropdown.mode,
+        DropdownMode::CommandUserArg { .. }
+    ));
+    assert_eq!(app.slash_dropdown.peer_matches.len(), 4);
+
+    // Filtering `/msg gh` narrows down to `ghost-e741`, and Enter inserts `/msg ghost-e741 `
+    app.composer.set_text("/msg gh");
+    app.refresh_composer_dropdown();
+    assert_eq!(app.slash_dropdown.peer_matches.len(), 1);
+    assert_eq!(app.slash_dropdown.peer_matches[0].username, "ghost-e741");
+
+    let backend = TestBackend::new(120, 40);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    let txt = buffer_text(terminal.backend().buffer());
+    assert!(txt.contains("Select Room User for /msg"));
+    assert!(txt.contains("@ghost-e741"));
+
+    let (applied, exec_now) = app.slash_dropdown.apply_selected("/msg gh").unwrap();
+    assert_eq!(applied, "/msg ghost-e741 ");
+    assert!(!exec_now);
+
+    // Same for `/verify `, `/ttl `, `/kick `, `/ban `
+    for cmd in ["/verify ", "/ttl ", "/kick ", "/ban "] {
+        app.composer.set_text(cmd);
+        app.refresh_composer_dropdown();
+        assert!(app.slash_dropdown.open, "Expected user picker for {cmd}");
+        assert_eq!(app.slash_dropdown.peer_matches.len(), 4);
+    }
+
+    // 2. Typing `@` anywhere in a message opens the `@mention` tagger dropdown!
+    app.composer.set_text("hey @va");
+    app.refresh_composer_dropdown();
+    assert!(app.slash_dropdown.open);
+    assert!(matches!(
+        app.slash_dropdown.mode,
+        DropdownMode::Mention { at_byte_start: 4 }
+    ));
+    assert_eq!(app.slash_dropdown.peer_matches[0].username, "Valkyrie");
+
+    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    let mtxt = buffer_text(terminal.backend().buffer());
+    assert!(mtxt.contains("Tag User @Mention"));
+    assert!(mtxt.contains("@Valkyrie"));
+
+    let (applied_mention, exec_mention) = app.slash_dropdown.apply_selected("hey @va").unwrap();
+    assert_eq!(applied_mention, "hey @Valkyrie ");
+    assert!(!exec_mention);
+
+    // 3. Inbound message tagging `@ghost-f621` renders `@ YOU` header badge & highlighted mention
+    app.composer.clear();
+    app.refresh_composer_dropdown();
+    app.add_msg_in_room(
+        99,
+        "Cipher".into(),
+        "Heads up @ghost-f621 check @Valkyrie's audit!".into(),
+        MessageKind::Normal,
+        None,
+        ConversationTarget::Channel("ops".into()),
+        None,
+    );
+    app.tick_reveals(std::time::Instant::now() + std::time::Duration::from_secs(2));
+    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    let chat_txt = buffer_text(terminal.backend().buffer());
+    assert!(chat_txt.contains("@ YOU"), "Self-mention message should display @ YOU badge");
+    assert!(chat_txt.contains("@ghost-f621"));
+    assert!(chat_txt.contains("@Valkyrie"));
+}
+
