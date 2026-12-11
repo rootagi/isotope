@@ -53,3 +53,12 @@ enum Commands {
     Demo,
 }
 
+fn resolve_data_dir(custom: Option<PathBuf>) -> PathBuf {
+    if let Some(p) = custom {
+        return p;
+    }
+    dirs::home_dir()
+        .map(|h| h.join(".isotope"))
+        .unwrap_or_else(|| PathBuf::from(".isotope"))
+}
+
