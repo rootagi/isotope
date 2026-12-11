@@ -62,3 +62,55 @@ fn resolve_data_dir(custom: Option<PathBuf>) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(".isotope"))
 }
 
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .init();
+
+    let cli = Cli::parse();
+    let data_dir = resolve_data_dir(cli.data_dir);
+
+    match cli.command {
+        None | Some(Commands::Client) => {
+            client::run_interactive(data_dir).await?;
+        }
+        Some(Commands::Demo) => {
+            client::run_demo("Operative".into(), "general".into()).await?;
+        }
+        Some(Commands::Server {
+            headless,
+            bind,
+            port,
+            auto_onion,
+        }) => {
+            if headless {
+                let _ = std::fs::create_dir_all(&data_dir);
+                let id = Identity::generate_ephemeral()?;
+                let cfg = HubConfig {
+                    bind_addr: bind,
+                    port,
+                    auto_onion,
+                    persist_state: true,
+                    ..HubConfig::default()
+                };
+                let mut hub = spawn_hub(cfg, id).await?;
+                println!("ISOTOPE v6.1.0 Zero-Knowledge Hub ONLINE");
+                println!("  Listen : {}", hub.local_addr);
+                if let Some(ref onion) = hub.onion {
+                    println!("  Onion  : {}", onion.address());
+                } else if let Some(ref w) = hub.tor_warning {
+                    println!("  Tor    : {w}");
+                }
+                println!("  Hub FP : {}", hub.fingerprint);
+                println!("  Invite : {}", hub.invite_uri());
+                tokio::signal::ctrl_c().await?;
+                hub.shutdown();
+            } else {
+                run_server_tui(&data_dir).await?;
+            }
+        }
+    }
+
+    Ok(())
+}
