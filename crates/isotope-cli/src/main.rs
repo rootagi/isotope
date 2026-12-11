@@ -30,3 +30,26 @@ struct Cli {
     command: Option<Commands>,
 }
 
+#[derive(Subcommand)]
+enum Commands {
+    /// Launch the interactive Client TUI (default when running `isotope` with no subcommand)
+    Client,
+    /// Launch the Hub Server Setup & Live Operations Dashboard (or --headless for VPS/systemd)
+    Server {
+        /// Run unattended without a TUI (for VPS / systemd / Docker deployments)
+        #[arg(long)]
+        headless: bool,
+        /// Bind address in headless mode (default: 127.0.0.1)
+        #[arg(long, default_value = "127.0.0.1")]
+        bind: String,
+        /// Listen port in headless mode (default: 7878)
+        #[arg(short, long, default_value_t = 7878)]
+        port: u16,
+        /// Auto-provision a Tor v3 .onion via local ControlPort (127.0.0.1:9051) in headless mode
+        #[arg(long)]
+        auto_onion: bool,
+    },
+    /// Launch instant offline Demo mode (no Tor or Hub required)
+    Demo,
+}
+
