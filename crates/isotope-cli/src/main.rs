@@ -21,3 +21,12 @@ use isotope_tui::ui::wizards::run_server_tui;
     about = "ISOTOPE — Zero-Knowledge Post-Quantum Secure Messenger over Tor",
     long_about = "ISOTOPE v6.1.0\n\nLaunch `isotope` (or `isotope client`) for the interactive Big-Logo TUI login, vault unlock, and Hub connection wizard, or `isotope server` for the Hub Setup & Live Operations Dashboard."
 )]
+struct Cli {
+    /// Custom profile / vault directory (defaults to ~/.isotope)
+    #[arg(long, global = true)]
+    data_dir: Option<PathBuf>,
+
+    #[command(subcommand)]
+    command: Option<Commands>,
+}
+
