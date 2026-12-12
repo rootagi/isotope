@@ -22,3 +22,14 @@ use std::time::{Duration, Instant};
 use tokio::net::{TcpListener, TcpStream};
 use x25519_dalek::{PublicKey as DhPublicKey, StaticSecret};
 
+fn unique_tmp(prefix: &str, ext: &str) -> String {
+    format!(
+        "{}/{}_{}_{}.{}",
+        std::env::temp_dir().to_string_lossy(),
+        prefix,
+        std::process::id(),
+        rand::random::<u32>(),
+        ext
+    )
+}
+
