@@ -33,3 +33,26 @@ fn unique_tmp(prefix: &str, ext: &str) -> String {
     )
 }
 
+#[test]
+fn test_identity_dual_slot_and_distinct_passwords() {
+    let path = unique_tmp("isotope_id", "id");
+    let pass_ops = "OpsSecret123";
+    let pass_casual = "CasualPass456";
+
+    // Reject identical passwords
+    assert!(Identity::setup_dual(&path, pass_ops, pass_ops).is_err());
+
+    // Setup valid dual-slot identity
+    Identity::setup_dual(&path, pass_ops, pass_casual).expect("Setup failed");
+
+    let id_ops = Identity::load(&path, pass_ops).expect("Failed to load Ops");
+    assert_eq!(id_ops.profile_type, "ops");
+
+    let id_casual = Identity::load(&path, pass_casual).expect("Failed to load Casual");
+    assert_eq!(id_casual.profile_type, "casual");
+    assert_ne!(id_ops.fingerprint(), id_casual.fingerprint());
+
+    assert!(Identity::load(&path, "WrongPass999").is_err());
+    let _ = fs::remove_file(&path);
+}
+
