@@ -56,3 +56,34 @@ fn test_identity_dual_slot_and_distinct_passwords() {
     let _ = fs::remove_file(&path);
 }
 
+#[test]
+fn test_packet_serialization_and_oversize_rejection() {
+    let msg = WireMessage::Chat {
+        id: 42,
+        channel: "general".to_string(),
+        sender: "Alice".to_string(),
+        content: "Hello Quantum World".to_string(),
+        timestamp: Utc::now(),
+        ttl: None,
+    };
+
+    let data = bincode::serialize(&msg).unwrap();
+    let packet = IsotopePacket::new(&data).unwrap();
+    let wire_bytes = packet.to_bytes().unwrap();
+    assert_eq!(wire_bytes.len(), PLAINTEXT_SIZE);
+
+    let restored = IsotopePacket::from_bytes(&wire_bytes).unwrap();
+    let restored_msg: WireMessage = bincode::deserialize(&restored.payload).unwrap();
+    match restored_msg {
+        WireMessage::Chat { id, sender, content, .. } => {
+            assert_eq!(id, 42);
+            assert_eq!(sender, "Alice");
+            assert_eq!(content, "Hello Quantum World");
+        }
+        _ => panic!("Wrong message type"),
+    }
+
+    let huge = vec![0u8; PLAINTEXT_SIZE + 1000];
+    assert!(IsotopePacket::new(&huge).is_err());
+}
+
