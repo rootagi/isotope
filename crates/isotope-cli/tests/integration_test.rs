@@ -87,3 +87,39 @@ fn test_packet_serialization_and_oversize_rejection() {
     assert!(IsotopePacket::new(&huge).is_err());
 }
 
+#[test]
+fn test_ristretto_ring_signature_and_forgery_resistance() {
+    let id1 = Identity::generate("m1").unwrap();
+    let id2 = Identity::generate("m2").unwrap();
+    let id3 = Identity::generate("m3").unwrap();
+    let outsider = Identity::generate("attacker").unwrap();
+
+    let ring = vec![
+        derive_ring_public_key(&id1.keypair.private),
+        derive_ring_public_key(&id2.keypair.private),
+        derive_ring_public_key(&id3.keypair.private),
+    ];
+
+    let message = b"Anonymous post-quantum group attestation";
+    let sig = ring_sign(message, &id2.keypair.private, &ring);
+
+    assert!(!sig.is_empty());
+    assert!(ring_verify(message, &sig, &ring), "Valid ring signature must verify");
+    assert!(!ring_verify(b"Tampered", &sig, &ring), "Tampered message must fail");
+
+    // Outsider cannot sign for the ring
+    let outsider_sig = ring_sign(message, &outsider.keypair.private, &ring);
+    assert!(outsider_sig.is_empty(), "Non-member must not produce a signature");
+
+    // Forged arbitrary bytes of exact valid length must fail verification
+    let mut forged = vec![0x42u8; 32 + ring.len() * 32];
+    assert!(!ring_verify(message, &forged, &ring), "Forged signature must fail");
+
+    // Bit-flip on valid signature must fail
+    let mut mutated = sig.clone();
+    mutated[5] ^= 0x01;
+    assert!(!ring_verify(message, &mutated, &ring), "Mutated signature must fail");
+    forged[0] ^= 1;
+    assert!(!ring_verify(message, &forged, &ring));
+}
+
