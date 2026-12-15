@@ -153,3 +153,58 @@ fn test_vault_crud_and_delete_block_reclamation() {
     let _ = fs::remove_file(&path);
 }
 
+#[test]
+fn test_hidden_vault_dual_region_plausible_deniability() {
+    let path = unique_tmp("isotope_hidden", "vault");
+    let outer_pass = "DecoyOuter1";
+    let inner_pass = "RealHidden2";
+
+    // Create fixed-size 32-block dual-region container
+    let initial_len = {
+        let mut hidden = HiddenVault::create(&path, outer_pass, inner_pass, 32)
+            .expect("HiddenVault::create failed");
+        assert!(hidden.is_inner());
+        hidden
+            .write_file("real_secret.txt", b"TOP SECRET INNER PAYLOAD")
+            .expect("Write inner failed");
+        fs::metadata(&path).unwrap().len()
+    };
+
+    // Open outer decoy volume and write decoy data
+    {
+        let mut outer = HiddenVault::open(&path, outer_pass).expect("Open outer failed");
+        assert!(!outer.is_inner());
+        assert!(outer.list_files().is_empty());
+        outer
+            .write_file("groceries.txt", b"Milk, Bread, Coffee")
+            .expect("Write outer failed");
+    }
+
+    // Container file size MUST remain strictly constant after both inner and outer writes
+    assert_eq!(
+        fs::metadata(&path).unwrap().len(),
+        initial_len,
+        "Container size grew — plausible deniability broken!"
+    );
+
+    // Re-open BOTH volumes independently and verify zero cross-corruption
+    {
+        let mut outer = HiddenVault::open(&path, outer_pass).expect("Reopen outer failed");
+        assert!(!outer.is_inner());
+        assert_eq!(outer.read_file("groceries.txt").unwrap(), b"Milk, Bread, Coffee");
+        assert!(outer.read_file("real_secret.txt").is_err());
+    }
+    {
+        let mut inner = HiddenVault::open(&path, inner_pass).expect("Reopen inner failed");
+        assert!(inner.is_inner());
+        assert_eq!(
+            inner.read_file("real_secret.txt").unwrap(),
+            b"TOP SECRET INNER PAYLOAD"
+        );
+        assert!(inner.read_file("groceries.txt").is_err());
+    }
+
+    assert!(HiddenVault::open(&path, "BadPassword9").is_err());
+    let _ = fs::remove_file(&path);
+}
+
