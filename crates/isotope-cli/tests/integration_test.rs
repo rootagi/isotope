@@ -123,3 +123,33 @@ fn test_ristretto_ring_signature_and_forgery_resistance() {
     assert!(!ring_verify(message, &forged, &ring));
 }
 
+#[test]
+fn test_vault_crud_and_delete_block_reclamation() {
+    let path = unique_tmp("isotope_vault", "vault");
+    let pass = "VaultSecret1";
+
+    {
+        let mut v = Vault::open(&path, pass).expect("Create failed");
+        v.write_file("file1.txt", b"Data One").unwrap();
+        v.write_file("file2.bin", &[0xAA; 9000]).unwrap();
+        assert_eq!(v.list_files(), vec!["file1.txt", "file2.bin"]);
+        v.delete_file("file2.bin").expect("Delete failed");
+        assert_eq!(v.list_files(), vec!["file1.txt"]);
+        assert!(v.read_file("file2.bin").is_err());
+
+        // Writing a new file reuses reclaimed blocks instead of growing unboundedly
+        let blocks_before = v.total_blocks;
+        v.write_file("file3.bin", &[0xBB; 8000]).unwrap();
+        assert_eq!(v.total_blocks, blocks_before);
+    }
+
+    {
+        let mut v = Vault::open(&path, pass).expect("Reopen failed");
+        assert_eq!(v.read_file("file1.txt").unwrap(), b"Data One");
+        assert_eq!(v.read_file("file3.bin").unwrap(), vec![0xBB; 8000]);
+    }
+
+    assert!(Vault::open(&path, "WrongPass1").is_err());
+    let _ = fs::remove_file(&path);
+}
+
