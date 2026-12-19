@@ -246,3 +246,19 @@ fn test_address_and_proxy_parsing() {
     assert_eq!(chain.len(), 2);
 }
 
+#[test]
+fn test_anomaly_rapid_commands() {
+    let mut profile = BehaviorProfile::new();
+    profile.start_session();
+    for _ in 0..35 {
+        profile.record_command();
+    }
+    let alerts = profile.check_anomalies();
+    assert!(
+        alerts
+            .iter()
+            .any(|a| matches!(a, AnomalyType::RapidCommands { .. })),
+        "Rapid command burst should trigger AnomalyType::RapidCommands"
+    );
+}
+
