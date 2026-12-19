@@ -208,3 +208,29 @@ fn test_hidden_vault_dual_region_plausible_deniability() {
     let _ = fs::remove_file(&path);
 }
 
+#[test]
+fn test_onion_3hop_build_and_peel_roundtrip() {
+    let s1 = StaticSecret::random_from_rng(rand::rngs::OsRng);
+    let s2 = StaticSecret::random_from_rng(rand::rngs::OsRng);
+    let s3 = StaticSecret::random_from_rng(rand::rngs::OsRng);
+
+    let hops = vec![
+        Hop { pk: *DhPublicKey::from(&s1).as_bytes(), addr: "entry.onion:9001".into() },
+        Hop { pk: *DhPublicKey::from(&s2).as_bytes(), addr: "middle.onion:9002".into() },
+        Hop { pk: *DhPublicKey::from(&s3).as_bytes(), addr: "exit.onion:9003".into() },
+    ];
+
+    let payload = b"Deep onion encrypted payload".to_vec();
+    let pkt1 = build_onion_packet(payload.clone(), &hops).unwrap();
+
+    let (next1, pkt2) = peel_onion_layer(&pkt1, &s1).unwrap();
+    assert_eq!(next1.as_deref(), Some("middle.onion:9002"));
+
+    let (next2, pkt3) = peel_onion_layer(&pkt2, &s2).unwrap();
+    assert_eq!(next2.as_deref(), Some("exit.onion:9003"));
+
+    let (next3, final_payload) = peel_onion_layer(&pkt3, &s3).unwrap();
+    assert_eq!(next3, None);
+    assert_eq!(final_payload, payload);
+}
+
