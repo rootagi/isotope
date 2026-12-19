@@ -234,3 +234,15 @@ fn test_onion_3hop_build_and_peel_roundtrip() {
     assert_eq!(final_payload, payload);
 }
 
+#[test]
+fn test_address_and_proxy_parsing() {
+    let (h, p) = parse_onion_address("abc123.onion:7878").unwrap();
+    assert_eq!((h.as_str(), p), ("abc123.onion", 7878));
+    assert!(parse_onion_address("127.0.0.1:7878").is_err());
+    assert!(parse_target_address("127.0.0.1:7878", true).is_ok());
+    assert!(parse_target_address("example.com:7878", true).is_err());
+
+    let chain = parse_proxy_chain("127.0.0.1:9050, 127.0.0.1:9051").unwrap();
+    assert_eq!(chain.len(), 2);
+}
+
