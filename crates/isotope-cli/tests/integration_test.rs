@@ -262,3 +262,12 @@ fn test_anomaly_rapid_commands() {
     );
 }
 
+#[tokio::test]
+async fn test_http_content_length_oom_dos_rejected() {
+    let evil = b"POST /api HTTP/1.1\r\nContent-Length: 999999999999\r\n\r\n";
+    let mut cursor = std::io::Cursor::new(evil.as_slice());
+    let res = read_http_message(&mut cursor).await;
+    assert!(res.is_err(), "Huge Content-Length must be rejected before allocation");
+    assert!(res.unwrap_err().to_string().contains("exceeds maximum"));
+}
+
