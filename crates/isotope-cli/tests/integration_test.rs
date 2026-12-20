@@ -271,3 +271,55 @@ async fn test_http_content_length_oom_dos_rejected() {
     assert!(res.unwrap_err().to_string().contains("exceeds maximum"));
 }
 
+async fn connect_test_client(
+    addr: std::net::SocketAddr,
+    id: &Identity,
+    username: &str,
+    group: &str,
+) -> (TcpStream, NoiseSession) {
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let mut hs = Builder::new("Noise_XX_25519_ChaChaPoly_BLAKE2b".parse().unwrap())
+        .local_private_key(&id.keypair.private)
+        .build_initiator()
+        .unwrap();
+    let mut buf = vec![0u8; 65535];
+
+    let len = hs.write_message(&[], &mut buf).unwrap();
+    write_packet_as_client(&mut stream, &buf[..len]).await.unwrap();
+    let msg = read_packet(&mut stream).await.unwrap();
+    hs.read_message(&msg, &mut buf).unwrap();
+    let len = hs.write_message(&[], &mut buf).unwrap();
+    write_packet_as_client(&mut stream, &buf[..len]).await.unwrap();
+
+    let mut session = NoiseSession::new(hs).unwrap();
+
+    // Kyber-1024 KEM
+    let wire = read_packet(&mut stream).await.unwrap();
+    let plain = session.decrypt(&wire).unwrap();
+    let pkt = IsotopePacket::from_bytes(&plain).unwrap();
+    let WireMessage::PQInit { public_key } = bincode::deserialize(&pkt.payload).unwrap() else {
+        panic!("Expected PQInit");
+    };
+    let pk = PublicKey::from_bytes(&public_key).unwrap();
+    let (ss, ct) = encapsulate(&pk);
+    let fin = bincode::serialize(&WireMessage::PQFinish {
+        ciphertext: ct.as_bytes().to_vec(),
+    })
+    .unwrap();
+    let enc = session.encrypt(&IsotopePacket::new(&fin).unwrap().to_bytes().unwrap()).unwrap();
+    write_packet_as_client(&mut stream, &enc).await.unwrap();
+    session.upgrade_to_pq(ss.as_bytes(), true);
+
+    // Join
+    let join = bincode::serialize(&WireMessage::Join {
+        username: username.to_string(),
+        did: id.did(),
+        group: group.to_string(),
+    })
+    .unwrap();
+    let enc = session.encrypt(&IsotopePacket::new(&join).unwrap().to_bytes().unwrap()).unwrap();
+    write_packet_as_client(&mut stream, &enc).await.unwrap();
+
+    (stream, session)
+}
+
