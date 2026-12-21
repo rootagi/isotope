@@ -488,3 +488,55 @@ async fn test_e2e_server_chat_rekey_duress_reactions_and_isolation() {
     server_handle.abort();
 }
 
+#[test]
+fn test_tui_renders_cleanly_across_themes_modals_and_sizes() {
+    for &kind in ThemeKind::ALL {
+        let mut app = AppState::new("Ghost".into(), "A1B2C3D4".into(), "ops".into());
+        app.settings.theme_kind = kind;
+        app.theme = kind.resolve();
+        app.status = "ONLINE".into();
+        app.encryption_level = "KYBER-1024".into();
+        app.peers = vec!["Cipher".into(), "Nyx".into()];
+
+        // Empty chat -> renders Hero Card with shimmering Braille logo
+        for (w, h) in [(48u16, 16u16), (110, 34), (160, 48)] {
+            let backend = TestBackend::new(w, h);
+            let mut terminal = Terminal::new(backend).unwrap();
+            terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        }
+
+        // Smooth text reveal + Markdown + code block + reactions + slash dropdown
+        app.settings.reveal_mode = RevealMode::Smooth;
+        let id = app.add_msg_with_id(
+            1,
+            "Cipher".into(),
+            "Hello **post-quantum** `world`!\n```rust\nlet x = 42;\n```".into(),
+            MessageKind::Normal,
+            None,
+        );
+        assert!(app.has_active_reveal());
+        app.tick_reveals(Instant::now() + Duration::from_secs(2));
+        assert!(!app.has_active_reveal());
+
+        app.add_reaction(id, "🛡️".into(), "Nyx".into());
+        app.composer.set_text("/va");
+        app.slash_dropdown.update_for_input("/va");
+        assert!(app.slash_dropdown.open);
+        assert!(!app.slash_dropdown.matches.is_empty());
+
+        let backend = TestBackend::new(120, 36);
+        let mut terminal = Terminal::new(backend).unwrap();
+
+        // Render COMMS, VAULT, INTEL, Settings modal, and Help modal
+        for tab in [Tab::Comms, Tab::Vault, Tab::Intel] {
+            app.current_tab = tab;
+            terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        }
+        app.current_tab = Tab::Comms;
+        for modal in [ActiveModal::Settings, ActiveModal::Help] {
+            app.active_modal = modal;
+            terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        }
+    }
+}
+
