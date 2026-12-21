@@ -330,3 +330,13 @@ async fn send_wire(stream: &mut TcpStream, session: &mut NoiseSession, msg: &Wir
     write_packet_as_client(stream, &enc).await.unwrap();
 }
 
+async fn recv_wire(stream: &mut TcpStream, session: &mut NoiseSession) -> WireMessage {
+    let wire = tokio::time::timeout(Duration::from_secs(5), read_packet(stream))
+        .await
+        .expect("recv timed out")
+        .expect("read failed");
+    let plain = session.decrypt(&wire).expect("decrypt failed");
+    let pkt = IsotopePacket::from_bytes(&plain).unwrap();
+    bincode::deserialize(&pkt.payload).unwrap()
+}
+
