@@ -340,3 +340,151 @@ async fn recv_wire(stream: &mut TcpStream, session: &mut NoiseSession) -> WireMe
     bincode::deserialize(&pkt.payload).unwrap()
 }
 
+#[tokio::test]
+async fn test_e2e_server_chat_rekey_duress_reactions_and_isolation() {
+    let server_id = Identity::generate("server").unwrap();
+    let alice_id = Identity::generate("alice").unwrap();
+    let bob_id = Identity::generate("bob").unwrap();
+    let eve_id = Identity::generate("eve").unwrap();
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let server_handle = tokio::spawn(async move {
+        let _ = run_with_listener(listener, server_id, vec![], false).await;
+    });
+
+    let (mut alice_s, mut alice_sess) = connect_test_client(addr, &alice_id, "Alice", "alpha").await;
+    let (mut bob_s, mut bob_sess) = connect_test_client(addr, &bob_id, "Bob", "alpha").await;
+    let (mut eve_s, mut eve_sess) = connect_test_client(addr, &eve_id, "Eve", "beta").await;
+
+    // 1. Alice sends Chat -> Bob receives canonical server-assigned ID + content
+    send_wire(
+        &mut alice_s,
+        &mut alice_sess,
+        &WireMessage::Chat {
+            id: 0,
+            channel: "alpha".into(),
+            sender: "Alice".into(),
+            content: "Hello Bob".into(),
+            timestamp: Utc::now(),
+            ttl: None,
+        },
+    )
+    .await;
+
+    let mut received_chat_id = 0u64;
+    for _ in 0..8 {
+        let m = recv_wire(&mut bob_s, &mut bob_sess).await;
+        if let WireMessage::Chat { id, sender, content, .. } = m {
+            assert_eq!(sender, "Alice");
+            assert_eq!(content, "Hello Bob");
+            assert!(id > 0);
+            received_chat_id = id;
+            break;
+        }
+    }
+    assert!(received_chat_id > 0, "Bob never received Alice's Chat");
+
+    // 2. Bob sends Reaction & Typing -> Alice receives both!
+    send_wire(
+        &mut bob_s,
+        &mut bob_sess,
+        &WireMessage::Reaction {
+            message_id: received_chat_id,
+            emoji: "🔥".into(),
+            sender: "Bob".into(),
+        },
+    )
+    .await;
+
+    let mut got_reaction = false;
+    for _ in 0..8 {
+        let m = recv_wire(&mut alice_s, &mut alice_sess).await;
+        if let WireMessage::Reaction { message_id, emoji, sender } = m {
+            assert_eq!(message_id, received_chat_id);
+            assert_eq!(emoji, "🔥");
+            assert_eq!(sender, "Bob");
+            got_reaction = true;
+            break;
+        }
+    }
+    assert!(got_reaction, "Alice never received Bob's Reaction");
+
+    // 3. Full-duplex 3-way Kyber-1024 PQ Key Rotation!
+    let (rekey_pk, rekey_sk) = keypair();
+    send_wire(
+        &mut alice_s,
+        &mut alice_sess,
+        &WireMessage::PQRekey {
+            public_key: rekey_pk.as_bytes().to_vec(),
+        },
+    )
+    .await;
+
+    let mut rekey_done = false;
+    for _ in 0..8 {
+        let m = recv_wire(&mut alice_s, &mut alice_sess).await;
+        if let WireMessage::PQRekeyFinish { ciphertext } = m {
+            let ct = Ciphertext::from_bytes(&ciphertext).unwrap();
+            let ss = decapsulate(&ct, &rekey_sk);
+            alice_sess.upgrade_pq_rx(ss.as_bytes(), true);
+            send_wire(&mut alice_s, &mut alice_sess, &WireMessage::PQRekeyAck).await;
+            alice_sess.upgrade_pq_tx(ss.as_bytes(), true);
+            assert_eq!(alice_sess.rekey_epoch, 2);
+            rekey_done = true;
+            break;
+        }
+    }
+    assert!(rekey_done, "PQ Rekey handshake did not complete");
+
+    // 4. Send post-rekey Duress Signal from Alice -> Bob receives DuressAlert!
+    send_wire(
+        &mut alice_s,
+        &mut alice_sess,
+        &WireMessage::Signal(SignalType::Duress),
+    )
+    .await;
+
+    let mut got_duress = false;
+    for _ in 0..8 {
+        let m = recv_wire(&mut bob_s, &mut bob_sess).await;
+        if let WireMessage::DuressAlert { sender, group } = m {
+            assert_eq!(sender, "Alice");
+            assert_eq!(group, "alpha");
+            got_duress = true;
+            break;
+        }
+    }
+    assert!(got_duress, "Bob never received Alice's post-rekey DuressAlert");
+
+    // 5. Cross-group isolation: Eve (in group "beta") must NOT receive alpha's DuressAlert
+    // Send a chat from Eve in beta and ensure Eve only sees beta messages (not Alice's)
+    send_wire(
+        &mut eve_s,
+        &mut eve_sess,
+        &WireMessage::Chat {
+            id: 0,
+            channel: "beta".into(),
+            sender: "Eve".into(),
+            content: "Beta only".into(),
+            timestamp: Utc::now(),
+            ttl: None,
+        },
+    )
+    .await;
+    for _ in 0..5 {
+        let m = recv_wire(&mut eve_s, &mut eve_sess).await;
+        assert!(
+            !matches!(m, WireMessage::DuressAlert { .. }),
+            "Cross-group DuressAlert leaked to Eve!"
+        );
+        if let WireMessage::Chat { content, .. } = m {
+            assert_eq!(content, "Beta only");
+            break;
+        }
+    }
+
+    server_handle.abort();
+}
+
