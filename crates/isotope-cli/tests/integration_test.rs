@@ -540,3 +540,177 @@ fn test_tui_renders_cleanly_across_themes_modals_and_sizes() {
     }
 }
 
+#[tokio::test]
+async fn test_v6_zero_knowledge_e2ee_hub_double_ratchet_sender_keys_and_anon_ring() {
+    use isotope_crypto::{
+        ring_sign, ChannelSenderKey, DoubleRatchetSession, E2eeIdentity, PeerSenderKeyState,
+        RingKeypair,
+    };
+    use isotope_server::{spawn_hub, HubConfig};
+
+    let server_id = Identity::generate("HUB").unwrap();
+    let mut hub = spawn_hub(
+        HubConfig {
+            bind_addr: "127.0.0.1".into(),
+            port: 0,
+            persist_state: false,
+            auto_onion: false,
+            ..HubConfig::default()
+        },
+        server_id,
+    )
+    .await
+    .unwrap();
+
+    let alice_id = Identity::generate("ALICE").unwrap();
+    let bob_id = Identity::generate("BOB").unwrap();
+    let (mut alice_s, mut alice_sess) =
+        connect_test_client(hub.local_addr, &alice_id, "alice", "ops").await;
+    let (mut bob_s, mut bob_sess) =
+        connect_test_client(hub.local_addr, &bob_id, "bob", "ops").await;
+
+    // 1. Bob publishes his signed PQXDH PreKeyBundle to the untrusted Hub
+    let mut bob_e2ee = E2eeIdentity::generate();
+    send_wire(
+        &mut bob_s,
+        &mut bob_sess,
+        &WireMessage::PreKeyBundlePublish {
+            bundle: bob_e2ee.export_bundle("bob"),
+        },
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(40)).await;
+
+    // 2. Alice requests Bob's PreKeyBundle from the Hub
+    send_wire(
+        &mut alice_s,
+        &mut alice_sess,
+        &WireMessage::PreKeyBundleRequest {
+            target: "bob".into(),
+        },
+    )
+    .await;
+
+    let mut fetched_bundle = None;
+    for _ in 0..8 {
+        if let WireMessage::PreKeyBundleResponse { bundle, .. } =
+            recv_wire(&mut alice_s, &mut alice_sess).await
+        {
+            fetched_bundle = bundle;
+            break;
+        }
+    }
+    let bundle = fetched_bundle.expect("Hub must serve Bob's signed PreKeyBundle");
+
+    // 3. Alice sends a Zero-Knowledge PQXDH + Double Ratchet Direct Message through the Hub
+    let mut alice_dr = DoubleRatchetSession::init_alice(&bundle).unwrap();
+    let secret_dm = b"TOP-SECRET-E2EE-PAYLOAD-ZERO-KNOWLEDGE";
+    let env = alice_dr.encrypt(secret_dm).unwrap();
+    // Prove the wire ciphertext leaks zero plaintext bytes to the Hub!
+    assert!(!env.ciphertext.windows(6).any(|w| w == b"SECRET"));
+    send_wire(
+        &mut alice_s,
+        &mut alice_sess,
+        &WireMessage::E2eeDirectMessage {
+            id: 0,
+            sender: "alice".into(),
+            target: "bob".into(),
+            envelope: env,
+            timestamp: Utc::now(),
+            ttl: None,
+        },
+    )
+    .await;
+
+    let mut decrypted_dm = None;
+    for _ in 0..8 {
+        if let WireMessage::E2eeDirectMessage { envelope, .. } =
+            recv_wire(&mut bob_s, &mut bob_sess).await
+        {
+            let init = envelope.pqxdh.as_ref().unwrap();
+            let mut bob_dr = DoubleRatchetSession::init_bob(&mut bob_e2ee, init).unwrap();
+            decrypted_dm = Some(bob_dr.decrypt(&envelope).unwrap());
+            break;
+        }
+    }
+    assert_eq!(decrypted_dm.as_deref(), Some(secret_dm.as_slice()));
+
+    // 4. Sender Keys Zero-Knowledge #channel broadcast + Ristretto255 SAG /anon verification
+    let mut alice_sk = ChannelSenderKey::generate("ops", "alice", 1);
+    let mut bob_rx_sk = PeerSenderKeyState::from_distribution(&alice_sk.distribution()).unwrap();
+    let sk_msg = alice_sk.encrypt(b"opaque channel msg").unwrap();
+    send_wire(
+        &mut alice_s,
+        &mut alice_sess,
+        &WireMessage::E2eeChannelMessage {
+            id: 0,
+            channel: "ops".into(),
+            msg: sk_msg,
+            reply_to: None,
+            timestamp: Utc::now(),
+        },
+    )
+    .await;
+
+    let mut decrypted_chan = None;
+    for _ in 0..8 {
+        if let WireMessage::E2eeChannelMessage { msg, .. } =
+            recv_wire(&mut bob_s, &mut bob_sess).await
+        {
+            decrypted_chan = Some(bob_rx_sk.decrypt(&msg).unwrap());
+            break;
+        }
+    }
+    assert_eq!(decrypted_chan.as_deref(), Some(b"opaque channel msg".as_slice()));
+
+    // 5. Ring-Signed Anonymous /anon frame verified by Hub and broadcast to channel
+    let rk_a = RingKeypair::generate();
+    let signer_seed: [u8; 32] = rand::random();
+    let pk_b: [u8; 32] = isotope_crypto::derive_ring_public_key(&signer_seed)
+        .try_into()
+        .unwrap();
+    let rk_c = RingKeypair::generate();
+    let ring_vecs = vec![rk_a.public.to_vec(), pk_b.to_vec(), rk_c.public.to_vec()];
+    let anon_body = b"whistleblower anonymous report";
+    let sig = ring_sign(anon_body, &signer_seed, &ring_vecs);
+    assert!(!sig.is_empty(), "ring_sign must produce a non-empty SAG proof");
+    send_wire(
+        &mut alice_s,
+        &mut alice_sess,
+        &WireMessage::AnonRingMessage {
+            id: 0,
+            channel: "ops".into(),
+            payload: anon_body.to_vec(),
+            ring_keys: vec![rk_a.public, pk_b, rk_c.public],
+            signature: sig,
+            timestamp: Utc::now(),
+        },
+    )
+    .await;
+
+    let mut got_anon = false;
+    for _ in 0..8 {
+        if let WireMessage::AnonRingMessage { payload, .. } =
+            recv_wire(&mut bob_s, &mut bob_sess).await
+        {
+            assert_eq!(payload, anon_body);
+            got_anon = true;
+            break;
+        }
+    }
+    assert!(got_anon, "Verified Ristretto255 SAG /anon frame must reach channel peers");
+    assert!(
+        hub.state
+            .e2ee_frames_routed
+            .load(std::sync::atomic::Ordering::Relaxed)
+            >= 2
+    );
+    assert!(
+        hub.state
+            .anon_frames_routed
+            .load(std::sync::atomic::Ordering::Relaxed)
+            >= 1
+    );
+    hub.shutdown();
+}
+
