@@ -323,3 +323,10 @@ async fn connect_test_client(
     (stream, session)
 }
 
+async fn send_wire(stream: &mut TcpStream, session: &mut NoiseSession, msg: &WireMessage) {
+    let data = bincode::serialize(msg).unwrap();
+    let bytes = IsotopePacket::new(&data).unwrap().to_bytes().unwrap();
+    let enc = session.encrypt(&bytes).unwrap();
+    write_packet_as_client(stream, &enc).await.unwrap();
+}
+
