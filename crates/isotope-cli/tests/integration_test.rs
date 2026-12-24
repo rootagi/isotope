@@ -816,3 +816,249 @@ fn test_v6_ui_modals_vault_preview_bookmarks_and_wizards() {
     terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
 }
 
+#[tokio::test]
+async fn test_p0_cross_channel_isolation_ttl_members_dm_ack_and_edit_retract() {
+    use isotope_server::{spawn_hub, HubConfig};
+
+    let server_id = Identity::generate("HUB").unwrap();
+    let mut hub = spawn_hub(
+        HubConfig {
+            bind_addr: "127.0.0.1".into(),
+            port: 0,
+            persist_state: false,
+            auto_onion: false,
+            ..HubConfig::default()
+        },
+        server_id,
+    )
+    .await
+    .unwrap();
+
+    let alice_id = Identity::generate("ALICE").unwrap();
+    let bob_id = Identity::generate("BOB").unwrap();
+    let charlie_id = Identity::generate("CHARLIE").unwrap();
+
+    let (mut alice_s, mut alice_sess) =
+        connect_test_client(hub.local_addr, &alice_id, "Alice", "general").await;
+    let (mut bob_s, mut bob_sess) =
+        connect_test_client(hub.local_addr, &bob_id, "Bob", "general").await;
+    let (mut charlie_s, mut charlie_sess) =
+        connect_test_client(hub.local_addr, &charlie_id, "Charlie", "general").await;
+
+    // Alice & Charlie subscribe to secondary channel `#ops`; Bob stays ONLY in `#general`
+    send_wire(
+        &mut alice_s,
+        &mut alice_sess,
+        &WireMessage::ChannelSubscribe {
+            channel: "ops".into(),
+        },
+    )
+    .await;
+    send_wire(
+        &mut charlie_s,
+        &mut charlie_sess,
+        &WireMessage::ChannelSubscribe {
+            channel: "ops".into(),
+        },
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(60)).await;
+
+    // 1. Alice sends a secret `#ops` message with TTL=45s
+    send_wire(
+        &mut alice_s,
+        &mut alice_sess,
+        &WireMessage::Chat {
+            id: 0,
+            channel: "ops".into(),
+            sender: "Alice".into(),
+            content: "TOP SECRET OPS ONLY MESSAGE".into(),
+            timestamp: Utc::now(),
+            ttl: Some(45),
+        },
+    )
+    .await;
+
+    // Charlie (subscribed to `#ops`) MUST receive it with channel="ops" and ttl=Some(45)
+    let mut ops_msg_id = 0u64;
+    let mut saw_ops_members = false;
+    for _ in 0..16 {
+        let m = recv_wire(&mut charlie_s, &mut charlie_sess).await;
+        match m {
+            WireMessage::ChannelMembers { channel, members } if channel == "ops" => {
+                if members == vec!["Alice".to_string(), "Charlie".to_string()] {
+                    saw_ops_members = true;
+                }
+            }
+            WireMessage::Chat {
+                id,
+                channel,
+                sender,
+                content,
+                ttl,
+                ..
+            } if channel == "ops" => {
+                assert_eq!(sender, "Alice");
+                assert_eq!(content, "TOP SECRET OPS ONLY MESSAGE");
+                assert_eq!(ttl, Some(45));
+                ops_msg_id = id;
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert!(ops_msg_id > 0, "Charlie never received #ops message");
+    assert!(saw_ops_members, "Hub should broadcast sorted ChannelMembers for #ops");
+
+    // 2. Alice then sends a `#general` message; Bob must ONLY see `#general`, NEVER `#ops`!
+    send_wire(
+        &mut alice_s,
+        &mut alice_sess,
+        &WireMessage::Chat {
+            id: 0,
+            channel: "general".into(),
+            sender: "Alice".into(),
+            content: "Public general ping".into(),
+            timestamp: Utc::now(),
+            ttl: None,
+        },
+    )
+    .await;
+
+    let mut bob_got_general = false;
+    let mut bob_peer_list_sorted = false;
+    for _ in 0..16 {
+        let m = recv_wire(&mut bob_s, &mut bob_sess).await;
+        match m {
+            WireMessage::PeerList { peers } => {
+                let mut sorted = peers.clone();
+                sorted.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
+                assert_eq!(peers, sorted, "PeerList must be sorted alphabetically");
+                if peers.len() == 2 {
+                    bob_peer_list_sorted = true;
+                }
+            }
+            WireMessage::Chat { channel, content, .. } => {
+                assert_ne!(
+                    content, "TOP SECRET OPS ONLY MESSAGE",
+                    "P0 REGRESSION: #ops message leaked into #general!"
+                );
+                assert_eq!(channel, "general");
+                if content == "Public general ping" {
+                    bob_got_general = true;
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    assert!(bob_got_general, "Bob must receive #general message");
+    assert!(bob_peer_list_sorted, "Bob must receive sorted PeerList");
+
+    // 3. DirectMessage ID reconciliation (DirectMessageAck) & ReadReceipt back to sender
+    let local_dm_id = 1_000_042u64;
+    send_wire(
+        &mut alice_s,
+        &mut alice_sess,
+        &WireMessage::DirectMessage {
+            id: local_dm_id,
+            sender: "Alice".into(),
+            target: "Bob".into(),
+            content: "Secret DM".into(),
+            timestamp: Utc::now(),
+            ttl: Some(30),
+        },
+    )
+    .await;
+
+    let mut canonical_dm_id = 0u64;
+    for _ in 0..16 {
+        if let WireMessage::DirectMessageAck { local_id, message_id } =
+            recv_wire(&mut alice_s, &mut alice_sess).await
+        {
+            assert_eq!(local_id, local_dm_id);
+            assert!(message_id > 0);
+            canonical_dm_id = message_id;
+            break;
+        }
+    }
+    assert!(canonical_dm_id > 0, "Alice must receive DirectMessageAck with canonical ID");
+
+    let mut bob_dm_id = 0u64;
+    for _ in 0..10 {
+        if let WireMessage::DirectMessage { id, content, .. } =
+            recv_wire(&mut bob_s, &mut bob_sess).await
+        {
+            assert_eq!(content, "Secret DM");
+            bob_dm_id = id;
+            break;
+        }
+    }
+    assert_eq!(bob_dm_id, canonical_dm_id);
+
+    send_wire(
+        &mut bob_s,
+        &mut bob_sess,
+        &WireMessage::ReadReceipt {
+            message_id: bob_dm_id,
+            reader: "Bob".into(),
+        },
+    )
+    .await;
+
+    let mut alice_got_dm_receipt = false;
+    for _ in 0..10 {
+        if let WireMessage::ReadReceipt { message_id, reader } =
+            recv_wire(&mut alice_s, &mut alice_sess).await
+        {
+            if message_id == canonical_dm_id && reader == "Bob" {
+                alice_got_dm_receipt = true;
+                break;
+            }
+        }
+    }
+    assert!(alice_got_dm_receipt, "Alice must receive Bob's DM ReadReceipt matching canonical ID");
+
+    // 4. MessageEdit & MessageRetract in `#ops` reach Charlie
+    send_wire(
+        &mut alice_s,
+        &mut alice_sess,
+        &WireMessage::MessageEdit {
+            message_id: ops_msg_id,
+            channel: "ops".into(),
+            sender: "Alice".into(),
+            new_content: "UPDATED OPS INTEL".into(),
+        },
+    )
+    .await;
+    send_wire(
+        &mut alice_s,
+        &mut alice_sess,
+        &WireMessage::MessageRetract {
+            message_id: ops_msg_id,
+            channel: "ops".into(),
+            sender: "Alice".into(),
+        },
+    )
+    .await;
+
+    let mut saw_edit = false;
+    let mut saw_retract = false;
+    for _ in 0..10 {
+        match recv_wire(&mut charlie_s, &mut charlie_sess).await {
+            WireMessage::MessageEdit { message_id, new_content, .. }
+                if message_id == ops_msg_id && new_content == "UPDATED OPS INTEL" =>
+            {
+                saw_edit = true;
+            }
+            WireMessage::MessageRetract { message_id, .. } if message_id == ops_msg_id => {
+                saw_retract = true;
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert!(saw_edit && saw_retract, "Charlie must receive MessageEdit and MessageRetract");
+
+    hub.shutdown();
+}
