@@ -1,7 +1,7 @@
 //! # isotope-net
 //!
 //! Hardened Tor SOCKS5 client, multi-hop proxy chains, HTTP mimicry framing,
-//! packet transport, and multi-hop onion packet routing for ISOTOPE v6.0.
+//! packet transport, and multi-hop onion packet routing for ISOTOPE v0.1.0.
 
 pub mod address;
 pub mod control_port;

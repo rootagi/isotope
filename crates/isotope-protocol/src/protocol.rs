@@ -5,7 +5,7 @@ use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha12Rng;
 use chrono::{DateTime, Utc};
 
-pub const PROTOCOL_MAJOR: u8 = 6;
+pub const PROTOCOL_MAJOR: u8 = 0;
 pub const PROTOCOL_MINOR: u8 = 1;
 
 #[derive(Serialize, Deserialize)]
@@ -119,7 +119,7 @@ pub enum WireMessage {
         reader: String,
     },
 
-    // --- ISOTOPE v6.0 Zero-Knowledge E2EE, Multi-Channel & Ring-Signed Anon ---
+    // --- ISOTOPE v0.1.0 Zero-Knowledge E2EE, Multi-Channel & Ring-Signed Anon ---
 
     /// Publish signed PQXDH PreKey Bundle to Hub's untrusted directory.
     PreKeyBundlePublish {

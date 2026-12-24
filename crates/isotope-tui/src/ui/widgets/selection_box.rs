@@ -1,6 +1,6 @@
 // Adapted from grok-build (https://github.com/xai-org/grok-build) under Apache-2.0.
 // Modifications: dashed-border SelectionBox with clickable [y Copy] [r Reply] [p Pin] [o Inspect]
-// action pills and full-screen message/code inspection overlay for ISOTOPE v6.1.
+// action pills and full-screen message/code inspection overlay for ISOTOPE v0.1.0.
 
 //! Interactive Message `SelectionBox` and Full-Screen Inspect Preview Overlay.
 

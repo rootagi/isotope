@@ -567,7 +567,7 @@ pub async fn handle_client(
                         );
                     }
 
-                    // --- ISOTOPE v6.0 Zero-Knowledge E2EE, Multi-Channel & Ring-Signed Anon ---
+                    // --- ISOTOPE v0.1.0 Zero-Knowledge E2EE, Multi-Channel & Ring-Signed Anon ---
                     WireMessage::PreKeyBundlePublish { bundle } => {
                         if bundle.verify_signatures().is_ok() {
                             state_inner

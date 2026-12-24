@@ -1,4 +1,4 @@
-//! Interactive Big-Logo TUI Wizards for ISOTOPE v6.0:
+//! Interactive Big-Logo TUI Wizards for ISOTOPE v0.1.0:
 //! - Client Welcome, First-Time Identity Creation, Vault Sign-In, Ghost Mode,
 //!   Shamir M-of-N Recovery, Duress Unlock, Hub Bookmarks & Live Handshake Checklist
 //! - Server Setup Wizard & Live Zero-Knowledge Operations Dashboard

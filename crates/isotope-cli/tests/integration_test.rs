@@ -768,7 +768,7 @@ fn test_v6_ui_modals_vault_preview_bookmarks_and_wizards() {
     let decoy_ts = TranscriptStore::load_from_vault(decoy_v.vault_mut(), true);
     assert!(decoy_ts.entries.is_empty());
 
-    // 2. Render ALL new v6.0 TUI Modals, Timeline Rail, Sticky Header, SelectionBox & FPS HUD
+    // 2. Render ALL new v0.1.0 TUI Modals, Timeline Rail, Sticky Header, SelectionBox & FPS HUD
     let mut app = AppState::new("Ghost".into(), "A1B2C3D4".into(), "ops".into());
     app.show_fps_hud = true;
     app.follow_tail = false;

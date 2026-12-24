@@ -273,7 +273,7 @@ pub fn render_hero_card(
                     .fg(theme.text_primary)
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::styled("  v6.1.0  ", Style::default().fg(theme.gray)),
+            Span::styled("  v0.1.0  ", Style::default().fg(theme.gray)),
             mode_tag,
         ]),
         Line::from(Span::styled(

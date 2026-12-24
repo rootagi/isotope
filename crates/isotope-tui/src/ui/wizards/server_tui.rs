@@ -315,7 +315,7 @@ fn render_server_setup(state: &ServerWizardState, area: Rect, buf: &mut Buffer, 
                     .fg(theme.text_primary)
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::styled("   v6.1.0", Style::default().fg(theme.accent_self)),
+            Span::styled("   v0.1.0", Style::default().fg(theme.accent_self)),
         ]),
         Line::from(Span::styled(
             "Zero-Knowledge Post-Quantum Relay · Tor v3 Auto-Onion · Blind E2EE Routing",
@@ -543,7 +543,7 @@ fn render_server_dashboard(
         ),
         Span::styled("│ ", Style::default().fg(theme.gray_dim)),
         Span::styled(
-            "ISOTOPE HUB v6.1.0",
+            "ISOTOPE HUB v0.1.0",
             Style::default()
                 .fg(theme.text_primary)
                 .add_modifier(Modifier::BOLD),

@@ -30,7 +30,7 @@ fn print_banner(port: u16, fingerprint: &str) {
     }
     println!();
     println!("   {}", "I S O T O P E   H U B".white().bold());
-    println!("   {} {}", "► VERSION :".dim(), "6.1.0 (POST-QUANTUM KYBER-1024)".cyan());
+    println!("   {} {}", "► VERSION :".dim(), "0.1.0 (POST-QUANTUM KYBER-1024)".cyan());
     println!("   {} {}", "► LISTEN  :".dim(), format!("127.0.0.1:{}", port).yellow());
     println!("   {} {}", "► SERVER  :".dim(), fingerprint.green());
     println!("   {} {}", "► STATUS  :".dim(), "ONLINE & SECURE".green().bold());
@@ -71,7 +71,7 @@ pub async fn run(port: u16, identity_path: String, admin_fps: Vec<String>) -> Re
     run_with_listener(listener, id, admin_fps, true).await
 }
 
-/// Configuration for launching an ISOTOPE v6.0 Zero-Knowledge Hub (interactive TUI or headless).
+/// Configuration for launching an ISOTOPE v0.1.0 Zero-Knowledge Hub (interactive TUI or headless).
 #[derive(Debug, Clone)]
 pub struct HubConfig {
     pub bind_addr: String,

@@ -1374,7 +1374,7 @@ pub fn render_auth_wizard(state: &AuthWizardState, area: Rect, buf: &mut Buffer)
                     .fg(theme.text_primary)
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::styled("   v6.1.0", Style::default().fg(theme.accent_self)),
+            Span::styled("   v0.1.0", Style::default().fg(theme.accent_self)),
         ]),
         Line::from(Span::styled(
             "Zero-Knowledge Post-Quantum Messenger · Tor · Double Ratchet · HiddenVault",

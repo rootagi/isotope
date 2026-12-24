@@ -1,5 +1,5 @@
 //! Comprehensive Ratatui `TestBackend` snapshot & layout verification suite for
-//! ISOTOPE v6.1 Fluid Workspace UI & Unified Shortcuts Redesign.
+//! ISOTOPE v0.1.0 Fluid Workspace UI & Unified Shortcuts Redesign.
 
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -282,7 +282,7 @@ fn test_v61_settings_13_rows_and_updated_help_overlay() {
     assert_eq!(SettingRow::ALL.len(), 13);
 
     let mut app = sample_app();
-    // Step all 13 settings forward & verify v6.1 fields update cleanly
+    // Step all 13 settings forward & verify v0.1.0 fields update cleanly
     for idx in 0..SETTINGS_COUNT {
         let msg = step_setting(&mut app, idx, true);
         assert!(msg.is_some(), "Setting index {idx} should step cleanly");
@@ -302,7 +302,7 @@ fn test_v61_settings_13_rows_and_updated_help_overlay() {
     assert!(s_text.contains("Logo Rendering"));
     assert!(s_text.contains("Drag-Select Auto-Copy"));
 
-    // Verify Help overlay contains all unified v6.1 shortcuts
+    // Verify Help overlay contains all unified v0.1.0 shortcuts
     app.active_modal = ActiveModal::Help;
     for needle in ["Ctrl+K", "Ctrl+F", "Ctrl+B", "Ctrl+E", "Ctrl+L"] {
         app.help_search = needle.into();

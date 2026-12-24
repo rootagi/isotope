@@ -1602,7 +1602,7 @@ checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 
 [[package]]
 name = "isotope-cli"
-version = "6.1.0"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "bincode",
@@ -1632,7 +1632,7 @@ dependencies = [
 
 [[package]]
 name = "isotope-crypto"
-version = "6.1.0"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1666,7 +1666,7 @@ dependencies = [
 
 [[package]]
 name = "isotope-inline"
-version = "6.1.0"
+version = "0.1.0"
 dependencies = [
  "anstyle-parse 0.2.7",
  "anyhow",
@@ -1678,7 +1678,7 @@ dependencies = [
 
 [[package]]
 name = "isotope-markdown"
-version = "6.1.0"
+version = "0.1.0"
 dependencies = [
  "anstyle",
  "anstyle-lossy",
@@ -1700,7 +1700,7 @@ dependencies = [
 
 [[package]]
 name = "isotope-net"
-version = "6.1.0"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -1719,7 +1719,7 @@ dependencies = [
 
 [[package]]
 name = "isotope-protocol"
-version = "6.1.0"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "bincode",
@@ -1737,7 +1737,7 @@ dependencies = [
 
 [[package]]
 name = "isotope-server"
-version = "6.1.0"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.21.7",
@@ -1762,7 +1762,7 @@ dependencies = [
 
 [[package]]
 name = "isotope-textarea"
-version = "6.1.0"
+version = "0.1.0"
 dependencies = [
  "crossterm",
  "itertools 0.14.0",
@@ -1779,7 +1779,7 @@ dependencies = [
 
 [[package]]
 name = "isotope-tui"
-version = "6.1.0"
+version = "0.1.0"
 dependencies = [
  "anstyle",
  "anyhow",
@@ -1834,7 +1834,7 @@ dependencies = [
 
 [[package]]
 name = "isotope-vault"
-version = "6.1.0"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "bincode",

@@ -19,8 +19,8 @@ We aim to acknowledge reports within 48 hours and coordinate remediation and dis
 
 | Version | Supported |
 | :--- | :---: |
-| `6.1.x` | Yes |
-| `< 6.1` | No |
+| `0.1.x` | Yes |
+| `< 0.1` | No |
 
 ## Threat Model & Guarantees
 

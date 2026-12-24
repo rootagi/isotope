@@ -1,7 +1,7 @@
 //! Interactive Settings & Options modal adapted from `xai-org/grok-build`.
 //!
 //! Adapted from `xai-org/grok-build` (`xai-grok-pager/src/views/settings_modal/`,
-//! Copyright 2023-2026 SpaceXAI, Apache-2.0) and modified for ISOTOPE v6.1.
+//! Copyright 2023-2026 SpaceXAI, Apache-2.0) and modified for ISOTOPE v0.1.0.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;

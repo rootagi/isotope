@@ -1,5 +1,5 @@
 // Adapted from grok-build (https://github.com/xai-org/grok-build) under Apache-2.0.
-// Modifications: unified Ctrl+P Command Palette & Multi-Section Picker for ISOTOPE v6.0.
+// Modifications: unified Ctrl+P Command Palette & Multi-Section Picker for ISOTOPE v0.1.0.
 
 //! Unified `Ctrl+P` Command Palette with section headers, fuzzy ranking, and metadata columns.
 

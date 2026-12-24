@@ -223,7 +223,7 @@ pub struct UiSettings {
     pub cover_traffic: bool,
     pub dead_man_secs: u64,
     pub mouse_capture: bool,
-    // v6.1 additions
+    // v0.1.0 additions
     pub graphics_mode: GraphicsMode,
     pub auto_copy_select: bool,
     pub transcript_logging: bool,
@@ -411,7 +411,7 @@ pub struct AppState {
     pub current_match_index: Option<usize>,
     pub is_searching: bool,
 
-    // v6.0 Multi-Channel, Pinboard, Command Palette, History Search, Vault Preview & Telemetry HUD
+    // v0.1.0 Multi-Channel, Pinboard, Command Palette, History Search, Vault Preview & Telemetry HUD
     pub channels: Vec<String>,
     pub pinned_ids: HashSet<u64>,
     pub reply_to_id: Option<u64>,
@@ -426,7 +426,7 @@ pub struct AppState {
     pub inspect_scroll: u16,
     pub sent_command_history: Vec<String>,
 
-    // v6.1 Fluid Workspace: Rooms, Unread Counters, Inline Search, Composer Chips & Split Vault
+    // v0.1.0 Fluid Workspace: Rooms, Unread Counters, Inline Search, Composer Chips & Split Vault
     pub active_target: ConversationTarget,
     pub dm_peers: Vec<String>,
     pub unread_counts: HashMap<ConversationTarget, usize>,

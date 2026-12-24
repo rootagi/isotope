@@ -1,7 +1,7 @@
 //! # isotope-vault
 //!
 //! Block-encrypted virtual filesystem and fixed-size dual-region plausible deniability
-//! `HiddenVault` for ISOTOPE v6.0.
+//! `HiddenVault` for ISOTOPE v0.1.0.
 
 pub mod block;
 pub mod bookmarks;

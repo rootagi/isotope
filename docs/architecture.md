@@ -56,7 +56,7 @@ sequenceDiagram
     C->>H: PQRekeyAck · upgrades Client TX & Hub RX
 ```
 
-## Wire Protocol v6.1 (`isotope-protocol`)
+## Wire Protocol v0.1 (`isotope-protocol`)
 
 All payloads are serialized with `bincode` inside fixed-size `IsotopePacket` frames padded to `PLAINTEXT_SIZE` (and optionally wrapped with HTTP mimicry):
 

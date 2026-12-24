@@ -1,6 +1,6 @@
 //! # isotope-crypto
 //!
-//! Core cryptographic primitives for ISOTOPE v6.0:
+//! Core cryptographic primitives for ISOTOPE v0.1.0:
 //! - Noise_XX_25519_ChaChaPoly_BLAKE2b + Kyber-1024 hybrid transport ratcheting
 //! - Identity & Argon2id key derivation with zeroization
 //! - Ristretto255 SAG ring signatures

@@ -1,4 +1,4 @@
-//! ISOTOPE v6.1.0 — Minimal CLI Entrypoint
+//! ISOTOPE v0.1.0 — Minimal CLI Entrypoint
 //!
 //! All passwords, identity creation, Ghost sessions, Shamir recovery, Hub bookmarks,
 //! `.onion` addresses, and Server setup run interactively inside ISOTOPE's Big-Logo TUI
@@ -17,9 +17,9 @@ use isotope_tui::ui::wizards::run_server_tui;
 #[derive(Parser)]
 #[command(
     name = "isotope",
-    version = "6.1.0",
+    version = "0.1.0",
     about = "ISOTOPE — Zero-Knowledge Post-Quantum Secure Messenger over Tor",
-    long_about = "ISOTOPE v6.1.0\n\nLaunch `isotope` (or `isotope client`) for the interactive Big-Logo TUI login, vault unlock, and Hub connection wizard, or `isotope server` for the Hub Setup & Live Operations Dashboard."
+    long_about = "ISOTOPE v0.1.0\n\nLaunch `isotope` (or `isotope client`) for the interactive Big-Logo TUI login, vault unlock, and Hub connection wizard, or `isotope server` for the Hub Setup & Live Operations Dashboard."
 )]
 struct Cli {
     /// Custom profile / vault directory (defaults to ~/.isotope)
@@ -95,7 +95,7 @@ async fn main() -> Result<()> {
                     ..HubConfig::default()
                 };
                 let mut hub = spawn_hub(cfg, id).await?;
-                println!("ISOTOPE v6.1.0 Zero-Knowledge Hub ONLINE");
+                println!("ISOTOPE v0.1.0 Zero-Knowledge Hub ONLINE");
                 println!("  Listen : {}", hub.local_addr);
                 if let Some(ref onion) = hub.onion {
                     println!("  Onion  : {}", onion.address());

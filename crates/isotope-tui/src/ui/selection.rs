@@ -1,4 +1,4 @@
-//! Instant Drag-to-Select Copy engine for all ISOTOPE v6.0 TUI screens.
+//! Instant Drag-to-Select Copy engine for all ISOTOPE v0.1.0 TUI screens.
 //!
 //! As the user drags the left mouse button across any terminal text (logs, Hub invite URI,
 //! fingerprints, chat messages, code blocks), cells highlight in real time and the exact

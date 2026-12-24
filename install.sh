@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 #  ISOTOPE — Automated Installer & Setup Script (Linux / macOS)
-#  v6.1.0 — Post-Quantum Secure Messaging over Tor
+#  v0.1.0 — Post-Quantum Secure Messaging over Tor
 # ==============================================================================
 set -euo pipefail
 
@@ -32,7 +32,7 @@ cat << 'EOF'
   ██║███████║╚██████╔╝   ██║   ╚██████╔╝██║     ███████╗
   ╚═╝╚══════╝ ╚═════╝    ╚═╝    ╚═════╝ ╚═╝     ╚══════╝
 
-       Post-Quantum Secure Messaging over Tor — v6.1.0
+       Post-Quantum Secure Messaging over Tor — v0.1.0
        Automated Installer for Linux / macOS
 EOF
 echo ""

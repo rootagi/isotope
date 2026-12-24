@@ -2,7 +2,7 @@
   <img src="logo.png" width="220" alt="ISOTOPE Orbital Logo" />
 </p>
 
-<h1 align="center">ISOTOPE v6.1.0</h1>
+<h1 align="center">ISOTOPE v0.1.0</h1>
 
 <p align="center">
   <strong>Zero-Knowledge Post-Quantum Secure Messenger &amp; Plausible-Deniability Vault over Tor</strong><br/>
@@ -14,7 +14,7 @@
   <a href="https://github.com/rootagi/isotope/actions/workflows/security.yml"><img src="https://github.com/rootagi/isotope/actions/workflows/security.yml/badge.svg" alt="Security" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="Apache-2.0 License" /></a>
   <img src="https://img.shields.io/badge/rust-stable%20(2021%2F2024)-orange.svg" alt="Rust Stable" />
-  <img src="https://img.shields.io/badge/version-6.1.0-brightgreen.svg" alt="Version 6.1.0" />
+  <img src="https://img.shields.io/badge/version-0.1.0-brightgreen.svg" alt="Version 0.1.0" />
 </p>
 
 <p align="center">
@@ -53,7 +53,7 @@ See [docs/deployment.md](docs/deployment.md) for Tor ControlPort `ADD_ONION`, `i
 
 ---
 
-## Highlights (v6.1.0)
+## Highlights (v0.1.0)
 
 ### Fluid Workspace TUI Engine
 - **Adaptive HD Orbital Logo**: Supersampled `2×4` HD Braille and TrueColor Half-Block rendering (from `logo.png`) with metallic diagonal shimmer.
@@ -104,7 +104,7 @@ Read the full deep dive in [docs/architecture.md](docs/architecture.md).
 | Crate | Purpose |
 | :--- | :--- |
 | [`crates/isotope-crypto`](crates/isotope-crypto) | Noise_XX, Kyber-1024, PQXDH + Double Ratchet, Sender Keys, Ristretto255 SAG Ring Signatures, Shamir GF(256), Safety Numbers/TOFU, anomaly detection |
-| [`crates/isotope-protocol`](crates/isotope-protocol) | Wire Protocol v6.1, channel-scoped `Chat` (with TTL), `DirectMessageAck`, `ChannelMembers`, E2EE envelopes, edit/retract/pin frames, HTTP mimicry |
+| [`crates/isotope-protocol`](crates/isotope-protocol) | Wire Protocol v0.1, channel-scoped `Chat` (with TTL), `DirectMessageAck`, `ChannelMembers`, E2EE envelopes, edit/retract/pin frames, HTTP mimicry |
 | [`crates/isotope-vault`](crates/isotope-vault) | Encrypted block filesystem, fixed-size Dual-Region `HiddenVault`, protected system dotfiles, Hub bookmarks, opt-in FTS transcript store |
 | [`crates/isotope-net`](crates/isotope-net) | Hardened SOCKS5 & multi-hop proxy chains, Tor ControlPort `ADD_ONION`, 3-hop onion packet build/peel, fixed-bucket padding & Poisson cover traffic |
 | [`crates/isotope-server`](crates/isotope-server) | Zero-Knowledge Hub router, PreKey directory, strict per-channel membership & routing, DM receipt tracking, offline E2EE mailbox |
@@ -141,7 +141,7 @@ just ci
 
 ## Documentation
 
-- [docs/architecture.md](docs/architecture.md) — Workspace graph, Wire Protocol v6.1, crypto handshake, Vault layout, and rendering pipeline
+- [docs/architecture.md](docs/architecture.md) — Workspace graph, Wire Protocol v0.1, crypto handshake, Vault layout, and rendering pipeline
 - [docs/deployment.md](docs/deployment.md) — Running Hubs (TUI & headless), Tor auto-onion, invite URIs, and client auth modes
 - [docs/shortcuts.md](docs/shortcuts.md) — Keyboard shortcuts, slash commands, Message Action Mode, and Vault Studio keys
 - [SECURITY.md](SECURITY.md) — Vulnerability disclosure, supported versions, threat model, and guarantees

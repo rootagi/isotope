@@ -4,7 +4,7 @@
 //! 3. Inline `@mention` tagging anywhere in a message (`hey @gh` -> `hey @ghost-e741 `)
 //!
 //! Adapted from `xai-org/grok-build` (`xai-grok-pager/src/views/slash_dropdown.rs`,
-//! Copyright 2023-2026 SpaceXAI, Apache-2.0) and modified for ISOTOPE v6.1.
+//! Copyright 2023-2026 SpaceXAI, Apache-2.0) and modified for ISOTOPE v0.1.0.
 
 use fuzzy_matcher::skim::SkimMatcherV2;
 use fuzzy_matcher::FuzzyMatcher;

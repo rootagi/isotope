@@ -1,4 +1,4 @@
-//! Zero-Knowledge End-to-End Encryption (E2EE) Engine for ISOTOPE v6.0.
+//! Zero-Knowledge End-to-End Encryption (E2EE) Engine for ISOTOPE v0.1.0.
 //!
 //! Provides two real cryptographic protocols so the ISOTOPE Hub server NEVER sees plaintext:
 //!

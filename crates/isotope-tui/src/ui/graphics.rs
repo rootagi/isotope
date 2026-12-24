@@ -2,7 +2,7 @@
 // Modifications: supersampled 2×4 HD Braille logo rasterizer (4× sharper than half-blocks),
 // plus TrueColor Half-Block rasterizer for in-RAM Vault photos and Kitty Graphics encoding.
 
-//! Crisp terminal image & logo rendering for ISOTOPE v6.0.
+//! Crisp terminal image & logo rendering for ISOTOPE v0.1.0.
 //!
 //! - **ISOTOPE Orbital Logo**: Uses a supersampled `2×4` Unicode Braille dot matrix
 //!   (`U+2800..U+28FF`) resampled from the official `1024×1024` `logo.png` via `Lanczos3` —

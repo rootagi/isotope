@@ -441,7 +441,7 @@ async fn run_demo_inner(username: String, group: String) -> Result<LoopExit> {
         ("recovery-shards.bin".into(), 4_096),
     ];
     app.vault_state.select(Some(0));
-    app.add_log("ISOTOPE v6.1.0 Fluid Workspace Demo initialized (offline simulation).".into());
+    app.add_log("ISOTOPE v0.1.0 Fluid Workspace Demo initialized (offline simulation).".into());
     app.add_log("Zero-Knowledge E2EE · Noise_XX + Kyber-1024 + Double Ratchet active (Epoch #3).".into());
     app.add_log("Try Ctrl+K (Switch), Ctrl+F (Search), Ctrl+E (Anon), Ctrl+B (Sidebar), Alt+2 (Vault Studio).".into());
     app.channels = vec![group.clone(), "ops".into(), "cryptography".into()];
