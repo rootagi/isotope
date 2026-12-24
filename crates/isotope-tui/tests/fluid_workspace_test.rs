@@ -444,7 +444,7 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
     use syntect::highlighting::ThemeSet;
     use syntect::parsing::SyntaxSet;
 
-    // 1. P0 #4 + P1 #11 + P2 #9: Typed (non-bracketed) isotope:// URI, ↑/↓ nav, Ghost hides bookmark
+    // 1. Typed (non-bracketed) isotope:// URI parsing, ↑/↓ nav, and Ghost mode hides bookmark
     let dir = tempfile::tempdir().unwrap();
     let mut wiz = AuthWizardState::new(dir.path().to_path_buf());
     wiz.screen = AuthScreen::HubConnect;
@@ -494,7 +494,7 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
         _ => panic!("Expected AuthOutcome::Connect for valid typed URI"),
     }
 
-    // 2. P1 #12: ShamirBackup renders all 5 shards on single lines + pinned Continue footer
+    // 2. ShamirBackup renders all 5 shards on single lines + pinned Continue footer
     wiz.screen = AuthScreen::ShamirBackup;
     wiz.generated_shards = (1..=5)
         .map(|i| format!("ISO-SHARD-3OF5-{i}-ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890"))
@@ -510,7 +510,7 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
         assert!(txt.contains("Continue"), "Continue action must stay pinned and visible");
     }
 
-    // 3. P0 #5: Protected Vault metadata dotfiles hidden by default & protected
+    // 3. Protected Vault metadata dotfiles are hidden by default and non-deletable
     assert!(is_protected_vault_entry(".isotope_bookmarks.json"));
     assert!(is_protected_vault_entry(".isotope_profile.json"));
     assert!(is_protected_vault_entry(".isotope_trust.json"));
@@ -530,7 +530,7 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
     assert_eq!(app.filtered_vault_files().len(), 6);
     app.vault_show_system_files = false;
 
-    // 4. P1 #6 & #9: SafetyVerify renders all 60 digits at 120×36 without clipping
+    // 4. SafetyVerify renders all 60 digits at 120×36 without clipping
     let sn = SafetyNumber::compute(b"alice_key_bytes_1234", b"bob_key_bytes_5678");
     let groups: Vec<String> = sn
         .numeric
@@ -556,7 +556,7 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
     }
     app.active_modal = ActiveModal::None;
 
-    // 5. P1 #8 + P2 #2 + Recommended #3 & #4: SelectionBox clean right edge, no spurious Scrolled up,
+    // 5. SelectionBox clean right edge, no spurious Scrolled up banner,
     //    interactive `[a Accept]` pill on file offer & `[e Edit]`/`[x Del]` pills on own message
     app.add_msg_in_room(
         50,
@@ -616,7 +616,7 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
     }
     app.selected_msg_index = None;
 
-    // 6. P2 #3: ShortcutsBar never leaves a dangling trailing `│`
+    // 6. ShortcutsBar never leaves a dangling trailing `│`
     {
         let mut buf = Buffer::empty(Rect::new(0, 0, 56, 1));
         render_shortcuts_bar(
@@ -641,14 +641,14 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
         );
     }
 
-    // 7. P2 #4: Exact `/verify Cipher` executes on single Enter
+    // 7. Exact `/verify Cipher` executes on single Enter
     app.composer.set_text("/verify Cipher");
     app.refresh_composer_dropdown();
     let (applied, exec_now) = app.slash_dropdown.apply_selected("/verify Cipher").unwrap();
     assert_eq!(applied, "/verify Cipher");
     assert!(exec_now, "Exact /verify match must execute immediately on Enter");
 
-    // 8. P2 #5: HexDump switches to 8 bytes/row when width < 78
+    // 8. HexDump switches to 8 bytes/row when width < 78
     let hex_prev = VaultPreviewState::new("shards.bin".into(), vec![0x41u8; 32]);
     let narrow_hex = hex_prev.format_hex_lines_for_width(32, 72);
     assert_eq!(narrow_hex.len(), 4, "32 bytes at 8 B/row = 4 rows");
@@ -656,7 +656,7 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
     let wide_hex = hex_prev.format_hex_lines_for_width(32, 82);
     assert_eq!(wide_hex.len(), 2, "32 bytes at 16 B/row = 2 rows");
 
-    // 9. P2 #8: Word-boundary wrapping never splits "ISOTOPE" mid-word
+    // 9. Word-boundary wrapping never splits "ISOTOPE" mid-word
     let ss = SyntaxSet::load_defaults_newlines();
     let ts = ThemeSet::load_defaults();
     let wrapped = render_markdown_message(
@@ -672,7 +672,7 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
         "Word wrapping must not split ISOTOPE mid-word: {joined:?}"
     );
 
-    // 10. P2 #9 + Recommended #1 & #6: `1 peer` grammar, `/leave`, Pinned Messages Drawer, `You DM`
+    // 10. `1 peer` singular grammar, `/leave`, Pinned Messages Drawer, and `You DM` label
     app.channel_members.insert("ops".into(), vec![app.username.clone(), "Cipher".into()]);
     assert_eq!(app.active_channel_peer_count(), 1);
     {

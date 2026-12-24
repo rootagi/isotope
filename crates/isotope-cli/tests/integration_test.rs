@@ -727,7 +727,7 @@ fn test_v6_ui_modals_vault_preview_bookmarks_and_wizards() {
 
     // 1. Real vs Duress Vault Bookmarks & Transcript Isolation
     let dir = tempfile::tempdir().unwrap();
-    let vp = dir.path().join("v6.vault");
+    let vp = dir.path().join("test.vault");
     let _ = HiddenVault::create(&vp, "OuterPass1", "InnerPass2", DEFAULT_HIDDEN_VAULT_BLOCKS)
         .unwrap();
 
@@ -941,7 +941,7 @@ async fn test_p0_cross_channel_isolation_ttl_members_dm_ack_and_edit_retract() {
             WireMessage::Chat { channel, content, .. } => {
                 assert_ne!(
                     content, "TOP SECRET OPS ONLY MESSAGE",
-                    "P0 REGRESSION: #ops message leaked into #general!"
+                    "#ops message must not leak into #general"
                 );
                 assert_eq!(channel, "general");
                 if content == "Public general ping" {

@@ -26,6 +26,10 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
+<p align="center">
+  <img src="assets/demo.gif" width="840" alt="ISOTOPE v0.1.0 Fluid Workspace Demo" />
+</p>
+
 ---
 
 ## Quick Start

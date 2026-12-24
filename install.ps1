@@ -249,53 +249,38 @@ function Generate-QuickStart {
 
     # -- Server script ----------------------------------------------------------
     @'
-# ISOTOPE - Start Hub (Server) Mode
+# ISOTOPE - Start Hub (Server) Setup Wizard & Operations Dashboard
 param(
-    [int]$Port = 7878,
-    [string]$IdentityFile = "server.id"
+    [switch]$Headless,
+    [int]$Port = 7878
 )
-Write-Host "[*] Starting ISOTOPE server on port $Port with identity: $IdentityFile" -ForegroundColor Cyan
-Write-Host "[*] Tor must be running (run .\start-tor.ps1 first)" -ForegroundColor Yellow
-Write-Host ""
-& isotope server --port $Port --identity $IdentityFile
+if ($Headless) {
+    Write-Host "[*] Starting headless ISOTOPE Hub on 127.0.0.1:$Port with Tor auto-onion..." -ForegroundColor Cyan
+    & isotope server --headless --bind 127.0.0.1 --port $Port --auto-onion
+} else {
+    Write-Host "[*] Launching ISOTOPE Hub Setup & Live Operations Dashboard..." -ForegroundColor Cyan
+    & isotope server
+}
 '@ | Set-Content -Path "$ScriptRoot\start-server.ps1" -Encoding UTF8
 
     # -- Client script ----------------------------------------------------------
     @'
-# ISOTOPE - Start Client (Connect) Mode
+# ISOTOPE - Launch Interactive Client TUI (Vault / Ghost / Shamir Recovery)
 param(
-    [Parameter(Mandatory=$true)]  [string]$Address,
-    [Parameter(Mandatory=$true)]  [string]$Username,
-    [Parameter(Mandatory=$true)]  [string]$Fingerprint,
-    [string]$IdentityFile = "isotope.id"
+    [string]$DataDir = ""
 )
-Write-Host "[*] Connecting to $Address as '$Username'" -ForegroundColor Cyan
-Write-Host "[*] Tor must be running (run .\start-tor.ps1 first)" -ForegroundColor Yellow
-Write-Host ""
-& isotope client `
-    --address $Address `
-    --username $Username `
-    --peer-fingerprint $Fingerprint `
-    --identity $IdentityFile
+if ($DataDir) {
+    & isotope --data-dir $DataDir
+} else {
+    & isotope
+}
 '@ | Set-Content -Path "$ScriptRoot\start-client.ps1" -Encoding UTF8
 
-    # -- Ephemeral script -------------------------------------------------------
+    # -- Demo script ------------------------------------------------------------
     @'
-# ISOTOPE - Start Ephemeral (Zero-Trace) Client
-param(
-    [Parameter(Mandatory=$true)]  [string]$Address,
-    [Parameter(Mandatory=$true)]  [string]$Username,
-    [Parameter(Mandatory=$true)]  [string]$Fingerprint
-)
-Write-Host "[*] Starting EPHEMERAL session (no identity stored)" -ForegroundColor Cyan
-Write-Host "[*] Tor must be running (run .\start-tor.ps1 first)" -ForegroundColor Yellow
-Write-Host ""
-& isotope client `
-    --address $Address `
-    --username $Username `
-    --peer-fingerprint $Fingerprint `
-    --temp
-'@ | Set-Content -Path "$ScriptRoot\start-ephemeral.ps1" -Encoding UTF8
+# ISOTOPE - Launch Offline Fluid Workspace Demo (no Tor or Hub required)
+& isotope demo
+'@ | Set-Content -Path "$ScriptRoot\start-demo.ps1" -Encoding UTF8
 
     # -- Tor status checker -----------------------------------------------------
     @'
@@ -325,11 +310,11 @@ try {
 '@ | Set-Content -Path "$ScriptRoot\check-tor.ps1" -Encoding UTF8
 
     Write-Success "Quick-start scripts created:"
-    Write-Host "  -> start-server.ps1    - Launch ISOTOPE as a Hub/Server" -ForegroundColor Green
-    Write-Host "  -> start-client.ps1    - Connect to an existing Hub" -ForegroundColor Green
-    Write-Host "  -> start-ephemeral.ps1 - Connect with zero-trace ephemeral mode" -ForegroundColor Green
-    Write-Host "  -> start-tor.ps1       - Start the Tor service" -ForegroundColor Green
-    Write-Host "  -> check-tor.ps1       - Verify Tor is routing correctly" -ForegroundColor Green
+    Write-Host "  -> start-server.ps1 - Launch Hub TUI (or pass -Headless -Port 7878)" -ForegroundColor Green
+    Write-Host "  -> start-client.ps1 - Launch Client TUI (optional -DataDir)" -ForegroundColor Green
+    Write-Host "  -> start-demo.ps1   - Launch offline Fluid Workspace demo" -ForegroundColor Green
+    Write-Host "  -> start-tor.ps1    - Start the Tor service" -ForegroundColor Green
+    Write-Host "  -> check-tor.ps1    - Verify Tor is routing correctly" -ForegroundColor Green
 }
 
 # -- Print Summary --------------------------------------------------------------
@@ -343,16 +328,16 @@ function Print-Summary {
     Write-Host "  # 1. Start Tor (keep this window open):" -ForegroundColor DarkGray
     Write-Host "  .\start-tor.ps1" -ForegroundColor Cyan
     Write-Host ""
-    Write-Host "  # 2. Start a server:" -ForegroundColor DarkGray
-    Write-Host "  .\start-server.ps1 -Port 7878 -IdentityFile server.id" -ForegroundColor Cyan
+    Write-Host "  # 2. Start a Hub server:" -ForegroundColor DarkGray
+    Write-Host "  .\start-server.ps1" -ForegroundColor Cyan
     Write-Host ""
-    Write-Host "  # 3. Connect as client:" -ForegroundColor DarkGray
-    Write-Host "  .\start-client.ps1 -Address abc.onion:7878 -Username Ghost -Fingerprint AABB...FF" -ForegroundColor Cyan
+    Write-Host "  # 3. Launch the Client TUI (Vault / Ghost / Shamir Recovery):" -ForegroundColor DarkGray
+    Write-Host "  .\start-client.ps1" -ForegroundColor Cyan
     Write-Host ""
-    Write-Host "  # 4. Zero-trace ephemeral mode:" -ForegroundColor DarkGray
-    Write-Host "  .\start-ephemeral.ps1 -Address abc.onion:7878 -Username Ghost -Fingerprint AABB...FF" -ForegroundColor Cyan
+    Write-Host "  # 4. Try the offline Fluid Workspace demo:" -ForegroundColor DarkGray
+    Write-Host "  .\start-demo.ps1" -ForegroundColor Cyan
     Write-Host ""
-    Write-Host "  Emergency: Press Ctrl+X inside ISOTOPE to trigger instant panic wipe." -ForegroundColor Yellow
+    Write-Host "  Emergency: Press Ctrl+X twice inside ISOTOPE to trigger panic wipe." -ForegroundColor Yellow
     Write-Host ""
     Write-Divider
 }

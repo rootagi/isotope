@@ -226,6 +226,8 @@ configure_tor() {
             # Write a fully self-contained torrc (no system torrc is read)
             cat > "$TOR_RC_FILE" << TORRC_EOF
 SocksPort 9050
+ControlPort 9051
+CookieAuthentication 1
 RunAsDaemon 1
 DataDirectory ${TOR_DATA_DIR}
 PidFile ${TOR_PID_FILE}
@@ -267,6 +269,8 @@ TORRC_EOF
             mkdir -p "$TOR_DATA_DIR"
             cat > "$TOR_RC_FILE" << TORRC_EOF
 SocksPort 9050
+ControlPort 9051
+CookieAuthentication 1
 RunAsDaemon 1
 DataDirectory ${TOR_DATA_DIR}
 PidFile ${TOR_CONF_DIR}/tor.pid
@@ -293,40 +297,17 @@ _verify_tor_port() {
     fi
 }
 
-# ── Interactive Identity Setup ─────────────────────────────────────────────────
+# ── Interactive Vault Info ─────────────────────────────────────────────────────
 setup_identity() {
-    step "Identity Setup"
+    step "Identity & Vault Setup"
     divider
-
-    echo -e "${YELLOW}ISOTOPE uses a ${BOLD}Dual-Slot Identity${NC}${YELLOW} system:"
-    echo -e "  • ${BOLD}REAL password${NC}  → Your actual operational profile"
-    echo -e "  • ${BOLD}DURESS password${NC} → A decoy profile (safe to reveal under coercion)"
-    echo -e "  ${DIM}Both slots are mathematically indistinguishable from the outside.${NC}"
+    echo -e "${YELLOW}ISOTOPE uses a ${BOLD}Dual-Region HiddenVault${NC}${YELLOW} managed inside the interactive TUI:"
+    echo -e "  • ${BOLD}REAL password${NC}   → Your actual operational compartment"
+    echo -e "  • ${BOLD}DURESS password${NC} → A plausible-deniability decoy compartment"
+    echo -e "  • ${BOLD}Ghost Mode${NC}      → Ephemeral RAM-only session (zero disk writes)"
+    echo -e "  ${DIM}Passwords and invite URIs are never passed via CLI flags.${NC}"
     divider
-
-    read -rp "$(echo -e "${CYAN}?${NC} Create a new identity now? [Y/n]: ")" CREATE_ID
-    CREATE_ID="${CREATE_ID:-Y}"
-
-    if [[ "$CREATE_ID" =~ ^[Yy]$ ]]; then
-        read -rp "$(echo -e "${CYAN}?${NC} Identity filename [isotope.id]: ")" ID_FILE
-        ID_FILE="${ID_FILE:-isotope.id}"
-
-        if [[ -f "$ID_FILE" ]]; then
-            read -rp "$(echo -e "${YELLOW}!${NC} '$ID_FILE' already exists. Overwrite? [y/N]: ")" OVERWRITE
-            if [[ ! "$OVERWRITE" =~ ^[Yy]$ ]]; then
-                warn "Skipping identity creation. Using existing: $ID_FILE"
-                return
-            fi
-        fi
-
-        # The identity is created interactively when isotope first runs
-        # We just validate the binary works here
-        BINARY_PATH="$(command -v isotope 2>/dev/null || echo "./target/release/isotope")"
-        info "Identity '${ID_FILE}' will be created on first run."
-        info "When prompted, enter your REAL password, then your DURESS (decoy) password."
-    else
-        info "Skipping identity creation. Run 'isotope server' or 'isotope client' to create one later."
-    fi
+    info "Run 'isotope' to create/unlock a Vault, start a Ghost session, or recover via Shamir shards."
 }
 
 # ── Generate a quick-start wrapper script ─────────────────────────────────────
@@ -337,86 +318,46 @@ generate_quickstart() {
     # ── Server launcher ────────────────────────────────────────────────────────
     cat > "$SCRIPT_DIR/start-server.sh" << 'SERVERSCRIPT'
 #!/usr/bin/env bash
-# ISOTOPE — Start Hub (Server) Mode
+# ISOTOPE — Start Hub (Server) Setup Wizard & Live Operations Dashboard
+# Pass --headless for unattended VPS/systemd deployments.
 set -euo pipefail
 
-PORT="${1:-7878}"
-ID_FILE="${2:-server.id}"
+if [[ "${1:-}" == "--headless" ]]; then
+    shift
+    PORT="${1:-7878}"
+    echo "[*] Starting headless ISOTOPE Hub on 127.0.0.1:$PORT with Tor auto-onion..."
+    exec isotope server --headless --bind 127.0.0.1 --port "$PORT" --auto-onion
+fi
 
-echo "[*] Starting ISOTOPE server on port $PORT with identity: $ID_FILE"
-echo "[*] Tor must be running on 127.0.0.1:9050"
-echo ""
-
-isotope server --port "$PORT" --identity "$ID_FILE"
+echo "[*] Launching ISOTOPE Hub Setup & Live Operations Dashboard..."
+exec isotope server
 SERVERSCRIPT
     chmod +x "$SCRIPT_DIR/start-server.sh"
 
     # ── Client launcher ────────────────────────────────────────────────────────
     cat > "$SCRIPT_DIR/start-client.sh" << 'CLIENTSCRIPT'
 #!/usr/bin/env bash
-# ISOTOPE — Start Client (Connect) Mode
+# ISOTOPE — Launch Interactive Client TUI
+# Optional first argument sets a custom profile directory (--data-dir).
 set -euo pipefail
 
-usage() {
-    echo "Usage: $0 <onion_address:port> <username> <server_fingerprint> [identity_file]"
-    echo "  onion_address  — The .onion address and port shared by the server operator"
-    echo "  username       — Your display name / call sign"
-    echo "  fingerprint    — Server public key fingerprint (shared out-of-band)"
-    echo "  identity_file  — (optional) Path to .id file [default: isotope.id]"
-    echo ""
-    echo "Example:"
-    echo "  $0 abc123...xyz.onion:7878 Ghost AABBCC...FF ghost.id"
-    exit 1
-}
+if [[ $# -ge 1 ]]; then
+    exec isotope --data-dir "$1"
+fi
 
-[[ $# -lt 3 ]] && usage
-
-ADDRESS="$1"
-USERNAME="$2"
-FINGERPRINT="$3"
-ID_FILE="${4:-isotope.id}"
-
-echo "[*] Connecting to $ADDRESS as '$USERNAME'"
-echo "[*] Tor must be running on 127.0.0.1:9050"
-echo ""
-
-isotope client \
-    --address "$ADDRESS" \
-    --username "$USERNAME" \
-    --peer-fingerprint "$FINGERPRINT" \
-    --identity "$ID_FILE"
+exec isotope
 CLIENTSCRIPT
     chmod +x "$SCRIPT_DIR/start-client.sh"
 
-    # ── Ephemeral (no-trace) client launcher ───────────────────────────────────
-    cat > "$SCRIPT_DIR/start-ephemeral.sh" << 'EPHEMERALSCRIPT'
+    # ── Offline demo launcher ──────────────────────────────────────────────────
+    cat > "$SCRIPT_DIR/start-demo.sh" << 'DEMOSCRIPT'
 #!/usr/bin/env bash
-# ISOTOPE — Start Ephemeral (No-Trace) Client
-# No identity file is created or stored. Session keys are lost on exit.
+# ISOTOPE — Launch Offline Fluid Workspace Demo (no Tor or Hub required)
 set -euo pipefail
 
-usage() {
-    echo "Usage: $0 <onion_address:port> <username> <server_fingerprint>"
-    exit 1
-}
-
-[[ $# -lt 3 ]] && usage
-
-ADDRESS="$1"
-USERNAME="$2"
-FINGERPRINT="$3"
-
-echo "[*] Starting EPHEMERAL session (no identity stored)"
-echo "[*] Tor must be running on 127.0.0.1:9050"
-echo ""
-
-isotope client \
-    --address "$ADDRESS" \
-    --username "$USERNAME" \
-    --peer-fingerprint "$FINGERPRINT" \
-    --temp
-EPHEMERALSCRIPT
-    chmod +x "$SCRIPT_DIR/start-ephemeral.sh"
+exec isotope demo
+DEMOSCRIPT
+    chmod +x "$SCRIPT_DIR/start-demo.sh"
 
     # ── Tor status checker ─────────────────────────────────────────────────────
     cat > "$SCRIPT_DIR/check-tor.sh" << 'TORSCRIPT'
@@ -449,10 +390,10 @@ TORSCRIPT
     chmod +x "$SCRIPT_DIR/check-tor.sh"
 
     success "Quick-start scripts created:"
-    echo -e "  ${GREEN}→${NC} ${BOLD}./start-server.sh${NC}    — Launch ISOTOPE as a Hub/Server"
-    echo -e "  ${GREEN}→${NC} ${BOLD}./start-client.sh${NC}    — Connect to an existing Hub"
-    echo -e "  ${GREEN}→${NC} ${BOLD}./start-ephemeral.sh${NC} — Connect with zero-trace ephemeral mode"
-    echo -e "  ${GREEN}→${NC} ${BOLD}./check-tor.sh${NC}       — Verify Tor is running and routing correctly"
+    echo -e "  ${GREEN}→${NC} ${BOLD}./start-server.sh${NC} — Launch Hub TUI (or pass --headless [port])"
+    echo -e "  ${GREEN}→${NC} ${BOLD}./start-client.sh${NC} — Launch Client TUI (optional profile dir arg)"
+    echo -e "  ${GREEN}→${NC} ${BOLD}./start-demo.sh${NC}   — Launch offline Fluid Workspace demo"
+    echo -e "  ${GREEN}→${NC} ${BOLD}./check-tor.sh${NC}    — Verify Tor is running and routing correctly"
 }
 
 # ── Final summary ──────────────────────────────────────────────────────────────
@@ -462,19 +403,19 @@ print_summary() {
     echo -e "${GREEN}${BOLD}  ISOTOPE installation complete!${NC}"
     echo ""
     echo -e "  ${BOLD}Quick Start:${NC}"
-    echo -e "  ${DIM}# Start a server (share onion address + fingerprint with team):${NC}"
-    echo -e "  ${CYAN}  ./start-server.sh 7878 my-server.id${NC}"
+    echo -e "  ${DIM}# Start a Hub server (interactive wizard + QR invite):${NC}"
+    echo -e "  ${CYAN}  ./start-server.sh${NC}"
     echo ""
-    echo -e "  ${DIM}# Connect as a client (persistent identity):${NC}"
-    echo -e "  ${CYAN}  ./start-client.sh <onion>.onion:7878 Ghost <FINGERPRINT>${NC}"
+    echo -e "  ${DIM}# Launch the client TUI (Vault / Ghost / Shamir Recovery):${NC}"
+    echo -e "  ${CYAN}  ./start-client.sh${NC}"
     echo ""
-    echo -e "  ${DIM}# Connect with zero trace (ephemeral, no identity file):${NC}"
-    echo -e "  ${CYAN}  ./start-ephemeral.sh <onion>.onion:7878 Ghost <FINGERPRINT>${NC}"
+    echo -e "  ${DIM}# Try the offline Fluid Workspace demo:${NC}"
+    echo -e "  ${CYAN}  ./start-demo.sh${NC}"
     echo ""
     echo -e "  ${DIM}# Verify Tor is working:${NC}"
     echo -e "  ${CYAN}  ./check-tor.sh${NC}"
     echo ""
-    echo -e "  ${YELLOW}⚠  Emergency:${NC}  Press ${BOLD}Ctrl+X${NC} inside ISOTOPE to trigger instant panic wipe."
+    echo -e "  ${YELLOW}⚠  Emergency:${NC}  Press ${BOLD}Ctrl+X${NC} twice inside ISOTOPE to trigger panic wipe."
     echo ""
     divider
 }

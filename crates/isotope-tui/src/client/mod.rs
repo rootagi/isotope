@@ -4501,7 +4501,7 @@ mod tests {
         let mut behavior = BehaviorProfile::new();
         let mut last_typing = Instant::now() - Duration::from_secs(10);
 
-        // 1. P0 #2: When anon_mode is ON, typing must NEVER emit WireMessage::Typing!
+        // 1. When anon_mode is ON, typing must NEVER emit WireMessage::Typing.
         app.anon_mode = true;
         handle_key_event(
             &mut app,
@@ -4518,7 +4518,7 @@ mod tests {
         .await;
         assert!(
             net_rx.try_recv().is_err(),
-            "P0 #2 REGRESSION: Typing indicator leaked while ANON mode was ON!"
+            "Typing indicator must not be sent while ANON mode is ON"
         );
 
         // When anon_mode is OFF, typing emits WireMessage::Typing normally
@@ -4541,7 +4541,7 @@ mod tests {
             "Typing indicator should fire normally when ANON mode is OFF"
         );
 
-        // 2. P0 #5: /vault_del blocks protected system dotfiles
+        // 2. /vault_del blocks protected system dotfiles
         app.vault_files = vec![(".isotope_profile.json".into(), 128)];
         execute_command(
             &mut app,
@@ -4557,7 +4557,7 @@ mod tests {
         .await;
         assert_eq!(app.vault_files.len(), 1, "Protected system dotfile must never be deleted");
 
-        // 3. Recommended #4: Edit (`e`) and Retract (`x`) own message in Message Action Mode
+        // 3. Edit (`e`) and Retract (`x`) own message in Message Action Mode
         app.add_msg_in_room(
             42,
             "Charlie".into(),
