@@ -1,0 +1,23 @@
+name: Feature Request
+description: Propose a new feature, cryptographic primitive, or UX improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Motivation
+      description: What gap or workflow friction does this address?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the desired behavior, UX, or protocol change.
+    validations:
+      required: true
+  - type: textarea
+    id: opsec
+    attributes:
+      label: OPSEC / Security Considerations
+      description: Does this affect metadata exposure, disk writes, memory zeroization, or anonymity?

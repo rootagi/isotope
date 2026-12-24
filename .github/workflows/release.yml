@@ -1,90 +1,105 @@
-name: Release Build
+name: Release
 
 on:
   push:
     tags:
-      - 'v*'
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
-    name: Build - ${{ matrix.platform.release_for }}
+    name: Build (${{ matrix.platform.release_for }})
     strategy:
+      fail-fast: false
       matrix:
         platform:
           - release_for: Linux-x86_64
             os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             bin: isotope
-            name: isotope-linux-x86_64.tar.gz
-            command: build
+            archive: isotope-linux-x86_64.tar.gz
+
+          - release_for: macOS-aarch64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            bin: isotope
+            archive: isotope-macos-aarch64.tar.gz
 
           - release_for: Windows-x86_64
             os: windows-latest
             target: x86_64-pc-windows-msvc
             bin: isotope.exe
-            name: isotope-windows-x86_64.zip
-            command: build
+            archive: isotope-windows-x86_64.zip
 
     runs-on: ${{ matrix.platform.os }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Install dependencies (Linux)
+      - name: Install Linux dependencies
         if: matrix.platform.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libssl-dev pkg-config cmake clang llvm build-essential
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install macOS dependencies
+        if: matrix.platform.os == 'macos-latest'
+        run: brew install pkg-config cmake
+
+      - uses: dtolnay/rust-toolchain@stable
         with:
-            targets: ${{ matrix.platform.target }}
+          targets: ${{ matrix.platform.target }}
 
-      - name: Build Binary
-        run: cargo build --release --target ${{ matrix.platform.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.platform.target }}
 
-      - name: Package Binary (Linux)
-        if: matrix.platform.os == 'ubuntu-latest'
+      - name: Build release binary
+        run: cargo build --release --bin isotope --target ${{ matrix.platform.target }}
+
+      - name: Package archive (Unix)
+        if: matrix.platform.os != 'windows-latest'
         run: |
-          cd target/${{ matrix.platform.target }}/release
-          tar czvf ../../../${{ matrix.platform.name }} ${{ matrix.platform.bin }}
-          cd -
+          cp LICENSE THIRD_PARTY_NOTICES.md target/${{ matrix.platform.target }}/release/
+          tar -czvf ${{ matrix.platform.archive }} -C target/${{ matrix.platform.target }}/release \
+            ${{ matrix.platform.bin }} LICENSE THIRD_PARTY_NOTICES.md
 
-      - name: Package Binary (Windows)
+      - name: Package archive (Windows)
         if: matrix.platform.os == 'windows-latest'
         run: |
-          cd target/${{ matrix.platform.target }}/release
-          7z a ../../../${{ matrix.platform.name }} ${{ matrix.platform.bin }}
-          cd -
+          Copy-Item LICENSE, THIRD_PARTY_NOTICES.md target/${{ matrix.platform.target }}/release/
+          7z a ${{ matrix.platform.archive }} `
+            target/${{ matrix.platform.target }}/release/${{ matrix.platform.bin }} `
+            target/${{ matrix.platform.target }}/release/LICENSE `
+            target/${{ matrix.platform.target }}/release/THIRD_PARTY_NOTICES.md
 
-      - name: Upload Artifacts
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.platform.name }}
-          path: ${{ matrix.platform.name }}
+          name: ${{ matrix.platform.release_for }}
+          path: ${{ matrix.platform.archive }}
 
   release:
-    name: Create Release
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
 
-      - name: Download Artifacts
-        uses: actions/download-artifact@v4
-
-      - name: Display structure of downloaded files
-        run: ls -R
+      - name: Generate SHA-256 checksums
+        working-directory: dist
+        run: sha256sum isotope-* > SHA256SUMS.txt && cat SHA256SUMS.txt
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            isotope-linux-x86_64.tar.gz/isotope-linux-x86_64.tar.gz
-            isotope-windows-x86_64.zip/isotope-windows-x86_64.zip
+          generate_release_notes: true
+          files: dist/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
