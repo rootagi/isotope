@@ -3,6 +3,9 @@ name = "isotope-net"
 version.workspace = true
 edition = "2021"
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "SOCKS5 & multi-hop proxy chains, Tor ControlPort ADD_ONION provisioning, 3-hop onion packets, and traffic padding"
 
 [dependencies]
 anyhow = { workspace = true }

@@ -3,6 +3,9 @@ name = "isotope-crypto"
 version.workspace = true
 edition = "2021"
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Post-quantum Noise_XX, Kyber-1024, PQXDH Double Ratchet, Sender Keys, Ristretto255 SAG ring signatures, and Shamir GF(256)"
 
 [dependencies]
 anyhow = { workspace = true }

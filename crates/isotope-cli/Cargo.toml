@@ -3,6 +3,9 @@ name = "isotope-cli"
 version.workspace = true
 edition = "2021"
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "ISOTOPE CLI entrypoint and full-stack integration test suite"
 
 [[bin]]
 name = "isotope"

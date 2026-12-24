@@ -3,6 +3,8 @@ name = "isotope-inline"
 version.workspace = true
 edition = "2024"
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
 description = "Large-terminal diffing and OSC 8 hyperlink flushing for ISOTOPE (adapted from grok-build xai-ratatui-inline)"
 
 [dependencies]

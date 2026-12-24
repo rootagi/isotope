@@ -3,6 +3,9 @@ name = "isotope-vault"
 version.workspace = true
 edition = "2021"
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Encrypted block filesystem, fixed-size dual-region HiddenVault, bookmarks, and opt-in transcript store"
 
 [dependencies]
 anyhow = { workspace = true }

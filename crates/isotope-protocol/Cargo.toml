@@ -3,6 +3,9 @@ name = "isotope-protocol"
 version.workspace = true
 edition = "2021"
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "ISOTOPE Wire Protocol v6.1 message definitions, padded framing, and HTTP mimicry"
 
 [dependencies]
 anyhow = { workspace = true }

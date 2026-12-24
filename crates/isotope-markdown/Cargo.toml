@@ -3,6 +3,8 @@ name = "isotope-markdown"
 version.workspace = true
 edition = "2024"
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
 description = "Incremental streaming markdown, GFM table, LaTeX math, and Mermaid renderer for ISOTOPE (adapted from grok-build xai-grok-markdown)"
 
 [lints.rust]

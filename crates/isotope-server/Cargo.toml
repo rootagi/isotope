@@ -3,6 +3,9 @@ name = "isotope-server"
 version.workspace = true
 edition = "2021"
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Zero-Knowledge ISOTOPE Hub relay, PreKey directory, channel isolation, and offline E2EE mailbox"
 
 [dependencies]
 anyhow = { workspace = true }

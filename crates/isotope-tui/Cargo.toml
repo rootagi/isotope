@@ -3,6 +3,9 @@ name = "isotope-tui"
 version.workspace = true
 edition = "2021"
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "ISOTOPE Fluid Workspace TUI, off-thread renderer, Auth & Server wizards, and client runtime"
 
 [features]
 default = []

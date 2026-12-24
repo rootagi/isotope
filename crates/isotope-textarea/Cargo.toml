@@ -3,6 +3,8 @@ name = "isotope-textarea"
 version.workspace = true
 edition = "2024"
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
 description = "Multiline terminal textarea widget for ISOTOPE (adapted from grok-build xai-ratatui-textarea)"
 
 [dependencies]
