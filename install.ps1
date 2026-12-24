@@ -1,6 +1,6 @@
 ﻿﻿# ==============================================================================
 #  ISOTOPE - Automated Installer & Setup Script (Windows PowerShell)
-#  v4.0.0 - Post-Quantum Secure Messaging over Tor
+#  v6.1.0 - Post-Quantum Secure Messaging over Tor
 #  Run as Administrator in PowerShell:  .\install.ps1
 # ==============================================================================
 
@@ -33,7 +33,7 @@ function Write-Banner {
   | |  ___) | |_| || || |_| |  __/| |___ 
  |___|____/ \___/ |_| \___/|_|   |_____|
 
-       Post-Quantum Secure Messaging over Tor - v4.0.0
+       Post-Quantum Secure Messaging over Tor - v6.1.0
        Automated Installer for Windows
 "@ -ForegroundColor Magenta
 }
