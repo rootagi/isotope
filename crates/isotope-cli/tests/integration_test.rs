@@ -714,3 +714,105 @@ async fn test_v6_zero_knowledge_e2ee_hub_double_ratchet_sender_keys_and_anon_rin
     hub.shutdown();
 }
 
+#[test]
+fn test_v6_ui_modals_vault_preview_bookmarks_and_wizards() {
+    use isotope_crypto::{SafetyNumber, TrustState};
+    use isotope_tui::ui::widgets::vault_preview::{
+        SafetyVerifyModalState, VaultPreviewMode, VaultPreviewState,
+    };
+    use isotope_vault::{
+        load_bookmarks, upsert_bookmark, HiddenVault, HubBookmark, TranscriptEntry,
+        TranscriptStore, TransportKind, DEFAULT_HIDDEN_VAULT_BLOCKS,
+    };
+
+    // 1. Real vs Duress Vault Bookmarks & Transcript Isolation
+    let dir = tempfile::tempdir().unwrap();
+    let vp = dir.path().join("v6.vault");
+    let _ = HiddenVault::create(&vp, "OuterPass1", "InnerPass2", DEFAULT_HIDDEN_VAULT_BLOCKS)
+        .unwrap();
+
+    let mut real_v = HiddenVault::open(&vp, "InnerPass2").unwrap();
+    upsert_bookmark(
+        real_v.vault_mut(),
+        HubBookmark {
+            label: "SecretOpsHub".into(),
+            address: "secretv3.onion:7878".into(),
+            pinned_fingerprint: "FP_SECRET".into(),
+            default_channel: "ops".into(),
+            transport: TransportKind::default(),
+            cover_traffic: true,
+            last_connected_unix: Some(1234),
+        },
+    )
+    .unwrap();
+    let mut ts = TranscriptStore::load_from_vault(real_v.vault_mut(), true);
+    ts.append(
+        TranscriptEntry {
+            id: "1".into(),
+            channel: "ops".into(),
+            sender: "alice".into(),
+            body: "quantum rendezvous".into(),
+            timestamp: Utc::now(),
+            e2ee_verified: true,
+            is_anon_ring: false,
+        },
+        Some(real_v.vault_mut()),
+    )
+    .unwrap();
+    assert_eq!(ts.search("rendezvous", 10).len(), 1);
+    drop(real_v);
+
+    // Duress password sees ZERO Real bookmarks and ZERO Real transcripts!
+    let mut decoy_v = HiddenVault::open(&vp, "OuterPass1").unwrap();
+    assert!(load_bookmarks(decoy_v.vault_mut()).is_empty());
+    let decoy_ts = TranscriptStore::load_from_vault(decoy_v.vault_mut(), true);
+    assert!(decoy_ts.entries.is_empty());
+
+    // 2. Render ALL new v6.0 TUI Modals, Timeline Rail, Sticky Header, SelectionBox & FPS HUD
+    let mut app = AppState::new("Ghost".into(), "A1B2C3D4".into(), "ops".into());
+    app.show_fps_hud = true;
+    app.follow_tail = false;
+    app.peers = vec!["Cipher".into(), "Nyx".into()];
+    app.vault_files = vec![("notes.md".into(), 512), ("logo.png".into(), 4096)];
+    let mid = app.add_msg_with_id(
+        42,
+        "Cipher".into(),
+        "| A | B |\n|---|---|\n| $E=mc^2$ | `kyber` |".into(),
+        MessageKind::AnonRing,
+        None,
+    );
+    app.pinned_ids.insert(mid);
+    app.selected_msg_index = Some(0);
+    app.open_command_palette();
+
+    let backend = TestBackend::new(120, 40);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+
+    app.open_history_search();
+    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+
+    app.active_modal = ActiveModal::MessageInspect;
+    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+
+    app.vault_preview = Some(VaultPreviewState::new(
+        "audit.rs".into(),
+        b"fn main() { println!(\"zero-disk\"); }".to_vec(),
+    ));
+    app.active_modal = ActiveModal::VaultPreview;
+    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    if let Some(ref mut prev) = app.vault_preview {
+        prev.mode = VaultPreviewMode::HexDump;
+    }
+    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+
+    app.safety_verify = Some(SafetyVerifyModalState {
+        peer_handle: "Cipher".into(),
+        peer_fp: "AABBCCDD".into(),
+        safety: SafetyNumber::compute(b"local", b"peer"),
+        trust_state: TrustState::Verified,
+    });
+    app.active_modal = ActiveModal::SafetyVerify;
+    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+}
+
