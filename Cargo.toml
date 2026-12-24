@@ -58,7 +58,7 @@ blake3 = "1.5"
 hex = "0.4"
 zeroize = { version = "1.6", features = ["derive"] }
 sha2 = "0.10"
-hmac = "0.12"
+hmac = "0.13"
 subtle = "2"
 bs58 = "0.5"
 unsigned-varint = "0.7"
