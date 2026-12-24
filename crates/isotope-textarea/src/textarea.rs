@@ -688,7 +688,7 @@ impl TextArea {
         self.cursor_pos_with_state(area, TextAreaState::default())
     }
 
-    /// Compute the on-screen cursor position taking scrolling into account. Unlike [`screen_position_of`], this applies a
+    /// Compute the on-screen cursor position taking scrolling into account. Unlike [`Self::screen_position_of`], this applies a
     /// wrap-boundary adjustment: when the cursor sits at the exact wrap boundary (col == content width), it is shown at the
     /// start of the next visual line instead of on the invisible right border.
     pub fn cursor_pos_with_state(&self, area: Rect, state: TextAreaState) -> Option<(u16, u16)> {
@@ -718,7 +718,7 @@ impl TextArea {
     }
 
     /// Compute the on-screen position of an arbitrary buffer byte offset. Returns `None` if the position is outside the
-    /// visible viewport. Does not apply cursor-specific wrap-boundary adjustments — see [`cursor_pos_with_state`] for cursor
+    /// visible viewport. Does not apply cursor-specific wrap-boundary adjustments — see [`Self::cursor_pos_with_state`] for cursor
     /// positioning.
     pub fn screen_position_of(
         &self,
@@ -2652,7 +2652,7 @@ impl TextArea {
         &self.elements
     }
 
-    /// Re-register elements after a [`set_text`] call that placed their buffer text back verbatim. No text is inserted — this
+    /// Re-register elements after a [`Self::set_text`] call that placed their buffer text back verbatim. No text is inserted — this
     /// only recreates the element metadata so the textarea renders chips instead of raw text. Invalid ranges are skipped
     /// because restored ranges can outlive the buffer.
     pub fn restore_elements(

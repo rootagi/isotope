@@ -141,7 +141,7 @@ impl<'a> From<Frame<'a>> for OurFrame<'a> {
     }
 }
 
-/// See the [`backend`] module for more information. At the end of each draw pass, the two buffers are compared, and only
+/// See the `backend` module for more information. At the end of each draw pass, the two buffers are compared, and only
 /// the changes between these buffers are written to the terminal, avoiding any redundant operations. After flushing these
 /// changes, the buffers are swapped to prepare for the next draw cycle. Fixed viewports are not resized automatically.
 #[derive(Debug, Default, Clone, Eq, PartialEq, Hash)]
@@ -337,7 +337,7 @@ where
         &mut self.backend
     }
 
-    /// Uses [`diff_large`] instead of ratatui's [`Buffer::diff`] to avoid a `u16` truncation bug: upstream `pos_of()` casts
+    /// Uses `diff_large` instead of ratatui's [`Buffer::diff`] to avoid a `u16` truncation bug: upstream `pos_of()` casts
     /// the flat cell index to `u16` before computing `(x, y)`, which silently wraps around when `width * height > 65 535`. On
     /// extra-large terminals (e.g. 420×160 = 67 200 cells) this causes the entire UI to be rendered into a tiny corner.
     pub fn flush(&mut self) -> io::Result<bool> {
@@ -352,7 +352,7 @@ where
     }
 
     /// Rebuilds the *current* link layer from `spans` (absolute viewport coordinates); the previous layer is retained so
-    /// [`flush_with_links`] can diff it. Call once per frame, after rendering and before [`flush_with_links`]. Passing an
+    /// `flush_with_links` can diff it. Call once per frame, after rendering and before `flush_with_links`. Passing an
     /// empty slice clears the frame's links (so links from the previous frame are diffed away).
     pub fn set_frame_links(&mut self, spans: &[LinkSpan]) {
         let area = self.viewport_area;
