@@ -21,7 +21,11 @@ pub async fn handle_admin_command(
             addr,
             "⚠️",
             "AUTH",
-            format!("{} tried admin command '{}' but is not admin", my_username, command),
+            format!(
+                "Non-admin {} denied command '{}'",
+                &my_fp[..my_fp.len().min(8)],
+                command
+            ),
         );
         state.send_to_fp(
             my_fp,
@@ -53,7 +57,11 @@ pub async fn handle_admin_command(
         addr,
         "⚡",
         "ADMIN",
-        format!("{} executed {} on {}", my_username, command, target),
+        format!(
+            "Admin {} executed '{}'",
+            &my_fp[..my_fp.len().min(8)],
+            command
+        ),
     );
 
     // Resolve target session by username OR cryptographic fingerprint

@@ -30,6 +30,22 @@ use zeroize::Zeroize;
 
 const MAX_SKIPPED_KEYS: usize = 256;
 
+fn random_signing_key() -> SigningKey {
+    let mut seed = [0u8; 32];
+    OsRng.fill_bytes(&mut seed);
+    let key = SigningKey::from_bytes(&seed);
+    seed.zeroize();
+    key
+}
+
+pub fn random_x25519_secret() -> X25519Secret {
+    let mut seed = [0u8; 32];
+    OsRng.fill_bytes(&mut seed);
+    let secret = X25519Secret::from(seed);
+    seed.zeroize();
+    secret
+}
+
 /// Public prekey bundle published to the Zero-Knowledge Hub directory so peers can initiate
 /// asynchronous hybrid PQXDH + Double Ratchet Direct Messages even while we are offline.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -55,12 +71,12 @@ pub struct E2eeIdentity {
 impl E2eeIdentity {
     /// Generate a fresh Ed25519 + X25519 SPK + Kyber-1024 + 8 One-Time PreKeys bundle.
     pub fn generate() -> Self {
-        let signing_key = SigningKey::generate(&mut OsRng);
-        let signed_prekey_secret = X25519Secret::random_from_rng(OsRng);
+        let signing_key = random_signing_key();
+        let signed_prekey_secret = random_x25519_secret();
         let (kyber_pk, kyber_sk) = kyber1024::keypair();
         let mut one_time_prekeys = HashMap::new();
         for _ in 0..8 {
-            let sk = X25519Secret::random_from_rng(OsRng);
+            let sk = random_x25519_secret();
             let pk = X25519Public::from(&sk).to_bytes();
             one_time_prekeys.insert(pk, sk);
         }
@@ -171,7 +187,7 @@ impl DoubleRatchetSession {
     /// Initiator (Alice) establishes a PQXDH + Double Ratchet session from Bob's `PreKeyBundle`.
     pub fn init_alice(peer_bundle: &PreKeyBundle) -> Result<Self> {
         peer_bundle.verify_signatures()?;
-        let eph_sk = X25519Secret::random_from_rng(OsRng);
+        let eph_sk = random_x25519_secret();
         let eph_pub = X25519Public::from(&eph_sk).to_bytes();
 
         let spk_pub = X25519Public::from(peer_bundle.signed_prekey_x25519);
@@ -195,7 +211,7 @@ impl DoubleRatchetSession {
         let initial_root: [u8; 32] = *hasher.finalize().as_bytes();
 
         // Perform initial Alice DH ratchet step against Bob's SPK so Alice can send immediately
-        let dh_self = X25519Secret::random_from_rng(OsRng);
+        let dh_self = random_x25519_secret();
         let dh_out = dh_self.diffie_hellman(&spk_pub);
         let (root_key, send_chain) = kdf_rk(&initial_root, dh_out.as_bytes());
 
@@ -357,7 +373,7 @@ impl DoubleRatchetSession {
         self.root_key = rk1;
         self.recv_chain_key = Some(recv_ck);
 
-        self.dh_self = X25519Secret::random_from_rng(OsRng);
+        self.dh_self = random_x25519_secret();
         let dh_send = self.dh_self.diffie_hellman(&remote_pk);
         let (rk2, send_ck) = kdf_rk(&self.root_key, dh_send.as_bytes());
         self.root_key = rk2;
@@ -469,7 +485,7 @@ impl ChannelSenderKey {
     pub fn generate(channel: &str, sender: &str, epoch: u32) -> Self {
         let mut chain_key = [0u8; 32];
         OsRng.fill_bytes(&mut chain_key);
-        let signing_key = SigningKey::generate(&mut OsRng);
+        let signing_key = random_signing_key();
         Self {
             channel: channel.to_string(),
             sender: sender.to_string(),
@@ -495,7 +511,7 @@ impl ChannelSenderKey {
     pub fn rotate(&mut self) -> SenderKeyDistribution {
         self.chain_key.zeroize();
         OsRng.fill_bytes(&mut self.chain_key);
-        self.signing_key = SigningKey::generate(&mut OsRng);
+        self.signing_key = random_signing_key();
         self.epoch = self.epoch.saturating_add(1);
         self.iteration = 0;
         self.distribution()

@@ -1,3 +1,4 @@
+use isotope_crypto::e2ee::random_x25519_secret;
 use rand::rngs::OsRng;
 use x25519_dalek::{PublicKey as DhPublicKey, StaticSecret};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce, AeadCore, aead::{Aead, KeyInit}};
@@ -31,7 +32,7 @@ pub fn build_onion_packet(payload: Vec<u8>, hops: &[Hop]) -> Result<Vec<u8>> {
         bail!("Circuit must have at least one hop");
     }
 
-    let client_secret = StaticSecret::random_from_rng(OsRng);
+    let client_secret = random_x25519_secret();
     let client_public = DhPublicKey::from(&client_secret);
 
     let mut shared_secrets = Vec::with_capacity(hops.len());
