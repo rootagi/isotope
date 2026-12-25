@@ -96,7 +96,11 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) {
     if let Some((ref name, pct)) = app.file_progress {
         let label = format!("{} {:.0}%", truncate_width(name, 10), pct * 100.0);
         let gauge = Gauge::default()
-            .gauge_style(Style::default().fg(theme.accent_self).bg(theme.bg_highlight))
+            .gauge_style(
+                Style::default()
+                    .fg(theme.accent_self)
+                    .bg(theme.bg_highlight),
+            )
             .ratio(pct.clamp(0.0, 1.0))
             .label(label);
         f.render_widget(
@@ -138,9 +142,8 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) {
             height: 1,
         };
         app.hit_areas.join_channel_btn = Some(plus_rect);
-        let plus_hovered = mouse_pos.is_some_and(|(mx, my)| {
-            my == y && mx >= plus_rect.x && mx < plus_rect.right()
-        });
+        let plus_hovered = mouse_pos
+            .is_some_and(|(mx, my)| my == y && mx >= plus_rect.x && mx < plus_rect.right());
         f.buffer_mut().set_span(
             list_area.x,
             y,
@@ -204,8 +207,8 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) {
         };
         app.hit_areas.channel_rects.push((ch.clone(), row_rect));
 
-        let hovered = mouse_pos
-            .is_some_and(|(mx, my)| my == y && mx >= row_rect.x && mx < row_rect.right());
+        let hovered =
+            mouse_pos.is_some_and(|(mx, my)| my == y && mx >= row_rect.x && mx < row_rect.right());
         let bg = if is_active {
             theme.bg_visual
         } else if hovered {
@@ -216,7 +219,8 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) {
         f.buffer_mut().set_style(row_rect, Style::default().bg(bg));
 
         let is_secondary = ch_idx > 0;
-        let show_close = is_secondary && unread == 0 && (hovered || is_active) && list_area.width >= 14;
+        let show_close =
+            is_secondary && unread == 0 && (hovered || is_active) && list_area.width >= 14;
         let badge = if unread > 0 {
             format!(" ({unread})")
         } else if show_close {
@@ -233,8 +237,7 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) {
         let prefix_w = prefix.width();
         let avail_name = (list_area.width as usize).saturating_sub(prefix_w + badge_w + 1);
         let name_str = truncate_width(&format!("#{ch}"), avail_name);
-        let gap = (list_area.width as usize)
-            .saturating_sub(prefix_w + name_str.width() + badge_w);
+        let gap = (list_area.width as usize).saturating_sub(prefix_w + name_str.width() + badge_w);
 
         let mut spans = vec![
             Span::styled(
@@ -285,14 +288,24 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) {
             };
             let close_hov = mouse_pos
                 .is_some_and(|(mx, my)| my == y && mx >= close_rect.x && mx < close_rect.right());
-            app.hit_areas.channel_close_rects.push((ch.clone(), close_rect));
+            app.hit_areas
+                .channel_close_rects
+                .push((ch.clone(), close_rect));
             spans.push(Span::styled(" ", Style::default().bg(bg)));
             spans.push(Span::styled(
                 "[x]",
                 Style::default()
-                    .fg(if close_hov { theme.accent_error } else { theme.gray })
+                    .fg(if close_hov {
+                        theme.accent_error
+                    } else {
+                        theme.gray
+                    })
                     .bg(bg)
-                    .add_modifier(if close_hov { Modifier::BOLD } else { Modifier::empty() }),
+                    .add_modifier(if close_hov {
+                        Modifier::BOLD
+                    } else {
+                        Modifier::empty()
+                    }),
             ));
         }
 
@@ -329,7 +342,10 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) {
             f.buffer_mut().set_span(
                 list_area.x,
                 y,
-                &Span::styled("  No peers online", Style::default().fg(theme.gray_dim).bg(theme.bg_dark)),
+                &Span::styled(
+                    "  No peers online",
+                    Style::default().fg(theme.gray_dim).bg(theme.bg_dark),
+                ),
                 list_area.width,
             );
         }
@@ -400,7 +416,11 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) {
                 Span::styled(
                     rail,
                     Style::default()
-                        .fg(if is_active { theme.accent_dm } else { theme.gray_dim })
+                        .fg(if is_active {
+                            theme.accent_dm
+                        } else {
+                            theme.gray_dim
+                        })
                         .bg(bg)
                         .add_modifier(Modifier::BOLD),
                 ),
@@ -460,7 +480,10 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) {
     }
     if fy < foot.bottom() {
         let line = Line::from(vec![
-            Span::styled("CIPHER ", Style::default().fg(theme.gray_dim).bg(theme.bg_dark)),
+            Span::styled(
+                "CIPHER ",
+                Style::default().fg(theme.gray_dim).bg(theme.bg_dark),
+            ),
             Span::styled(
                 truncate_width(&app.encryption_level, foot.width.saturating_sub(7) as usize),
                 Style::default()
@@ -475,9 +498,15 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) {
     if fy < foot.bottom() {
         let used = REKEY_MESSAGE_THRESHOLD.saturating_sub(app.dashboard_state.msgs_until_rekey);
         let line = Line::from(vec![
-            Span::styled("EPOCH  ", Style::default().fg(theme.gray_dim).bg(theme.bg_dark)),
             Span::styled(
-                format!("#{} ({}/{})", app.dashboard_state.rekey_epoch, used, REKEY_MESSAGE_THRESHOLD),
+                "EPOCH  ",
+                Style::default().fg(theme.gray_dim).bg(theme.bg_dark),
+            ),
+            Span::styled(
+                format!(
+                    "#{} ({}/{})",
+                    app.dashboard_state.rekey_epoch, used, REKEY_MESSAGE_THRESHOLD
+                ),
                 Style::default().fg(theme.gray_bright).bg(theme.bg_dark),
             ),
         ]);
@@ -486,7 +515,10 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) {
     }
     if fy < foot.bottom() {
         let line = Line::from(vec![
-            Span::styled("ID     ", Style::default().fg(theme.gray_dim).bg(theme.bg_dark)),
+            Span::styled(
+                "ID     ",
+                Style::default().fg(theme.gray_dim).bg(theme.bg_dark),
+            ),
             Span::styled(
                 truncate_width(&app.identity_fp, foot.width.saturating_sub(7) as usize),
                 Style::default().fg(theme.gray_bright).bg(theme.bg_dark),

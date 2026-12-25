@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::state::{ClientOut, ServerState, save_disk_state};
+use super::state::{save_disk_state, ClientOut, ServerState};
 use isotope_protocol::WireMessage;
 
 #[allow(clippy::too_many_arguments)]
@@ -69,7 +69,13 @@ pub async fn handle_admin_command(
         .users
         .iter()
         .find(|u| u.value().username == target || u.key().as_str() == target)
-        .map(|u| (u.key().clone(), u.value().username.clone(), u.value().group.clone()));
+        .map(|u| {
+            (
+                u.key().clone(),
+                u.value().username.clone(),
+                u.value().group.clone(),
+            )
+        });
 
     match command.as_str() {
         "kick" => {
@@ -100,15 +106,19 @@ pub async fn handle_admin_command(
         "ban" => {
             if let Some((target_fp, target_name, target_group)) = resolved {
                 // Ban by cryptographic fingerprint so renaming --username cannot bypass it
-                state
-                    .blacklist
-                    .insert(target_fp.clone(), format!("Banned by Admin ({})", target_name));
+                state.blacklist.insert(
+                    target_fp.clone(),
+                    format!("Banned by Admin ({})", target_name),
+                );
                 save_disk_state(state).await;
 
                 state.send_to_group(
                     &target_group,
                     WireMessage::System {
-                        content: format!("{} was BANNED by admin (fingerprint locked).", target_name),
+                        content: format!(
+                            "{} was BANNED by admin (fingerprint locked).",
+                            target_name
+                        ),
                     },
                     None,
                 );

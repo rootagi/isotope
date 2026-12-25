@@ -98,10 +98,16 @@ pub fn render_history_search(
         .split(inner);
 
     Paragraph::new(Line::from(vec![
-        Span::styled(" ↺ ", Style::default().fg(theme.accent_quantum).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            " ↺ ",
+            Style::default()
+                .fg(theme.accent_quantum)
+                .add_modifier(Modifier::BOLD),
+        ),
         Span::styled(
             if state.query.is_empty() {
-                "Fuzzy search decrypted messages, Vault transcripts, and command history…".to_string()
+                "Fuzzy search decrypted messages, Vault transcripts, and command history…"
+                    .to_string()
             } else {
                 format!("{}▏", state.query)
             },
@@ -119,16 +125,33 @@ pub fn render_history_search(
     let mut lines = Vec::new();
     for (idx, item) in found.iter().take(max_vis).enumerate() {
         let sel = idx == state.selected;
-        let bg = if sel { theme.bg_highlight } else { theme.bg_dark };
+        let bg = if sel {
+            theme.bg_highlight
+        } else {
+            theme.bg_dark
+        };
         let preview: String = item.text.replace('\n', " ").chars().take(54).collect();
         lines.push(Line::from(vec![
-            Span::styled(if sel { " ▸ " } else { "   " }, Style::default().fg(theme.accent_self).bg(bg)),
-            Span::styled(format!("{} ", item.timestamp), Style::default().fg(theme.gray).bg(bg)),
-            Span::styled(format!("{:<12} ", item.source), Style::default().fg(theme.accent_quantum).bg(bg)),
+            Span::styled(
+                if sel { " ▸ " } else { "   " },
+                Style::default().fg(theme.accent_self).bg(bg),
+            ),
+            Span::styled(
+                format!("{} ", item.timestamp),
+                Style::default().fg(theme.gray).bg(bg),
+            ),
+            Span::styled(
+                format!("{:<12} ", item.source),
+                Style::default().fg(theme.accent_quantum).bg(bg),
+            ),
             Span::styled(
                 preview,
                 Style::default()
-                    .fg(if sel { theme.text_primary } else { theme.text_secondary })
+                    .fg(if sel {
+                        theme.text_primary
+                    } else {
+                        theme.text_secondary
+                    })
                     .bg(bg),
             ),
         ]));

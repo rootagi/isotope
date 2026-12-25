@@ -1,15 +1,15 @@
-use std::fs::{File, OpenOptions};
-use std::io::{Read, Write, Seek, SeekFrom};
-use std::path::Path;
-use std::collections::HashMap;
+use anyhow::{bail, Context, Result};
 use chacha20poly1305::Key;
-use anyhow::{Result, bail, Context};
-use serde::{Serialize, Deserialize};
-use rand::{RngCore, rngs::OsRng};
+use rand::{rngs::OsRng, RngCore};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::Path;
 use zeroize::Zeroize;
 
+use super::block::{open_block, prepare_block, BLOCK_SIZE, HEADER_SALT_SIZE, PAYLOAD_SIZE};
 use isotope_crypto::keys::{derive_key as kdf_derive_key, validate_password};
-use super::block::{BLOCK_SIZE, PAYLOAD_SIZE, HEADER_SALT_SIZE, prepare_block, open_block};
 
 #[derive(Serialize, Deserialize, Default, Clone)]
 pub struct Directory {

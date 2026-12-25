@@ -1,6 +1,9 @@
-use anyhow::{Result, Context, bail};
+use anyhow::{bail, Context, Result};
 use blake3::Hasher;
-use chacha20poly1305::{ChaCha20Poly1305, aead::{Aead, KeyInit}};
+use chacha20poly1305::{
+    aead::{Aead, KeyInit},
+    ChaCha20Poly1305,
+};
 
 use super::keys::ZeroizableKeypair;
 
@@ -40,7 +43,10 @@ impl HsmProvider for SoftwareHsm {
     }
 
     fn sign(&self, data: &[u8]) -> Result<Vec<u8>> {
-        let kp = self.keypair.as_ref().context("No keypair loaded for signing")?;
+        let kp = self
+            .keypair
+            .as_ref()
+            .context("No keypair loaded for signing")?;
         let key: [u8; 32] = kp.private[..32]
             .try_into()
             .map_err(|_| anyhow::anyhow!("Private key too short for BLAKE3 keyed hash"))?;
@@ -50,7 +56,10 @@ impl HsmProvider for SoftwareHsm {
     }
 
     fn decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>> {
-        let kp = self.keypair.as_ref().context("No keypair loaded for decryption")?;
+        let kp = self
+            .keypair
+            .as_ref()
+            .context("No keypair loaded for decryption")?;
         let key_material = {
             let mut hasher = Hasher::new();
             hasher.update(b"ISOTOPE_HSM_DECRYPT");

@@ -192,7 +192,10 @@ impl ServerWizardState {
             }
             _ => {}
         }
-        self.show_toast(format!("Pasted {} chars", clean.chars().count()), ToastLevel::Info);
+        self.show_toast(
+            format!("Pasted {} chars", clean.chars().count()),
+            ToastLevel::Info,
+        );
     }
 
     /// Pull newly arrived events from `ServerState::event_log` into the smooth-revealing Markdown stream.
@@ -443,17 +446,15 @@ fn render_server_setup(state: &ServerWizardState, area: Rect, buf: &mut Buffer, 
         )),
     ];
 
-    Paragraph::new(lines)
-        .wrap(Wrap { trim: false })
-        .render(
-            Rect {
-                x: inner.x + 2,
-                y: inner.y + 1,
-                width: inner.width.saturating_sub(4),
-                height: inner.height.saturating_sub(2),
-            },
-            buf,
-        );
+    Paragraph::new(lines).wrap(Wrap { trim: false }).render(
+        Rect {
+            x: inner.x + 2,
+            y: inner.y + 1,
+            width: inner.width.saturating_sub(4),
+            height: inner.height.saturating_sub(2),
+        },
+        buf,
+    );
 
     let bar_rect = Rect {
         x: area.x,
@@ -525,7 +526,7 @@ fn render_server_dashboard(
         .constraints([
             Constraint::Length(1), // Top Grok-Build Status Strip
             Constraint::Length(6), // Clean Rounded Connection & Quick-Copy Card
-            Constraint::Min(8),    // Main Split: Operatives Sidebar + Colored Markdown Stream (+ QR)
+            Constraint::Min(8), // Main Split: Operatives Sidebar + Colored Markdown Stream (+ QR)
             Constraint::Length(1), // Bottom Grok-Build ShortcutsBar
         ])
         .split(area);
@@ -549,11 +550,20 @@ fn render_server_dashboard(
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled("  ·  ", Style::default().fg(theme.gray_dim)),
-        Span::styled(format!("Peers {peer_cnt}"), Style::default().fg(theme.accent_self)),
+        Span::styled(
+            format!("Peers {peer_cnt}"),
+            Style::default().fg(theme.accent_self),
+        ),
         Span::styled("  ·  ", Style::default().fg(theme.gray_dim)),
-        Span::styled(format!("E2EE {e2ee_cnt}"), Style::default().fg(theme.accent_quantum)),
+        Span::styled(
+            format!("E2EE {e2ee_cnt}"),
+            Style::default().fg(theme.accent_quantum),
+        ),
         Span::styled("  ·  ", Style::default().fg(theme.gray_dim)),
-        Span::styled(format!("Anon {anon_cnt}"), Style::default().fg(theme.accent_warning)),
+        Span::styled(
+            format!("Anon {anon_cnt}"),
+            Style::default().fg(theme.accent_warning),
+        ),
         Span::styled("  ·  ", Style::default().fg(theme.gray_dim)),
         Span::styled("Plaintext 0B", Style::default().fg(theme.accent_success)),
         Span::styled(
@@ -564,8 +574,7 @@ fn render_server_dashboard(
     .render(root[0], buf);
 
     // 2. Rounded Connection & Instant-Copy Card
-    let border_col =
-        blend_color(theme.bg_base, theme.gray_dim, 0.7).unwrap_or(theme.gray_dim);
+    let border_col = blend_color(theme.bg_base, theme.gray_dim, 0.7).unwrap_or(theme.gray_dim);
     let card_block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
@@ -600,7 +609,9 @@ fn render_server_dashboard(
     let info_w = info.width as usize;
     let pill_w = " [c copy] ".width();
     let tag_str = format!("  ({endpoint_tag})");
-    let ep_max = info_w.saturating_sub(10 + tag_str.width() + 2 + pill_w + 1).max(12);
+    let ep_max = info_w
+        .saturating_sub(10 + tag_str.width() + 2 + pill_w + 1)
+        .max(12);
     let ep_disp = truncate_width(&endpoint_raw, ep_max);
     let fp_max = info_w.saturating_sub(10 + 2 + pill_w + 1).max(12);
     let fp_disp = truncate_width(&hub_fp, fp_max);
@@ -679,7 +690,11 @@ fn render_server_dashboard(
             .enumerate()
             .map(|(i, (name, grp, fp_short))| {
                 let sel = i == state.selected_user;
-                let bg = if sel { theme.bg_highlight } else { theme.bg_base };
+                let bg = if sel {
+                    theme.bg_highlight
+                } else {
+                    theme.bg_base
+                };
                 let fp_tag: String = fp_short.chars().take(6).collect();
                 // Budget: 4 ("┃ ● ") + name + " #" + grp + " " + fp(6)
                 let avail_mid = inner_w.saturating_sub(4 + 1 + fp_tag.width());
@@ -749,7 +764,10 @@ fn render_server_dashboard(
 
         // Crisp Grok-Build header row: `┃ ● LEVEL · HH:MM:SS`
         flat_lines.push(Line::from(vec![
-            Span::styled("┃ ", Style::default().fg(rail_col).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "┃ ",
+                Style::default().fg(rail_col).add_modifier(Modifier::BOLD),
+            ),
             Span::styled(
                 format!("{} {} ", item.icon, item.level),
                 Style::default().fg(rail_col).add_modifier(Modifier::BOLD),
@@ -852,11 +870,24 @@ fn render_server_dashboard(
 
         let uri_preview = truncate_width(&invite_uri, qr_rows[1].width.saturating_sub(2) as usize);
         Paragraph::new(vec![
-            Line::from(Span::styled(uri_preview, Style::default().fg(theme.accent_self))),
+            Line::from(Span::styled(
+                uri_preview,
+                Style::default().fg(theme.accent_self),
+            )),
             Line::from(vec![
-                Span::styled("c", Style::default().fg(theme.text_secondary).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    "c",
+                    Style::default()
+                        .fg(theme.text_secondary)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::styled(" copy URI   ", Style::default().fg(theme.gray)),
-                Span::styled("q / Esc", Style::default().fg(theme.text_secondary).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    "q / Esc",
+                    Style::default()
+                        .fg(theme.text_secondary)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::styled(" close", Style::default().fg(theme.gray)),
             ]),
         ])
@@ -866,7 +897,10 @@ fn render_server_dashboard(
 
     // 4. Bottom Grok-Build ShortcutsBar
     let pending_kind = state.pending_quit.map(|_| PendingConfirmKind::Quit);
-    let right = format!("Theme: {} · Drag anywhere to copy", state.theme_kind.display_name());
+    let right = format!(
+        "Theme: {} · Drag anywhere to copy",
+        state.theme_kind.display_name()
+    );
     render_shortcuts_bar(
         buf,
         root[3],
@@ -917,7 +951,9 @@ pub async fn run_server_tui(data_dir: &Path) -> Result<()> {
             let area = f.area();
             render_server_tui(&mut state, area, f.buffer_mut());
             state.drag_selection.capture_buffer(f.buffer_mut());
-            state.drag_selection.render_highlight(f.buffer_mut(), &theme);
+            state
+                .drag_selection
+                .render_highlight(f.buffer_mut(), &theme);
         })?;
 
         if event::poll(Duration::from_millis(33))? {
@@ -926,7 +962,9 @@ pub async fn run_server_tui(data_dir: &Path) -> Result<()> {
                     if key.kind != KeyEventKind::Press {
                         continue;
                     }
-                    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+                    if key.modifiers.contains(KeyModifiers::CONTROL)
+                        && key.code == KeyCode::Char('c')
+                    {
                         if state.mode == ServerTuiMode::Setup {
                             break;
                         }
@@ -952,7 +990,9 @@ pub async fn run_server_tui(data_dir: &Path) -> Result<()> {
                         );
                         continue;
                     }
-                    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('v') {
+                    if key.modifiers.contains(KeyModifiers::CONTROL)
+                        && key.code == KeyCode::Char('v')
+                    {
                         if let Some(clip) = read_from_clipboard() {
                             state.handle_paste(&clip);
                         }
@@ -1033,7 +1073,10 @@ fn handle_server_mouse(state: &mut ServerWizardState, mouse: MouseEvent) {
             if in_rect(state.copy_hits.invite_row) {
                 let uri = hub.invite_uri();
                 let _ = copy_to_clipboard(&uri);
-                state.show_toast("Copied isotope:// invite URI to clipboard", ToastLevel::Success);
+                state.show_toast(
+                    "Copied isotope:// invite URI to clipboard",
+                    ToastLevel::Success,
+                );
             } else if in_rect(state.copy_hits.fp_row) {
                 let fp = hub.fingerprint.clone();
                 let _ = copy_to_clipboard(&fp);
@@ -1154,7 +1197,11 @@ async fn handle_setup_key(state: &mut ServerWizardState, key: KeyEvent) -> bool 
                 auto_onion: state.exposure_idx == 0,
                 tor_control_addr: state.tor_control_addr.clone(),
                 tor_control_password: None,
-                default_channel: state.default_channel.trim().trim_start_matches('#').to_string(),
+                default_channel: state
+                    .default_channel
+                    .trim()
+                    .trim_start_matches('#')
+                    .to_string(),
             };
 
             match spawn_hub(cfg, identity).await {
@@ -1165,7 +1212,10 @@ async fn handle_setup_key(state: &mut ServerWizardState, key: KeyEvent) -> bool 
                     );
                     handle.state.push_log("◆", "READY", welcome_md);
                     if let Some(ref warn) = handle.tor_warning {
-                        state.show_toast(format!("Hub online locally · {warn}"), ToastLevel::Warning);
+                        state.show_toast(
+                            format!("Hub online locally · {warn}"),
+                            ToastLevel::Warning,
+                        );
                     } else {
                         state.show_toast("Zero-Knowledge Hub ONLINE", ToastLevel::Success);
                     }
@@ -1201,7 +1251,10 @@ fn handle_dashboard_key(state: &mut ServerWizardState, key: KeyEvent) -> bool {
             if let Some(ref hub) = state.hub {
                 let uri = hub.invite_uri();
                 let _ = copy_to_clipboard(&uri);
-                state.show_toast("Copied isotope:// invite URI to clipboard", ToastLevel::Success);
+                state.show_toast(
+                    "Copied isotope:// invite URI to clipboard",
+                    ToastLevel::Success,
+                );
             }
         }
         KeyCode::Char('e') | KeyCode::Char('E') => {
@@ -1334,6 +1387,9 @@ mod tests {
 
         // Second Esc on Dashboard still does NOT kill the Hub
         let should_exit2 = handle_dashboard_key(&mut st, KeyEvent::from(KeyCode::Esc));
-        assert!(!should_exit2, "Esc on Dashboard must never kill the live Hub");
+        assert!(
+            !should_exit2,
+            "Esc on Dashboard must never kill the live Hub"
+        );
     }
 }

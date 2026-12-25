@@ -119,7 +119,14 @@ pub fn has_truecolor() -> bool {
             let tp = tp.to_ascii_lowercase();
             if matches!(
                 tp.as_str(),
-                "iterm.app" | "wezterm" | "vscode" | "ghostty" | "alacritty" | "kitty" | "warpterminal" | "rio"
+                "iterm.app"
+                    | "wezterm"
+                    | "vscode"
+                    | "ghostty"
+                    | "alacritty"
+                    | "kitty"
+                    | "warpterminal"
+                    | "rio"
             ) {
                 return true;
             }
@@ -314,12 +321,12 @@ impl Theme {
     /// Signature GrokNight palette: obsidian neutral grays + crisp TokyoNight accents.
     pub const fn groknight() -> Self {
         Self {
-            bg_base: rgb(20, 20, 20),       // #141414
-            bg_light: rgb(36, 36, 36),      // #242424
-            bg_dark: rgb(28, 28, 28),       // #1c1c1c
-            bg_highlight: rgb(36, 36, 36),  // #242424
-            bg_hover: rgb(44, 44, 44),      // #2c2c2c
-            bg_visual: rgb(54, 54, 54),     // #363636
+            bg_base: rgb(20, 20, 20),      // #141414
+            bg_light: rgb(36, 36, 36),     // #242424
+            bg_dark: rgb(28, 28, 28),      // #1c1c1c
+            bg_highlight: rgb(36, 36, 36), // #242424
+            bg_hover: rgb(44, 44, 44),     // #2c2c2c
+            bg_visual: rgb(54, 54, 54),    // #363636
 
             accent_self: rgb(125, 207, 255),    // #7dcfff cyan
             accent_peer: rgb(158, 206, 106),    // #9ece6a green

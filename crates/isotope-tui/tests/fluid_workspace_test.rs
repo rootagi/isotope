@@ -9,8 +9,8 @@ use isotope_tui::ui::render::draw_ui;
 use isotope_tui::ui::widgets::settings_modal::{step_setting, SettingRow, SETTINGS_COUNT};
 use isotope_tui::ui::widgets::vault_preview::{VaultPreviewMode, VaultPreviewState};
 use isotope_tui::ui::{
-    ActiveModal, AppState, ConversationTarget, GraphicsMode, MessageKind, SearchScope,
-    SidebarMode, Tab, ThemeKind,
+    ActiveModal, AppState, ConversationTarget, GraphicsMode, MessageKind, SearchScope, SidebarMode,
+    Tab, ThemeKind,
 };
 
 fn buffer_text(buf: &Buffer) -> String {
@@ -102,12 +102,25 @@ fn test_v61_sidebar_channels_dms_unread_and_zen_toggle() {
     let mut app = sample_app();
     let backend = TestBackend::new(120, 40);
     let mut terminal = Terminal::new(backend).unwrap();
-    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    terminal
+        .draw(|f| {
+            draw_ui(f, &mut app);
+        })
+        .unwrap();
 
     let text = buffer_text(terminal.backend().buffer());
-    assert!(text.contains("CHANNELS"), "Sidebar should render CHANNELS header");
-    assert!(text.contains("DIRECT MESSAGES"), "Sidebar should render DIRECT MESSAGES header");
-    assert!(text.contains("#ops"), "Sidebar should show active channel #ops");
+    assert!(
+        text.contains("CHANNELS"),
+        "Sidebar should render CHANNELS header"
+    );
+    assert!(
+        text.contains("DIRECT MESSAGES"),
+        "Sidebar should render DIRECT MESSAGES header"
+    );
+    assert!(
+        text.contains("#ops"),
+        "Sidebar should show active channel #ops"
+    );
     assert!(text.contains("@Cipher"), "Sidebar should show @Cipher DM");
     assert!(text.contains("(1)"), "Sidebar should show unread badge (1)");
     assert!(app.sidebar_visible_last_frame);
@@ -118,15 +131,24 @@ fn test_v61_sidebar_channels_dms_unread_and_zen_toggle() {
     // Ctrl+B Zen Mode toggle collapses sidebar and clears sidebar hitboxes
     app.toggle_sidebar();
     assert_eq!(app.settings.sidebar_mode, SidebarMode::Hidden);
-    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    terminal
+        .draw(|f| {
+            draw_ui(f, &mut app);
+        })
+        .unwrap();
     assert!(!app.sidebar_visible_last_frame);
     assert!(app.hit_areas.channel_rects.is_empty());
     assert!(app.hit_areas.dm_rects.is_empty());
 
     // Switching to @Cipher DM clears unread badge and filters messages to DM stream
     app.open_dm("Cipher");
-    assert_eq!(app.active_target, ConversationTarget::Direct("Cipher".into()));
-    assert!(!app.unread_counts.contains_key(&ConversationTarget::Direct("Cipher".into())));
+    assert_eq!(
+        app.active_target,
+        ConversationTarget::Direct("Cipher".into())
+    );
+    assert!(!app
+        .unread_counts
+        .contains_key(&ConversationTarget::Direct("Cipher".into())));
     assert_eq!(app.active_room_message_indices().len(), 1);
 }
 
@@ -141,13 +163,23 @@ fn test_v61_inline_search_bar_and_scopes() {
 
     let backend = TestBackend::new(120, 40);
     let mut terminal = Terminal::new(backend).unwrap();
-    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    terminal
+        .draw(|f| {
+            draw_ui(f, &mut app);
+        })
+        .unwrap();
 
     let text = buffer_text(terminal.backend().buffer());
     assert!(text.contains("Search:"), "Inline search bar must render");
-    assert!(text.contains("Ristretto255"), "Inline search query must render");
+    assert!(
+        text.contains("Ristretto255"),
+        "Inline search query must render"
+    );
     assert!(text.contains("(1/1)"), "Match counter must render");
-    assert!(text.contains("[This Room ▾]"), "Scope toggle pill must render");
+    assert!(
+        text.contains("[This Room ▾]"),
+        "Scope toggle pill must render"
+    );
     assert!(app.hit_areas.search_scope_btn.is_some());
     assert!(app.hit_areas.search_prev_btn.is_some());
     assert!(app.hit_areas.search_next_btn.is_some());
@@ -157,7 +189,10 @@ fn test_v61_inline_search_bar_and_scopes() {
     app.inline_search_scope = SearchScope::All;
     app.perform_search("PQXDH".into());
     assert_eq!(app.search_matches.len(), 1);
-    assert_eq!(app.active_target, ConversationTarget::Direct("Cipher".into()));
+    assert_eq!(
+        app.active_target,
+        ConversationTarget::Direct("Cipher".into())
+    );
 
     // Scope -> Vault finds vault filenames
     app.inline_search_scope = SearchScope::Vault;
@@ -182,13 +217,20 @@ fn test_v61_composer_chips_reply_banner_and_clickable_selection_box() {
 
     let backend = TestBackend::new(128, 42);
     let mut terminal = Terminal::new(backend).unwrap();
-    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    terminal
+        .draw(|f| {
+            draw_ui(f, &mut app);
+        })
+        .unwrap();
 
     let text = buffer_text(terminal.backend().buffer());
     // Composer Mode Chips & Reply Banner
     assert!(text.contains("ANON: ON"), "ANON chip must show ON state");
     assert!(text.contains("TTL: 30s"), "TTL chip must show 30s");
-    assert!(text.contains("Replying to @Valkyrie"), "Reply banner must appear above composer");
+    assert!(
+        text.contains("Replying to @Valkyrie"),
+        "Reply banner must appear above composer"
+    );
     assert!(app.hit_areas.composer_chips.anon_chip.is_some());
     assert!(app.hit_areas.composer_chips.ttl_chip.is_some());
     assert!(app.hit_areas.composer_chips.attach_chip.is_some());
@@ -196,9 +238,18 @@ fn test_v61_composer_chips_reply_banner_and_clickable_selection_box() {
     assert!(app.hit_areas.composer_chips.reply_clear_btn.is_some());
 
     // Distinct Quoted Reply Card + `↩ REPLY` header badge + `◄ REPLIED TO` parent badge!
-    assert!(text.contains("Reply to @Cipher (#1)"), "Quoted reply card should name sender & #id");
-    assert!(text.contains("↩ REPLY"), "Reply message header should display distinct ↩ REPLY badge");
-    assert!(text.contains("◄ REPLIED TO"), "Original parent message should highlight ◄ REPLIED TO when its reply is selected");
+    assert!(
+        text.contains("Reply to @Cipher (#1)"),
+        "Quoted reply card should name sender & #id"
+    );
+    assert!(
+        text.contains("↩ REPLY"),
+        "Reply message header should display distinct ↩ REPLY badge"
+    );
+    assert!(
+        text.contains("◄ REPLIED TO"),
+        "Original parent message should highlight ◄ REPLIED TO when its reply is selected"
+    );
     assert_eq!(app.hit_areas.reply_jump_rects.len(), 1);
     assert_eq!(app.hit_areas.reply_jump_rects[0].0, 1);
 
@@ -248,11 +299,19 @@ fn test_v61_split_pane_vault_studio_modes_filter_and_zeroize_on_leave() {
     let mut terminal = Terminal::new(backend).unwrap();
 
     // Test TextCode, HexDump, and Image preview modes in Split-Pane Vault Studio
-    for mode in [VaultPreviewMode::TextCode, VaultPreviewMode::HexDump, VaultPreviewMode::Image] {
+    for mode in [
+        VaultPreviewMode::TextCode,
+        VaultPreviewMode::HexDump,
+        VaultPreviewMode::Image,
+    ] {
         if let Some(ref mut prev) = app.vault_live_preview {
             prev.mode = mode;
         }
-        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        terminal
+            .draw(|f| {
+                draw_ui(f, &mut app);
+            })
+            .unwrap();
         let text = buffer_text(terminal.backend().buffer());
         assert!(text.contains("HIDDEN VOLUME"));
         assert!(text.contains("audit-report.md"));
@@ -267,7 +326,11 @@ fn test_v61_split_pane_vault_studio_modes_filter_and_zeroize_on_leave() {
     // Inline filter narrows file list
     app.vault_filter = "shards".into();
     assert_eq!(app.filtered_vault_files().len(), 1);
-    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    terminal
+        .draw(|f| {
+            draw_ui(f, &mut app);
+        })
+        .unwrap();
     assert_eq!(app.hit_areas.vault_row_rects.len(), 1);
 
     // Leaving Vault tab automatically zeroizes & drops the in-RAM live preview
@@ -297,7 +360,11 @@ fn test_v61_settings_13_rows_and_updated_help_overlay() {
     let mut terminal = Terminal::new(backend).unwrap();
 
     app.active_modal = ActiveModal::Settings;
-    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    terminal
+        .draw(|f| {
+            draw_ui(f, &mut app);
+        })
+        .unwrap();
     let s_text = buffer_text(terminal.backend().buffer());
     assert!(s_text.contains("Logo Rendering"));
     assert!(s_text.contains("Drag-Select Auto-Copy"));
@@ -306,7 +373,11 @@ fn test_v61_settings_13_rows_and_updated_help_overlay() {
     app.active_modal = ActiveModal::Help;
     for needle in ["Ctrl+K", "Ctrl+F", "Ctrl+B", "Ctrl+E", "Ctrl+L"] {
         app.help_search = needle.into();
-        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        terminal
+            .draw(|f| {
+                draw_ui(f, &mut app);
+            })
+            .unwrap();
         let h_text = buffer_text(terminal.backend().buffer());
         assert!(
             h_text.contains(needle),
@@ -345,7 +416,11 @@ fn test_v61_user_picker_for_commands_and_at_mention_tagging() {
 
     let backend = TestBackend::new(120, 40);
     let mut terminal = Terminal::new(backend).unwrap();
-    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    terminal
+        .draw(|f| {
+            draw_ui(f, &mut app);
+        })
+        .unwrap();
     let txt = buffer_text(terminal.backend().buffer());
     assert!(txt.contains("Select Room User for /msg"));
     assert!(txt.contains("@ghost-e741"));
@@ -372,7 +447,11 @@ fn test_v61_user_picker_for_commands_and_at_mention_tagging() {
     ));
     assert_eq!(app.slash_dropdown.peer_matches[0].username, "Valkyrie");
 
-    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    terminal
+        .draw(|f| {
+            draw_ui(f, &mut app);
+        })
+        .unwrap();
     let mtxt = buffer_text(terminal.backend().buffer());
     assert!(mtxt.contains("Tag User @Mention"));
     assert!(mtxt.contains("@Valkyrie"));
@@ -394,9 +473,16 @@ fn test_v61_user_picker_for_commands_and_at_mention_tagging() {
         None,
     );
     app.tick_reveals(std::time::Instant::now() + std::time::Duration::from_secs(2));
-    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    terminal
+        .draw(|f| {
+            draw_ui(f, &mut app);
+        })
+        .unwrap();
     let chat_txt = buffer_text(terminal.backend().buffer());
-    assert!(chat_txt.contains("@ YOU"), "Self-mention message should display @ YOU badge");
+    assert!(
+        chat_txt.contains("@ YOU"),
+        "Self-mention message should display @ YOU badge"
+    );
     assert!(chat_txt.contains("@ghost-f621"));
     assert!(chat_txt.contains("@Valkyrie"));
 }
@@ -419,11 +505,19 @@ fn test_v61_responsive_sizes_and_all_7_themes() {
 
             for tab in [Tab::Comms, Tab::Vault, Tab::Intel] {
                 app.current_tab = tab;
-                terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+                terminal
+                    .draw(|f| {
+                        draw_ui(f, &mut app);
+                    })
+                    .unwrap();
             }
             app.current_tab = Tab::Comms;
             app.open_command_palette();
-            terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+            terminal
+                .draw(|f| {
+                    draw_ui(f, &mut app);
+                })
+                .unwrap();
             app.active_modal = ActiveModal::None;
         }
     }
@@ -473,13 +567,19 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
             .draw(|f| render_auth_wizard(&wiz, f.area(), f.buffer_mut()))
             .unwrap();
         let txt = buffer_text(terminal.backend().buffer());
-        assert!(!txt.contains("Save Bookmark"), "Ghost mode must hide Save Bookmark");
+        assert!(
+            !txt.contains("Save Bookmark"),
+            "Ghost mode must hide Save Bookmark"
+        );
     }
 
     // Invalid port shows inline error instead of returning AuthOutcome::Connect
     wiz.hub_address = "127.0.0.1:999999".into();
     let bad = wiz.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-    assert!(bad.is_none(), "Malformed port must show inline error instead of crashing");
+    assert!(
+        bad.is_none(),
+        "Malformed port must show inline error instead of crashing"
+    );
 
     // Valid address connects cleanly
     wiz.hub_address = "127.0.0.1:17878".into();
@@ -507,7 +607,10 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
             .unwrap();
         let txt = buffer_text(terminal.backend().buffer());
         assert!(txt.contains("#1/5") && txt.contains("#5/5"));
-        assert!(txt.contains("Continue"), "Continue action must stay pinned and visible");
+        assert!(
+            txt.contains("Continue"),
+            "Continue action must stay pinned and visible"
+        );
     }
 
     // 3. Protected Vault metadata dotfiles are hidden by default and non-deletable
@@ -518,9 +621,12 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
     assert!(!is_protected_vault_entry("audit.md"));
 
     let mut app = sample_app();
-    app.vault_files.insert(0, (".isotope_bookmarks.json".into(), 256));
-    app.vault_files.insert(1, (".isotope_profile.json".into(), 128));
-    app.vault_files.insert(2, (".isotope_trust.json".into(), 64));
+    app.vault_files
+        .insert(0, (".isotope_bookmarks.json".into(), 256));
+    app.vault_files
+        .insert(1, (".isotope_profile.json".into(), 128));
+    app.vault_files
+        .insert(2, (".isotope_trust.json".into(), 64));
     assert_eq!(
         app.filtered_vault_files().len(),
         3,
@@ -548,10 +654,17 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
     {
         let backend = TestBackend::new(120, 36);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        terminal
+            .draw(|f| {
+                draw_ui(f, &mut app);
+            })
+            .unwrap();
         let txt = buffer_text(terminal.backend().buffer());
         for g in &groups {
-            assert!(txt.contains(g), "Safety Number group {g} was clipped in modal!");
+            assert!(
+                txt.contains(g),
+                "Safety Number group {g} was clipped in modal!"
+            );
         }
     }
     app.active_modal = ActiveModal::None;
@@ -572,14 +685,27 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
     {
         let backend = TestBackend::new(120, 36);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        terminal
+            .draw(|f| {
+                draw_ui(f, &mut app);
+            })
+            .unwrap();
         let txt = buffer_text(terminal.backend().buffer());
-        assert!(txt.contains("[e Edit]"), "Own message should show [e Edit] pill");
-        assert!(txt.contains("[x Del]"), "Own message should show [x Del] pill");
+        assert!(
+            txt.contains("[e Edit]"),
+            "Own message should show [e Edit] pill"
+        );
+        assert!(
+            txt.contains("[x Del]"),
+            "Own message should show [x Del] pill"
+        );
         assert!(app.hit_areas.selection_pills.edit_pill.is_some());
         assert!(app.hit_areas.selection_pills.delete_pill.is_some());
         // No `:┆` timestamp bleed on right dashed border
-        assert!(!txt.contains(":┆"), "Timestamp bled across SelectionBox right border!");
+        assert!(
+            !txt.contains(":┆"),
+            "Timestamp bled across SelectionBox right border!"
+        );
     }
 
     // Replying when messages fit in viewport must NOT leave spurious `⇣ Scrolled up` banner
@@ -587,9 +713,16 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
     {
         let backend = TestBackend::new(120, 36);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        terminal
+            .draw(|f| {
+                draw_ui(f, &mut app);
+            })
+            .unwrap();
         let txt = buffer_text(terminal.backend().buffer());
-        assert!(!txt.contains("Scrolled up"), "Spurious Scrolled up banner when viewport fits all messages");
+        assert!(
+            !txt.contains("Scrolled up"),
+            "Spurious Scrolled up banner when viewport fits all messages"
+        );
     }
     app.clear_reply_to();
 
@@ -609,9 +742,16 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
     {
         let backend = TestBackend::new(120, 36);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        terminal
+            .draw(|f| {
+                draw_ui(f, &mut app);
+            })
+            .unwrap();
         let txt = buffer_text(terminal.backend().buffer());
-        assert!(txt.contains("[a Accept]"), "File offer message should show [a Accept] pill");
+        assert!(
+            txt.contains("[a Accept]"),
+            "File offer message should show [a Accept] pill"
+        );
         assert!(app.hit_areas.selection_pills.accept_pill.is_some());
     }
     app.selected_msg_index = None;
@@ -646,13 +786,19 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
     app.refresh_composer_dropdown();
     let (applied, exec_now) = app.slash_dropdown.apply_selected("/verify Cipher").unwrap();
     assert_eq!(applied, "/verify Cipher");
-    assert!(exec_now, "Exact /verify match must execute immediately on Enter");
+    assert!(
+        exec_now,
+        "Exact /verify match must execute immediately on Enter"
+    );
 
     // 8. HexDump switches to 8 bytes/row when width < 78
     let hex_prev = VaultPreviewState::new("shards.bin".into(), vec![0x41u8; 32]);
     let narrow_hex = hex_prev.format_hex_lines_for_width(32, 72);
     assert_eq!(narrow_hex.len(), 4, "32 bytes at 8 B/row = 4 rows");
-    assert!(narrow_hex[0].width() <= 50, "8-byte hex row must fit inside 72 cols");
+    assert!(
+        narrow_hex[0].width() <= 50,
+        "8-byte hex row must fit inside 72 cols"
+    );
     let wide_hex = hex_prev.format_hex_lines_for_width(32, 82);
     assert_eq!(wide_hex.len(), 2, "32 bytes at 16 B/row = 2 rows");
 
@@ -673,15 +819,26 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
     );
 
     // 10. `1 peer` singular grammar, `/leave`, Pinned Messages Drawer, and `You DM` label
-    app.channel_members.insert("ops".into(), vec![app.username.clone(), "Cipher".into()]);
+    app.channel_members
+        .insert("ops".into(), vec![app.username.clone(), "Cipher".into()]);
     assert_eq!(app.active_channel_peer_count(), 1);
     {
         let backend = TestBackend::new(120, 36);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        terminal
+            .draw(|f| {
+                draw_ui(f, &mut app);
+            })
+            .unwrap();
         let txt = buffer_text(terminal.backend().buffer());
-        assert!(txt.contains("1 peer") && !txt.contains("1 peers"), "Singular 1 peer grammar");
-        assert!(app.hit_areas.room_pinned_btn.is_some(), "◆ pinned badge must be clickable");
+        assert!(
+            txt.contains("1 peer") && !txt.contains("1 peers"),
+            "Singular 1 peer grammar"
+        );
+        assert!(
+            app.hit_areas.room_pinned_btn.is_some(),
+            "◆ pinned badge must be clickable"
+        );
     }
 
     // Open Pinned Messages Drawer
@@ -689,7 +846,11 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
     {
         let backend = TestBackend::new(120, 36);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        terminal
+            .draw(|f| {
+                draw_ui(f, &mut app);
+            })
+            .unwrap();
         let txt = buffer_text(terminal.backend().buffer());
         assert!(txt.contains("Pinned Messages"));
         assert!(!app.hit_areas.pinned_row_rects.is_empty());
@@ -697,7 +858,10 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
     app.active_modal = ActiveModal::None;
 
     // Leave secondary channel `#ops` (primary `#general` cannot be left)
-    assert!(app.leave_channel("general").is_none(), "Cannot leave primary channel");
+    assert!(
+        app.leave_channel("general").is_none(),
+        "Cannot leave primary channel"
+    );
     assert_eq!(app.leave_channel("ops"), Some("ops".into()));
     assert!(!app.channels.contains(&"ops".to_string()));
 
@@ -715,9 +879,16 @@ fn test_v61_audit_p0_p1_p2_and_new_features() {
     {
         let backend = TestBackend::new(120, 36);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        terminal
+            .draw(|f| {
+                draw_ui(f, &mut app);
+            })
+            .unwrap();
         let txt = buffer_text(terminal.backend().buffer());
         assert!(txt.contains("You DM"), "DM room should display 'You DM'");
-        assert!(!txt.contains("You -> Cipher DM"), "DM room should not display 'You -> Cipher DM'");
+        assert!(
+            !txt.contains("You -> Cipher DM"),
+            "DM room should not display 'You -> Cipher DM'"
+        );
     }
 }

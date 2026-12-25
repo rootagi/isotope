@@ -146,13 +146,8 @@ impl MessageReveal {
                 .collect::<String>()
         };
 
-        let mut lines = render_markdown_message(
-            &visible_text,
-            width as usize,
-            theme,
-            syntax_set,
-            theme_set,
-        );
+        let mut lines =
+            render_markdown_message(&visible_text, width as usize, theme, syntax_set, theme_set);
 
         // Soft fade-in sheen on the leading edge while actively revealing
         if self.revealed_graphemes < self.total_graphemes {
@@ -434,12 +429,7 @@ fn _legacy_render_markdown_message(
                 TagEnd::CodeBlock => {
                     in_code_block = false;
                     lines.extend(render_code_block(
-                        &code_buf,
-                        &code_lang,
-                        max_width,
-                        theme,
-                        syntax_set,
-                        theme_set,
+                        &code_buf, &code_lang, max_width, theme, syntax_set, theme_set,
                     ));
                     code_buf.clear();
                     code_lang.clear();
@@ -483,7 +473,10 @@ fn _legacy_render_markdown_message(
             MdEvent::Rule => {
                 flush_line(&mut lines, &mut cur_spans, &mut cur_width);
                 let rule = "─".repeat(max_width.min(48));
-                lines.push(Line::from(Span::styled(rule, Style::default().fg(theme.gray_dim))));
+                lines.push(Line::from(Span::styled(
+                    rule,
+                    Style::default().fg(theme.gray_dim),
+                )));
             }
             _ => {}
         }
@@ -492,12 +485,7 @@ fn _legacy_render_markdown_message(
     // Handle an unclosed fenced code block mid-reveal
     if in_code_block && !code_buf.is_empty() {
         lines.extend(render_code_block(
-            &code_buf,
-            &code_lang,
-            max_width,
-            theme,
-            syntax_set,
-            theme_set,
+            &code_buf, &code_lang, max_width, theme, syntax_set, theme_set,
         ));
     }
 
@@ -570,7 +558,9 @@ fn push_wrapped_text(
                 let mut piece_w = 0usize;
                 for g in tok.graphemes(true) {
                     let gw = g.width();
-                    if *cur_width + piece_w + gw > max_width && (!piece.is_empty() || *cur_width > prefix_w) {
+                    if *cur_width + piece_w + gw > max_width
+                        && (!piece.is_empty() || *cur_width > prefix_w)
+                    {
                         if !piece.is_empty() {
                             cur_spans.push(Span::styled(std::mem::take(&mut piece), style));
                         }
@@ -641,9 +631,8 @@ fn render_code_block(
     for raw_line in code.lines() {
         let mut spans = vec![Span::styled("│ ", Style::default().fg(theme.gray_dim))];
         if let Some(ref mut h) = highlighter {
-            let ranges: Vec<(SynStyle, &str)> = h
-                .highlight_line(raw_line, syntax_set)
-                .unwrap_or_default();
+            let ranges: Vec<(SynStyle, &str)> =
+                h.highlight_line(raw_line, syntax_set).unwrap_or_default();
             for (syn_style, seg) in ranges {
                 let fg = syn_style.foreground;
                 spans.push(Span::styled(

@@ -7,9 +7,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Gauge, Paragraph, Wrap};
 use ratatui::Frame;
 
-use isotope_crypto::noise::REKEY_MESSAGE_THRESHOLD;
 use crate::ui::app::AppState;
 use crate::ui::glyphs;
+use isotope_crypto::noise::REKEY_MESSAGE_THRESHOLD;
 
 fn format_uptime(secs: u64) -> String {
     let h = secs / 3600;
@@ -36,7 +36,8 @@ fn format_rate(bps: f64) -> String {
 
 pub fn draw(f: &mut Frame, app: &AppState, area: Rect) {
     let theme = app.theme;
-    f.buffer_mut().set_style(area, Style::default().bg(theme.bg_base));
+    f.buffer_mut()
+        .set_style(area, Style::default().bg(theme.bg_base));
 
     let outer = Rect {
         x: area.x + 2,
@@ -86,7 +87,10 @@ pub fn draw(f: &mut Frame, app: &AppState, area: Rect) {
     };
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            format!(" {} (Epoch #{})", app.encryption_level, app.dashboard_state.rekey_epoch),
+            format!(
+                " {} (Epoch #{})",
+                app.encryption_level, app.dashboard_state.rekey_epoch
+            ),
             Style::default().fg(enc_color).add_modifier(Modifier::BOLD),
         )))
         .block(card_block("POST-QUANTUM CIPHER")),
@@ -102,7 +106,10 @@ pub fn draw(f: &mut Frame, app: &AppState, area: Rect) {
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
-                format!(" @ {}", app.identity_fp.get(..8).unwrap_or(&app.identity_fp)),
+                format!(
+                    " @ {}",
+                    app.identity_fp.get(..8).unwrap_or(&app.identity_fp)
+                ),
                 Style::default().fg(theme.gray),
             ),
         ]))
@@ -113,7 +120,9 @@ pub fn draw(f: &mut Frame, app: &AppState, area: Rect) {
     f.render_widget(
         Paragraph::new(Line::from(Span::styled(
             format!(" {}", format_uptime(app.dashboard_state.uptime_secs())),
-            Style::default().fg(theme.text_primary).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(theme.text_primary)
+                .add_modifier(Modifier::BOLD),
         )))
         .block(card_block("SESSION UPTIME")),
         row1[2],
@@ -161,7 +170,11 @@ pub fn draw(f: &mut Frame, app: &AppState, area: Rect) {
     f.render_widget(
         Gauge::default()
             .block(card_block("REKEY RATCHET"))
-            .gauge_style(Style::default().fg(theme.accent_quantum).bg(theme.bg_highlight))
+            .gauge_style(
+                Style::default()
+                    .fg(theme.accent_quantum)
+                    .bg(theme.bg_highlight),
+            )
             .ratio(ratio)
             .label(format!("{}/{} msgs", used_msgs, REKEY_MESSAGE_THRESHOLD)),
         row2[1],
@@ -176,7 +189,11 @@ pub fn draw(f: &mut Frame, app: &AppState, area: Rect) {
             "{} ({} hop{})",
             app.dashboard_state.tor_status,
             app.dashboard_state.proxy_hops,
-            if app.dashboard_state.proxy_hops == 1 { "" } else { "s" }
+            if app.dashboard_state.proxy_hops == 1 {
+                ""
+            } else {
+                "s"
+            }
         )
     };
     f.render_widget(
@@ -193,7 +210,10 @@ pub fn draw(f: &mut Frame, app: &AppState, area: Rect) {
     );
 
     let (anom_text, anom_color) = if app.dashboard_state.anomalies.is_empty() {
-        (format!(" {} NOMINAL", glyphs::check_mark()), theme.accent_success)
+        (
+            format!(" {} NOMINAL", glyphs::check_mark()),
+            theme.accent_success,
+        )
     } else {
         (
             format!(" ! {} ALERT(S)", app.dashboard_state.anomalies.len()),

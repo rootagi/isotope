@@ -119,14 +119,22 @@ pub fn step_setting(app: &mut AppState, row_idx: usize, forward: bool) -> Option
             app.settings.compact_mode = !app.settings.compact_mode;
             format!(
                 "Compact Mode: {}",
-                if app.settings.compact_mode { "On" } else { "Off" }
+                if app.settings.compact_mode {
+                    "On"
+                } else {
+                    "Off"
+                }
             )
         }
         SettingRow::Timestamps => {
             app.settings.show_timestamps = !app.settings.show_timestamps;
             format!(
                 "Timestamps: {}",
-                if app.settings.show_timestamps { "On" } else { "Off" }
+                if app.settings.show_timestamps {
+                    "On"
+                } else {
+                    "Off"
+                }
             )
         }
         SettingRow::LogoRendering => {
@@ -142,7 +150,11 @@ pub fn step_setting(app: &mut AppState, row_idx: usize, forward: bool) -> Option
             app.settings.auto_copy_select = !app.settings.auto_copy_select;
             format!(
                 "Drag-Select Auto-Copy: {}",
-                if app.settings.auto_copy_select { "On" } else { "Off" }
+                if app.settings.auto_copy_select {
+                    "On"
+                } else {
+                    "Off"
+                }
             )
         }
         SettingRow::TranscriptLogging => {
@@ -150,7 +162,11 @@ pub fn step_setting(app: &mut AppState, row_idx: usize, forward: bool) -> Option
             app.transcript_logging = app.settings.transcript_logging;
             format!(
                 "Encrypted Local Transcripts: {}",
-                if app.settings.transcript_logging { "On" } else { "Off" }
+                if app.settings.transcript_logging {
+                    "On"
+                } else {
+                    "Off"
+                }
             )
         }
         SettingRow::RenderHud => {
@@ -174,7 +190,11 @@ pub fn step_setting(app: &mut AppState, row_idx: usize, forward: bool) -> Option
             app.settings.cover_traffic = !app.settings.cover_traffic;
             format!(
                 "Cover Traffic: {}",
-                if app.settings.cover_traffic { "Enabled" } else { "Paused" }
+                if app.settings.cover_traffic {
+                    "Enabled"
+                } else {
+                    "Paused"
+                }
             )
         }
         SettingRow::DeadManTimeout => {
@@ -189,14 +209,21 @@ pub fn step_setting(app: &mut AppState, row_idx: usize, forward: bool) -> Option
                 (pos + presets.len() - 1) % presets.len()
             };
             app.settings.dead_man_secs = presets[next_pos];
-            format!("Dead Man's Switch: {}", format_dms(app.settings.dead_man_secs))
+            format!(
+                "Dead Man's Switch: {}",
+                format_dms(app.settings.dead_man_secs)
+            )
         }
         SettingRow::MouseCapture => {
             app.settings.mouse_capture = !app.settings.mouse_capture;
             app.mouse_capture_dirty = true;
             format!(
                 "Mouse Capture: {}",
-                if app.settings.mouse_capture { "On" } else { "Off" }
+                if app.settings.mouse_capture {
+                    "On"
+                } else {
+                    "Off"
+                }
             )
         }
     };
@@ -222,12 +249,39 @@ fn current_value(app: &AppState, row: SettingRow) -> String {
             SidebarMode::Shown => "Shown".to_string(),
             SidebarMode::Hidden => "Hidden".to_string(),
         },
-        SettingRow::CompactMode => if app.settings.compact_mode { "On" } else { "Off" }.to_string(),
-        SettingRow::Timestamps => if app.settings.show_timestamps { "On" } else { "Off" }.to_string(),
+        SettingRow::CompactMode => if app.settings.compact_mode {
+            "On"
+        } else {
+            "Off"
+        }
+        .to_string(),
+        SettingRow::Timestamps => if app.settings.show_timestamps {
+            "On"
+        } else {
+            "Off"
+        }
+        .to_string(),
         SettingRow::LogoRendering => app.settings.graphics_mode.label().to_string(),
-        SettingRow::AutoCopySelect => if app.settings.auto_copy_select { "On" } else { "Off" }.to_string(),
-        SettingRow::TranscriptLogging => if app.settings.transcript_logging || app.transcript_logging { "On" } else { "Off" }.to_string(),
-        SettingRow::RenderHud => if app.settings.show_fps_hud || app.show_fps_hud { "On" } else { "Off" }.to_string(),
+        SettingRow::AutoCopySelect => if app.settings.auto_copy_select {
+            "On"
+        } else {
+            "Off"
+        }
+        .to_string(),
+        SettingRow::TranscriptLogging => {
+            if app.settings.transcript_logging || app.transcript_logging {
+                "On"
+            } else {
+                "Off"
+            }
+            .to_string()
+        }
+        SettingRow::RenderHud => if app.settings.show_fps_hud || app.show_fps_hud {
+            "On"
+        } else {
+            "Off"
+        }
+        .to_string(),
         SettingRow::PanicConfirm => {
             if app.settings.panic_double_press {
                 "Double-Press".to_string()
@@ -235,9 +289,19 @@ fn current_value(app: &AppState, row: SettingRow) -> String {
                 "Instant".to_string()
             }
         }
-        SettingRow::CoverTraffic => if app.settings.cover_traffic { "On" } else { "Off" }.to_string(),
+        SettingRow::CoverTraffic => if app.settings.cover_traffic {
+            "On"
+        } else {
+            "Off"
+        }
+        .to_string(),
         SettingRow::DeadManTimeout => format_dms(app.settings.dead_man_secs).to_string(),
-        SettingRow::MouseCapture => if app.settings.mouse_capture { "On" } else { "Off" }.to_string(),
+        SettingRow::MouseCapture => if app.settings.mouse_capture {
+            "On"
+        } else {
+            "Off"
+        }
+        .to_string(),
     }
 }
 
@@ -249,7 +313,15 @@ pub fn draw(buf: &mut Buffer, full_area: Rect, app: &mut AppState) -> ModalHitAr
         ("Esc", "close"),
     ];
 
-    let Some(frame) = render_modal_window(buf, full_area, "Settings & Options (Ctrl+,)", footer, 70, 78, &theme) else {
+    let Some(frame) = render_modal_window(
+        buf,
+        full_area,
+        "Settings & Options (Ctrl+,)",
+        footer,
+        70,
+        78,
+        &theme,
+    ) else {
         return ModalHitAreas::default();
     };
 
@@ -265,7 +337,8 @@ pub fn draw(buf: &mut Buffer, full_area: Rect, app: &mut AppState) -> ModalHitAr
     let scroll = if total <= list_h {
         0
     } else {
-        sel.saturating_sub(list_h / 2).min(total.saturating_sub(list_h))
+        sel.saturating_sub(list_h / 2)
+            .min(total.saturating_sub(list_h))
     };
     let row_w = if needs_sb {
         content.width.saturating_sub(2)
@@ -287,7 +360,11 @@ pub fn draw(buf: &mut Buffer, full_area: Rect, app: &mut AppState) -> ModalHitAr
         };
         app.settings_row_rects[idx] = row_rect;
 
-        let bg = if is_sel { theme.bg_visual } else { theme.bg_base };
+        let bg = if is_sel {
+            theme.bg_visual
+        } else {
+            theme.bg_base
+        };
         buf.set_style(row_rect, Style::default().bg(bg));
 
         let marker = if is_sel {
@@ -313,9 +390,17 @@ pub fn draw(buf: &mut Buffer, full_area: Rect, app: &mut AppState) -> ModalHitAr
 
         let val_str = format!("‹ {} ›", current_value(app, row));
         let val_style = Style::default()
-            .fg(if is_sel { theme.accent_self } else { theme.accent_quantum })
+            .fg(if is_sel {
+                theme.accent_self
+            } else {
+                theme.accent_quantum
+            })
             .bg(bg)
-            .add_modifier(if is_sel { Modifier::BOLD } else { Modifier::empty() });
+            .add_modifier(if is_sel {
+                Modifier::BOLD
+            } else {
+                Modifier::empty()
+            });
 
         let label = row.label();
         let used = 2 + label.width() + val_str.width();

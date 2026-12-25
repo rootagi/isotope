@@ -55,10 +55,14 @@ pub fn render_modal_window(
     // Dim the underlying workspace so the modal pops visually
     dim_area(buf, full_area, theme.bg_base, 0.45);
 
-    let modal_w = ((full_area.width as u32 * width_pct as u32) / 100)
-        .clamp(42.min(full_area.width as u32), 108.min(full_area.width as u32)) as u16;
-    let modal_h = ((full_area.height as u32 * height_pct as u32) / 100)
-        .clamp(12.min(full_area.height as u32), full_area.height.saturating_sub(2) as u32) as u16;
+    let modal_w = ((full_area.width as u32 * width_pct as u32) / 100).clamp(
+        42.min(full_area.width as u32),
+        108.min(full_area.width as u32),
+    ) as u16;
+    let modal_h = ((full_area.height as u32 * height_pct as u32) / 100).clamp(
+        12.min(full_area.height as u32),
+        full_area.height.saturating_sub(2) as u32,
+    ) as u16;
 
     let modal_rect = Rect {
         x: full_area.x + full_area.width.saturating_sub(modal_w) / 2,
@@ -69,7 +73,9 @@ pub fn render_modal_window(
 
     Clear.render(modal_rect, buf);
 
-    let border_style = Style::default().fg(theme.prompt_border_active).bg(theme.bg_base);
+    let border_style = Style::default()
+        .fg(theme.prompt_border_active)
+        .bg(theme.bg_base);
     let title_style = Style::default()
         .fg(theme.text_primary)
         .bg(theme.bg_base)
@@ -103,7 +109,10 @@ pub fn render_modal_window(
     buf.set_span(
         close_rect.x,
         close_rect.y,
-        &Span::styled(close_str, Style::default().fg(theme.gray_bright).bg(theme.bg_base)),
+        &Span::styled(
+            close_str,
+            Style::default().fg(theme.gray_bright).bg(theme.bg_base),
+        ),
         close_w,
     );
 

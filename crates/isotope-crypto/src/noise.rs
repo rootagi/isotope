@@ -1,9 +1,12 @@
-use snow::{TransportState, HandshakeState};
-use zeroize::Zeroize;
-use anyhow::{Result, bail};
+use crate::defaults::{PQ_TAG_SIZE, WIRE_PACKET_SIZE};
+use anyhow::{bail, Result};
 use blake3::Hasher;
-use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce, aead::{Aead, KeyInit}};
-use crate::defaults::{WIRE_PACKET_SIZE, PQ_TAG_SIZE};
+use chacha20poly1305::{
+    aead::{Aead, KeyInit},
+    ChaCha20Poly1305, Key, Nonce,
+};
+use snow::{HandshakeState, TransportState};
+use zeroize::Zeroize;
 
 pub struct NoiseSession {
     pub transport: TransportState,
@@ -84,7 +87,8 @@ impl NoiseSession {
         h_chain.update(&self.pq_tx_chain);
         h_chain.update(shared_secret);
         h_chain.update(&epoch_bytes);
-        self.pq_tx_chain.copy_from_slice(h_chain.finalize().as_bytes());
+        self.pq_tx_chain
+            .copy_from_slice(h_chain.finalize().as_bytes());
 
         let label = if is_initiator {
             b"ISOTOPE_PQ_INITIATOR_V5".as_slice()
@@ -115,7 +119,8 @@ impl NoiseSession {
         h_chain.update(&self.pq_rx_chain);
         h_chain.update(shared_secret);
         h_chain.update(&epoch_bytes);
-        self.pq_rx_chain.copy_from_slice(h_chain.finalize().as_bytes());
+        self.pq_rx_chain
+            .copy_from_slice(h_chain.finalize().as_bytes());
 
         let label = if is_initiator {
             b"ISOTOPE_PQ_RESPONDER_V5".as_slice()
@@ -147,7 +152,9 @@ impl NoiseSession {
                 .decrypt(nonce, noise_plain.as_ref())
                 .map_err(|_| anyhow::anyhow!("PQ Decryption Failed"))?;
 
-            self.pq_recv_nonce = self.pq_recv_nonce.checked_add(1)
+            self.pq_recv_nonce = self
+                .pq_recv_nonce
+                .checked_add(1)
                 .ok_or_else(|| anyhow::anyhow!("PQ receive nonce overflow — rekey required"))?;
             self.increment_message_count();
 
@@ -171,7 +178,9 @@ impl NoiseSession {
                 .encrypt(nonce, plaintext)
                 .map_err(|_| anyhow::anyhow!("PQ Encryption Failed"))?;
 
-            self.pq_send_nonce = self.pq_send_nonce.checked_add(1)
+            self.pq_send_nonce = self
+                .pq_send_nonce
+                .checked_add(1)
                 .ok_or_else(|| anyhow::anyhow!("PQ send nonce overflow — rekey required"))?;
             self.increment_message_count();
             ct

@@ -1,16 +1,19 @@
-use std::fs::File;
-use std::io::{Read, Write};
-use std::path::Path;
-use anyhow::{Result, Context, bail};
-use serde::{Serialize, Deserialize};
-use snow::Builder;
-use chacha20poly1305::{ChaCha20Poly1305, aead::{Aead, KeyInit}};
+use anyhow::{bail, Context, Result};
 use argon2::password_hash::rand_core::{OsRng, RngCore};
 use base64::prelude::*;
 use blake3::Hasher;
+use chacha20poly1305::{
+    aead::{Aead, KeyInit},
+    ChaCha20Poly1305,
+};
+use serde::{Deserialize, Serialize};
+use snow::Builder;
+use std::fs::File;
+use std::io::{Read, Write};
+use std::path::Path;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
-use super::keys::{ZeroizableKeypair, derive_key, derive_nonce};
+use super::keys::{derive_key, derive_nonce, ZeroizableKeypair};
 
 #[derive(Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 struct StoredIdentity {
@@ -58,7 +61,8 @@ impl Identity {
         }
         let mut file = File::open(&path)?;
         let mut data = vec![0u8; ID_FILE_SIZE];
-        file.read_exact(&mut data).context("Identity file corrupt or too short")?;
+        file.read_exact(&mut data)
+            .context("Identity file corrupt or too short")?;
 
         let salt = &data[..SALT_LEN];
         let slot1 = &data[SALT_LEN..SALT_LEN + SLOT_SIZE];

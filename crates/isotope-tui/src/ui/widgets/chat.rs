@@ -61,7 +61,10 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) -> Option<(u16, u16)>
     let composer_h = app
         .composer
         .desired_height()
-        .min(area.height.saturating_sub(header_h + search_h + reply_h + 4))
+        .min(
+            area.height
+                .saturating_sub(header_h + search_h + reply_h + 4),
+        )
         .max(min_composer_h.min(area.height.saturating_sub(2).max(1)));
 
     let chunks = Layout::default()
@@ -147,7 +150,11 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) -> Option<(u16, u16)>
             "{} · {} {}",
             room_disp,
             active_peer_count,
-            if active_peer_count == 1 { "peer" } else { "peers" }
+            if active_peer_count == 1 {
+                "peer"
+            } else {
+                "peers"
+            }
         )
     };
     let bottom_right = format!(
@@ -190,8 +197,7 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) -> Option<(u16, u16)>
         } else {
             composer_area
         };
-        app.slash_dropdown
-            .render(anchor, f.buffer_mut(), &theme);
+        app.slash_dropdown.render(anchor, f.buffer_mut(), &theme);
     } else {
         app.slash_dropdown.last_area = None;
     }
@@ -283,9 +289,9 @@ fn render_room_header(f: &mut Frame, app: &mut AppState, area: Rect, theme: &The
             width: pin_w,
             height: 1,
         };
-        let pin_hov = app.mouse_pos.is_some_and(|(mx, my)| {
-            my == area.y && mx >= pin_rect.x && mx < pin_rect.right()
-        });
+        let pin_hov = app
+            .mouse_pos
+            .is_some_and(|(mx, my)| my == area.y && mx >= pin_rect.x && mx < pin_rect.right());
         if pin_rect.right() <= area.x + left_avail {
             app.hit_areas.room_pinned_btn = Some(pin_rect);
         }
@@ -296,8 +302,16 @@ fn render_room_header(f: &mut Frame, app: &mut AppState, area: Rect, theme: &The
         left_spans.push(Span::styled(
             pin_str,
             Style::default()
-                .fg(if pin_hov { theme.bg_base } else { theme.accent_warning })
-                .bg(if pin_hov { theme.accent_warning } else { theme.bg_base })
+                .fg(if pin_hov {
+                    theme.bg_base
+                } else {
+                    theme.accent_warning
+                })
+                .bg(if pin_hov {
+                    theme.accent_warning
+                } else {
+                    theme.bg_base
+                })
                 .add_modifier(Modifier::BOLD),
         ));
     }
@@ -323,8 +337,8 @@ fn render_room_header(f: &mut Frame, app: &mut AppState, area: Rect, theme: &The
                 width: w,
                 height: 1,
             };
-            let hovered = mouse_pos
-                .is_some_and(|(mx, my)| my == area.y && mx >= rect.x && mx < rect.right());
+            let hovered =
+                mouse_pos.is_some_and(|(mx, my)| my == area.y && mx >= rect.x && mx < rect.right());
             let style = if *active {
                 Style::default()
                     .fg(theme.bg_base)
@@ -400,7 +414,9 @@ fn render_inline_search_bar(
     let next_lbl = "[↓ Next]";
     let close_lbl = "[✗ Esc]";
 
-    let controls_w = (scope_lbl.width() + 1 + prev_lbl.width() + 1 + next_lbl.width() + 1 + close_lbl.width()) as u16;
+    let controls_w =
+        (scope_lbl.width() + 1 + prev_lbl.width() + 1 + next_lbl.width() + 1 + close_lbl.width())
+            as u16;
     let show_controls = inner.width > controls_w + 18;
     let query_max_w = if show_controls {
         inner.width.saturating_sub(controls_w + 2)
@@ -448,11 +464,13 @@ fn render_inline_search_bar(
         Span::styled(
             count_str,
             Style::default()
-                .fg(if app.search_matches.is_empty() && !app.inline_search_query.is_empty() {
-                    theme.accent_error
-                } else {
-                    theme.accent_warning
-                })
+                .fg(
+                    if app.search_matches.is_empty() && !app.inline_search_query.is_empty() {
+                        theme.accent_error
+                    } else {
+                        theme.accent_warning
+                    },
+                )
                 .bg(theme.bg_dark)
                 .add_modifier(Modifier::BOLD),
         ),
@@ -478,7 +496,8 @@ fn render_inline_search_bar(
                 width: w,
                 height: 1,
             };
-            let hov = mouse_pos.is_some_and(|(mx, my)| my == y && mx >= rect.x && mx < rect.right());
+            let hov =
+                mouse_pos.is_some_and(|(mx, my)| my == y && mx >= rect.x && mx < rect.right());
             let style = if hov {
                 Style::default()
                     .fg(theme.bg_base)
@@ -489,7 +508,9 @@ fn render_inline_search_bar(
                     .fg(theme.accent_quantum)
                     .bg(theme.bg_highlight)
             } else {
-                Style::default().fg(theme.gray_bright).bg(theme.bg_highlight)
+                Style::default()
+                    .fg(theme.gray_bright)
+                    .bg(theme.bg_highlight)
             };
             buf.set_span(cx, y, &Span::styled(*lbl, style), w);
             match idx {
@@ -548,7 +569,8 @@ fn render_reply_banner(f: &mut Frame, app: &AppState, area: Rect, theme: &Theme)
         ])
     } else if let Some((_, ref sender, ref preview)) = app.reply_to {
         let prefix = format!(" ↩ Replying to @{}: ", sender);
-        let avail_prev = (area.width as usize).saturating_sub(prefix.width() + clear_lbl.width() + 5);
+        let avail_prev =
+            (area.width as usize).saturating_sub(prefix.width() + clear_lbl.width() + 5);
         let snippet = truncate_width(preview, avail_prev);
         Line::from(vec![
             Span::styled(
@@ -558,7 +580,10 @@ fn render_reply_banner(f: &mut Frame, app: &AppState, area: Rect, theme: &Theme)
                     .bg(theme.bg_dark)
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::styled("Replying to ", Style::default().fg(theme.gray).bg(theme.bg_dark)),
+            Span::styled(
+                "Replying to ",
+                Style::default().fg(theme.gray).bg(theme.bg_dark),
+            ),
             Span::styled(
                 format!("@{sender}"),
                 Style::default()
@@ -576,17 +601,25 @@ fn render_reply_banner(f: &mut Frame, app: &AppState, area: Rect, theme: &Theme)
     };
     buf.set_line(area.x, area.y, &line, clear_x.saturating_sub(area.x + 1));
 
-    let hov = app.mouse_pos.is_some_and(|(mx, my)| {
-        my == area.y && mx >= clear_rect.x && mx < clear_rect.right()
-    });
+    let hov = app
+        .mouse_pos
+        .is_some_and(|(mx, my)| my == area.y && mx >= clear_rect.x && mx < clear_rect.right());
     buf.set_span(
         clear_x,
         area.y,
         &Span::styled(
             clear_lbl,
             Style::default()
-                .fg(if hov { theme.bg_base } else { theme.gray_bright })
-                .bg(if hov { theme.accent_warning } else { theme.bg_dark })
+                .fg(if hov {
+                    theme.bg_base
+                } else {
+                    theme.gray_bright
+                })
+                .bg(if hov {
+                    theme.accent_warning
+                } else {
+                    theme.bg_dark
+                })
                 .add_modifier(Modifier::BOLD),
         ),
         clear_w,
@@ -747,7 +780,8 @@ fn render_scrollback(
             let jump_hint = if quote_hovered { " [↗ Jump]" } else { "" };
 
             let left_prefix = format!("╭─ ↩ Reply to @{r_sender}{id_ref}");
-            let fill_w = (body_w as usize).saturating_sub(left_prefix.width() + jump_hint.width() + 1);
+            let fill_w =
+                (body_w as usize).saturating_sub(left_prefix.width() + jump_hint.width() + 1);
             let mut top_spans = vec![
                 Span::styled(
                     format!("{} ", glyphs::accent_bar()),
@@ -756,9 +790,7 @@ fn render_scrollback(
                 Span::styled("╭─ ", Style::default().fg(theme.accent_self).bg(q_bg)),
                 Span::styled(
                     "↩ Reply to ",
-                    Style::default()
-                        .fg(theme.gray_bright)
-                        .bg(q_bg),
+                    Style::default().fg(theme.gray_bright).bg(q_bg),
                 ),
                 Span::styled(
                     format!("@{r_sender}"),
@@ -775,10 +807,7 @@ fn render_scrollback(
                 ));
             }
             if fill_w > 0 {
-                top_spans.push(Span::styled(
-                    " ".repeat(fill_w),
-                    Style::default().bg(q_bg),
-                ));
+                top_spans.push(Span::styled(" ".repeat(fill_w), Style::default().bg(q_bg)));
             }
             if !jump_hint.is_empty() {
                 top_spans.push(Span::styled(
@@ -918,9 +947,7 @@ fn render_scrollback(
                 .checked_sub(app.scroll_offset)
                 .map(|rel| content_area.y + rel as u16);
             let hovered = mouse_pos.is_some_and(|(mx, my)| {
-                approx_screen_y == Some(my)
-                    && mx >= content_area.x
-                    && mx < content_area.right()
+                approx_screen_y == Some(my) && mx >= content_area.x && mx < content_area.right()
             });
             let ts_str = if hovered { full_ts } else { short_ts };
             let gap = (inner_w as usize).saturating_sub(left_w + ts_str.width());
@@ -960,12 +987,13 @@ fn render_scrollback(
 
         // Reaction chips row
         if !msg.reactions.is_empty() {
-            let mut r_spans = vec![Span::styled(
-                format!("{} ", glyphs::accent_bar()),
-                Style::default().fg(
-                    blend_color(theme.bg_base, base_rail_color, 0.45).unwrap_or(theme.gray_dim),
-                ),
-            )];
+            let mut r_spans =
+                vec![Span::styled(
+                    format!("{} ", glyphs::accent_bar()),
+                    Style::default()
+                        .fg(blend_color(theme.bg_base, base_rail_color, 0.45)
+                            .unwrap_or(theme.gray_dim)),
+                )];
             let mut sorted: Vec<(&String, &Vec<String>)> = msg.reactions.iter().collect();
             sorted.sort_by(|a, b| a.0.cmp(b.0));
             for (emoji, users) in sorted {
@@ -997,7 +1025,8 @@ fn render_scrollback(
 
     // Keep selected message cleanly in view (and restore follow_tail when everything fits!)
     if let Some(sel_msg) = app.selected_msg_index {
-        if let Some(&(_, start_row, _, _)) = msg_spans.iter().find(|(idx, _, _, _)| *idx == sel_msg) {
+        if let Some(&(_, start_row, _, _)) = msg_spans.iter().find(|(idx, _, _, _)| *idx == sel_msg)
+        {
             if start_row < app.scroll_offset || start_row >= app.scroll_offset + viewport_lines {
                 app.scroll_offset = start_row.saturating_sub(viewport_lines / 3).min(max_scroll);
             }
@@ -1030,9 +1059,7 @@ fn render_scrollback(
         if let Some((parent_id, q_start, q_end)) = reply_card {
             if q_end > app.scroll_offset && q_start < app.scroll_offset + viewport_lines {
                 let q_top = q_start.saturating_sub(app.scroll_offset) as u16;
-                let q_bot = q_end
-                    .saturating_sub(app.scroll_offset)
-                    .min(viewport_lines) as u16;
+                let q_bot = q_end.saturating_sub(app.scroll_offset).min(viewport_lines) as u16;
                 let q_h = q_bot.saturating_sub(q_top).max(1);
                 let q_rect = Rect {
                     x: inner_x,
@@ -1066,11 +1093,18 @@ fn render_scrollback(
                         let own = (m.sender == my_name || m.sender.starts_with("You -> "))
                             && m.kind != MessageKind::System
                             && m.kind != MessageKind::AnonRing;
-                        (app.pinned_ids.contains(&m.id), own, m.file_offer_id.is_some())
+                        (
+                            app.pinned_ids.contains(&m.id),
+                            own,
+                            m.file_offer_id.is_some(),
+                        )
                     })
                     .unwrap_or((false, false, false));
                 let sel_rect = Rect {
-                    height: rect.height.max(2).min(content_area.height.saturating_sub(vis_top)),
+                    height: rect
+                        .height
+                        .max(2)
+                        .min(content_area.height.saturating_sub(vis_top)),
                     ..rect
                 };
                 app.hit_areas.selection_pills = render_selection_box_overlay(
@@ -1186,7 +1220,14 @@ pub fn draw_file_browser(f: &mut Frame, app: &mut AppState, area: Rect) -> Modal
     };
     let footer = &[
         ("↑/↓", "navigate"),
-        ("Enter", if for_vault { "encrypt & store" } else { "select file" }),
+        (
+            "Enter",
+            if for_vault {
+                "encrypt & store"
+            } else {
+                "select file"
+            },
+        ),
         ("Esc", "cancel"),
     ];
 
@@ -1287,10 +1328,14 @@ pub fn draw_pinned_drawer(f: &mut Frame, app: &mut AppState, area: Rect) -> Moda
         return frame.hits;
     }
 
-    let sel = app.pinned_drawer_selected.min(pinned.len().saturating_sub(1));
+    let sel = app
+        .pinned_drawer_selected
+        .min(pinned.len().saturating_sub(1));
     app.pinned_drawer_selected = sel;
     let vis = inner.height as usize;
-    let scroll = sel.saturating_sub(vis / 2).min(pinned.len().saturating_sub(vis));
+    let scroll = sel
+        .saturating_sub(vis / 2)
+        .min(pinned.len().saturating_sub(vis));
     let mouse_pos = app.mouse_pos;
 
     for (idx, (mid, sender, ts, snippet)) in pinned.iter().enumerate().skip(scroll).take(vis) {
@@ -1304,8 +1349,8 @@ pub fn draw_pinned_drawer(f: &mut Frame, app: &mut AppState, area: Rect) -> Moda
         app.hit_areas.pinned_row_rects.push((*mid, row_rect));
 
         let is_sel = idx == sel;
-        let hovered = mouse_pos
-            .is_some_and(|(mx, my)| my == y && mx >= row_rect.x && mx < row_rect.right());
+        let hovered =
+            mouse_pos.is_some_and(|(mx, my)| my == y && mx >= row_rect.x && mx < row_rect.right());
         let bg = if is_sel {
             theme.bg_visual
         } else if hovered {
@@ -1348,7 +1393,11 @@ pub fn draw_pinned_drawer(f: &mut Frame, app: &mut AppState, area: Rect) -> Moda
             Span::styled(
                 snip_disp,
                 Style::default()
-                    .fg(if is_sel { theme.text_primary } else { theme.text_secondary })
+                    .fg(if is_sel {
+                        theme.text_primary
+                    } else {
+                        theme.text_secondary
+                    })
                     .bg(bg),
             ),
         ]);

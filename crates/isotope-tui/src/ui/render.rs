@@ -26,7 +26,8 @@ pub fn draw_ui(f: &mut Frame, app: &mut AppState) -> Option<(u16, u16)> {
     let theme = app.theme;
 
     // Base canvas fill
-    f.buffer_mut().set_style(full, Style::default().bg(theme.bg_base));
+    f.buffer_mut()
+        .set_style(full, Style::default().bg(theme.bg_base));
 
     let root = Layout::default()
         .direction(Direction::Vertical)
@@ -55,10 +56,7 @@ pub fn draw_ui(f: &mut Frame, app: &mut AppState) -> Option<(u16, u16)> {
                 let sidebar_w = (root[1].width / 5).clamp(22, 28);
                 let panes = Layout::default()
                     .direction(Direction::Horizontal)
-                    .constraints([
-                        Constraint::Length(sidebar_w),
-                        Constraint::Min(30),
-                    ])
+                    .constraints([Constraint::Length(sidebar_w), Constraint::Min(30)])
                     .split(root[1]);
                 sidebar::draw(f, app, panes[0]);
                 cursor_pos = chat::draw(f, app, panes[1]);
@@ -136,7 +134,13 @@ pub fn draw_ui(f: &mut Frame, app: &mut AppState) -> Option<(u16, u16)> {
                         }
                     })
                     .collect();
-                render_timeline_rail(rail_rect, f.buffer_mut(), &theme, &ticks, app.selected_msg_index);
+                render_timeline_rail(
+                    rail_rect,
+                    f.buffer_mut(),
+                    &theme,
+                    &ticks,
+                    app.selected_msg_index,
+                );
             }
         }
     }
@@ -177,7 +181,11 @@ pub fn draw_ui(f: &mut Frame, app: &mut AppState) -> Option<(u16, u16)> {
     };
 
     let pending_kind = app.pending_confirm.map(|(k, _)| k);
-    let right_hint = format!("{} · {}", app.settings.theme_kind.display_name(), app.status);
+    let right_hint = format!(
+        "{} · {}",
+        app.settings.theme_kind.display_name(),
+        app.status
+    );
     render_shortcuts_bar(
         f.buffer_mut(),
         root[2],

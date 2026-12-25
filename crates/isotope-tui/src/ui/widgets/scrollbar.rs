@@ -143,8 +143,12 @@ pub fn render_scrollbar_styled(
     for row in 0..area.height {
         let x = area.x;
         let y = area.y + row;
-        let Some(src) = scratch.cell((x, y)) else { continue };
-        let Some(dst) = buf.cell_mut((x, y)) else { continue };
+        let Some(src) = scratch.cell((x, y)) else {
+            continue;
+        };
+        let Some(dst) = buf.cell_mut((x, y)) else {
+            continue;
+        };
         if src.symbol() == " " {
             dst.set_symbol(" ");
             dst.set_style(track_style);

@@ -267,10 +267,7 @@ impl AuthWizardState {
 
     /// Insert pasted text (from bracketed paste `Event::Paste` or `Ctrl+V`) into the active field!
     pub fn handle_paste(&mut self, raw: &str) {
-        let clean: String = raw
-            .replace(['\r', '\n'], "")
-            .trim()
-            .to_string();
+        let clean: String = raw.replace(['\r', '\n'], "").trim().to_string();
         if clean.is_empty() {
             return;
         }
@@ -341,7 +338,10 @@ impl AuthWizardState {
                     self.hub_address = clean;
                     match self.apply_invite_if_present() {
                         Ok(true) => {
-                            self.show_toast("Invite URI parsed & applied (press Enter to connect)", ToastLevel::Success);
+                            self.show_toast(
+                                "Invite URI parsed & applied (press Enter to connect)",
+                                ToastLevel::Success,
+                            );
                         }
                         Err(e) => {
                             self.set_error(format!("Invalid isotope:// invite URI: {e}"));
@@ -397,7 +397,10 @@ impl AuthWizardState {
             }
             _ => {}
         }
-        self.show_toast(format!("Pasted {} chars", clean.chars().count()), ToastLevel::Info);
+        self.show_toast(
+            format!("Pasted {} chars", clean.chars().count()),
+            ToastLevel::Info,
+        );
     }
 
     pub fn id_path(&self) -> PathBuf {
@@ -537,12 +540,16 @@ impl AuthWizardState {
                     if let Some(ch) = parsed.channel {
                         self.hub_channel = ch;
                     }
-                    if parsed.address.starts_with("127.0.0.1") || parsed.address.starts_with("localhost") {
+                    if parsed.address.starts_with("127.0.0.1")
+                        || parsed.address.starts_with("localhost")
+                    {
                         self.hub_transport_idx = 2;
                     } else {
                         self.hub_transport_idx = 0;
                     }
-                    self.set_info("Parsed isotope:// invite URI — address, fingerprint & channel populated!");
+                    self.set_info(
+                        "Parsed isotope:// invite URI — address, fingerprint & channel populated!",
+                    );
                     Ok(true)
                 }
                 Err(e) => Err(e.to_string()),
@@ -565,14 +572,20 @@ impl AuthWizardState {
         }
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('t') {
             self.theme_kind = self.theme_kind.next();
-            self.show_toast(format!("Theme: {}", self.theme_kind.display_name()), ToastLevel::Info);
+            self.show_toast(
+                format!("Theme: {}", self.theme_kind.display_name()),
+                ToastLevel::Info,
+            );
             return None;
         }
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('v') {
             if let Some(clip) = read_from_clipboard() {
                 self.handle_paste(&clip);
             } else {
-                self.show_toast("Clipboard empty or wl-paste/xclip unavailable", ToastLevel::Warning);
+                self.show_toast(
+                    "Clipboard empty or wl-paste/xclip unavailable",
+                    ToastLevel::Warning,
+                );
             }
             return None;
         }
@@ -783,7 +796,8 @@ impl AuthWizardState {
             }
             KeyCode::Down | KeyCode::Char('j') => {
                 if !self.generated_shards.is_empty() {
-                    self.selected_shard = (self.selected_shard + 1).min(self.generated_shards.len() - 1);
+                    self.selected_shard =
+                        (self.selected_shard + 1).min(self.generated_shards.len() - 1);
                 }
             }
             KeyCode::Char('c') => {
@@ -809,7 +823,9 @@ impl AuthWizardState {
         if let Some(until) = self.locked_until {
             if Instant::now() < until {
                 let rem = until.saturating_duration_since(Instant::now()).as_secs() + 1;
-                self.set_error(format!("Rate-limited after failed attempts — retry in {rem}s"));
+                self.set_error(format!(
+                    "Rate-limited after failed attempts — retry in {rem}s"
+                ));
                 return None;
             }
             self.locked_until = None;
@@ -985,9 +1001,17 @@ impl AuthWizardState {
                             }
                             let _ = std::fs::create_dir_all(&self.data_dir);
                             let id_str = self.id_path().to_string_lossy().to_string();
-                            let duress_fallback = format!("RecovA1_{}", hex::encode(rand::random::<[u8; 12]>()));
-                            if Identity::setup_dual(&id_str, &self.recover_new_password, &duress_fallback).is_ok() {
-                                if let Ok(id) = Identity::load(&id_str, &self.recover_new_password) {
+                            let duress_fallback =
+                                format!("RecovA1_{}", hex::encode(rand::random::<[u8; 12]>()));
+                            if Identity::setup_dual(
+                                &id_str,
+                                &self.recover_new_password,
+                                &duress_fallback,
+                            )
+                            .is_ok()
+                            {
+                                if let Ok(id) = Identity::load(&id_str, &self.recover_new_password)
+                                {
                                     self.unlocked_identity = Some(id);
                                     self.recover_new_password.clear();
                                     self.recover_shards.clear();
@@ -1173,7 +1197,9 @@ impl AuthWizardState {
         }
         let addr = self.hub_address.trim().to_string();
         if addr.is_empty() || !addr.contains(':') {
-            self.set_error("Enter a valid Hub address (e.g. xyz...v3.onion:7878 or 127.0.0.1:7878)");
+            self.set_error(
+                "Enter a valid Hub address (e.g. xyz...v3.onion:7878 or 127.0.0.1:7878)",
+            );
             self.hub_focus = 1;
             return None;
         }
@@ -1229,7 +1255,13 @@ impl AuthWizardState {
         if self.hub_save_bookmark && !self.is_ghost {
             if let Some(v) = self.unlocked_vault.as_mut() {
                 let bm = HubBookmark {
-                    label: addr.split(':').next().unwrap_or(&addr).chars().take(24).collect(),
+                    label: addr
+                        .split(':')
+                        .next()
+                        .unwrap_or(&addr)
+                        .chars()
+                        .take(24)
+                        .collect(),
                     address: addr.clone(),
                     pinned_fingerprint: fp.clone(),
                     default_channel: channel.clone(),
@@ -1257,7 +1289,9 @@ impl AuthWizardState {
             cover_traffic: self.hub_cover_traffic,
             is_ghost: self.is_ghost,
             is_duress: self.is_duress,
-            transcript_logging: self.profile.transcript_logging_enabled && !self.is_ghost && !self.is_duress,
+            transcript_logging: self.profile.transcript_logging_enabled
+                && !self.is_ghost
+                && !self.is_duress,
             identity,
             vault: self.unlocked_vault.take(),
             trust_store: self.trust_store.clone(),
@@ -1334,7 +1368,11 @@ pub fn render_auth_wizard(state: &AuthWizardState, area: Rect, buf: &mut Buffer)
 
     // Reserve prominent top space for the BIG ISOTOPE Orbital Logo (slightly more compact on ShamirBackup so all 5 shards fit!)
     let logo_h: u16 = if state.screen == AuthScreen::ShamirBackup {
-        if area.height >= 34 { 7 } else { 5 }
+        if area.height >= 34 {
+            7
+        } else {
+            5
+        }
     } else if area.height >= 36 {
         12
     } else if area.height >= 26 {
@@ -1399,7 +1437,8 @@ pub fn render_auth_wizard(state: &AuthWizardState, area: Rect, buf: &mut Buffer)
     .flex(Flex::Center)
     .areas(card_slot);
 
-    let border_col = blend_color(theme.bg_base, theme.accent_self, 0.55).unwrap_or(theme.accent_self);
+    let border_col =
+        blend_color(theme.bg_base, theme.accent_self, 0.55).unwrap_or(theme.accent_self);
     let card_title = match state.screen {
         AuthScreen::WelcomeFirstTime => " Welcome · Choose Session Mode ",
         AuthScreen::CreateIdentity => " Create Encrypted Identity & Dual-Region Vault ",
@@ -1443,7 +1482,10 @@ pub fn render_auth_wizard(state: &AuthWizardState, area: Rect, buf: &mut Buffer)
         width: area.width,
         height: 1,
     };
-    let right = format!("Theme: {} · Drag text to copy", state.theme_kind.display_name());
+    let right = format!(
+        "Theme: {} · Drag text to copy",
+        state.theme_kind.display_name()
+    );
     render_shortcuts_bar(
         buf,
         bar_rect,
@@ -1512,13 +1554,20 @@ fn render_welcome_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, th
             Style::default().fg(theme.text_primary)
         };
         lines.push(Line::from(vec![
-            Span::styled(prefix, Style::default().fg(*accent).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                prefix,
+                Style::default().fg(*accent).add_modifier(Modifier::BOLD),
+            ),
             Span::styled(format!("[{num}] "), Style::default().fg(theme.gray)),
             Span::styled(*title, title_style),
         ]));
         lines.push(Line::from(Span::styled(
             format!("       {desc}"),
-            Style::default().fg(if selected { theme.text_secondary } else { theme.gray }),
+            Style::default().fg(if selected {
+                theme.text_secondary
+            } else {
+                theme.gray
+            }),
         )));
     }
 
@@ -1547,14 +1596,24 @@ fn render_create_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, the
         Line::from(vec![
             Span::styled(
                 if active { "▸ " } else { "  " },
-                Style::default().fg(theme.accent_self).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(theme.accent_self)
+                    .add_modifier(Modifier::BOLD),
             ),
             Span::styled(format!("{label:<22}"), Style::default().fg(theme.gray)),
             Span::styled(
                 format!("{shown}{cursor}"),
                 Style::default()
-                    .fg(if active { theme.text_primary } else { theme.text_secondary })
-                    .add_modifier(if active { Modifier::BOLD } else { Modifier::empty() }),
+                    .fg(if active {
+                        theme.text_primary
+                    } else {
+                        theme.text_secondary
+                    })
+                    .add_modifier(if active {
+                        Modifier::BOLD
+                    } else {
+                        Modifier::empty()
+                    }),
             ),
         ])
     };
@@ -1565,19 +1624,33 @@ fn render_create_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, the
         field_line(1, "Master Password:", &state.password, true),
         Line::from(vec![
             Span::styled("                        ", Style::default()),
-            Span::styled(format!("[{meter}] {strength_lbl}"), Style::default().fg(meter_col)),
-            Span::styled("  (min 8 chars, 1 upper, 1 digit)", Style::default().fg(theme.gray)),
+            Span::styled(
+                format!("[{meter}] {strength_lbl}"),
+                Style::default().fg(meter_col),
+            ),
+            Span::styled(
+                "  (min 8 chars, 1 upper, 1 digit)",
+                Style::default().fg(theme.gray),
+            ),
         ]),
         field_line(2, "Confirm Password:", &state.confirm_password, true),
         Line::from(""),
         Line::from(vec![
             Span::styled(
-                if state.create_focus == 3 { "▸ " } else { "  " },
-                Style::default().fg(theme.accent_self).add_modifier(Modifier::BOLD),
+                if state.create_focus == 3 {
+                    "▸ "
+                } else {
+                    "  "
+                },
+                Style::default()
+                    .fg(theme.accent_self)
+                    .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
                 format!("[{}] ", if state.enable_duress { "✓" } else { " " }),
-                Style::default().fg(theme.accent_quantum).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(theme.accent_quantum)
+                    .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
                 "Enable Plausible Deniability Duress Compartment (Space to toggle)",
@@ -1587,7 +1660,12 @@ fn render_create_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, the
     ];
 
     if state.enable_duress {
-        lines.push(field_line(4, "Duress Password:", &state.duress_password, true));
+        lines.push(field_line(
+            4,
+            "Duress Password:",
+            &state.duress_password,
+            true,
+        ));
     }
     lines.push(Line::from(""));
     if let Some(ref busy) = state.busy_message {
@@ -1644,7 +1722,11 @@ fn render_shamir_backup_card(state: &AuthWizardState, area: Rect, buf: &mut Buff
     let mut shard_lines = Vec::with_capacity(state.generated_shards.len());
     for (idx, shard) in state.generated_shards.iter().enumerate() {
         let sel = idx == state.selected_shard;
-        let bg = if sel { theme.bg_highlight } else { theme.bg_dark };
+        let bg = if sel {
+            theme.bg_highlight
+        } else {
+            theme.bg_dark
+        };
         let disp = if shard.width() > max_shard_w {
             truncate_width(shard, max_shard_w)
         } else {
@@ -1665,9 +1747,17 @@ fn render_shamir_backup_card(state: &AuthWizardState, area: Rect, buf: &mut Buff
             Span::styled(
                 disp,
                 Style::default()
-                    .fg(if sel { theme.accent_quantum } else { theme.text_primary })
+                    .fg(if sel {
+                        theme.accent_quantum
+                    } else {
+                        theme.text_primary
+                    })
                     .bg(bg)
-                    .add_modifier(if sel { Modifier::BOLD } else { Modifier::empty() }),
+                    .add_modifier(if sel {
+                        Modifier::BOLD
+                    } else {
+                        Modifier::empty()
+                    }),
             ),
         ]));
     }
@@ -1679,10 +1769,23 @@ fn render_shamir_backup_card(state: &AuthWizardState, area: Rect, buf: &mut Buff
             Style::default().fg(theme.bg_highlight),
         )),
         Line::from(vec![
-            Span::styled("[C] ", Style::default().fg(theme.accent_self).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "[C] ",
+                Style::default()
+                    .fg(theme.accent_self)
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::styled("Copy selected shard   ", Style::default().fg(theme.gray)),
-            Span::styled("[Enter] ", Style::default().fg(theme.accent_success).add_modifier(Modifier::BOLD)),
-            Span::styled("Continue → Connect to Hub   ", Style::default().fg(theme.gray)),
+            Span::styled(
+                "[Enter] ",
+                Style::default()
+                    .fg(theme.accent_success)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                "Continue → Connect to Hub   ",
+                Style::default().fg(theme.gray),
+            ),
             Span::styled("[S] ", Style::default().fg(theme.text_secondary)),
             Span::styled("Skip", Style::default().fg(theme.gray)),
         ]),
@@ -1725,21 +1828,46 @@ fn render_signin_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, the
         ]),
         Line::from(""),
         Line::from(vec![
-            Span::styled("▸ Passphrase  ", Style::default().fg(theme.accent_self).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "▸ Passphrase  ",
+                Style::default()
+                    .fg(theme.accent_self)
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::styled(
                 format!("{masked}▏"),
-                Style::default().fg(theme.text_primary).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(theme.text_primary)
+                    .add_modifier(Modifier::BOLD),
             ),
         ]),
         Line::from(""),
         status_line,
         Line::from(""),
         Line::from(vec![
-            Span::styled("Alt+G ", Style::default().fg(theme.accent_quantum).add_modifier(Modifier::BOLD)),
-            Span::styled("Ghost Session (RAM-only)   ", Style::default().fg(theme.gray)),
-            Span::styled("Alt+R ", Style::default().fg(theme.accent_warning).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "Alt+G ",
+                Style::default()
+                    .fg(theme.accent_quantum)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                "Ghost Session (RAM-only)   ",
+                Style::default().fg(theme.gray),
+            ),
+            Span::styled(
+                "Alt+R ",
+                Style::default()
+                    .fg(theme.accent_warning)
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::styled("Recover Shards   ", Style::default().fg(theme.gray)),
-            Span::styled("Alt+D ", Style::default().fg(theme.accent_success).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "Alt+D ",
+                Style::default()
+                    .fg(theme.accent_success)
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::styled("Offline Demo", Style::default().fg(theme.gray)),
         ]),
     ];
@@ -1820,7 +1948,10 @@ fn render_recover_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, th
     ];
     for s in &state.recover_shards {
         lines.push(Line::from(Span::styled(
-            format!("  ✔ Shard #{} of {} (threshold {}) verified", s.index, s.total, s.threshold),
+            format!(
+                "  ✔ Shard #{} of {} (threshold {}) verified",
+                s.index, s.total, s.threshold
+            ),
             Style::default().fg(theme.accent_success),
         )));
     }
@@ -1909,7 +2040,12 @@ fn render_hub_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, theme:
         // Horizontally window long strings (e.g., isotope:// URIs or 44-char fingerprints) so they stay on 1 crisp row!
         let chars: Vec<char> = val.chars().collect();
         let display_val: String = if chars.len() > val_max {
-            format!("…{}", chars[chars.len() - (val_max - 1)..].iter().collect::<String>())
+            format!(
+                "…{}",
+                chars[chars.len() - (val_max - 1)..]
+                    .iter()
+                    .collect::<String>()
+            )
         } else {
             val.to_string()
         };
@@ -1924,7 +2060,9 @@ fn render_hub_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, theme:
         Line::from(vec![
             Span::styled(
                 if act { "▸ " } else { "  " },
-                Style::default().fg(theme.accent_self).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(theme.accent_self)
+                    .add_modifier(Modifier::BOLD),
             ),
             Span::styled(format!("{lbl:<14}"), Style::default().fg(theme.gray)),
             Span::styled(
@@ -1967,7 +2105,9 @@ fn render_hub_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, theme:
         Line::from(vec![
             Span::styled(
                 if state.hub_focus == 2 { "▸ " } else { "  " },
-                Style::default().fg(theme.accent_self).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(theme.accent_self)
+                    .add_modifier(Modifier::BOLD),
             ),
             Span::styled("Transport:    ", Style::default().fg(theme.gray)),
             Span::styled(
@@ -1993,7 +2133,15 @@ fn render_hub_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, theme:
             },
         ),
         row(4, "Channel (#):", &state.hub_channel),
-        row(5, "Hub Pin FP:", if state.hub_fingerprint.is_empty() { "(auto TOFU pin)" } else { &state.hub_fingerprint }),
+        row(
+            5,
+            "Hub Pin FP:",
+            if state.hub_fingerprint.is_empty() {
+                "(auto TOFU pin)"
+            } else {
+                &state.hub_fingerprint
+            },
+        ),
         Line::from(toggle_spans),
     ];
 
@@ -2004,7 +2152,9 @@ fn render_hub_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer, theme:
     {
         form_lines.push(Line::from(Span::styled(
             "! Direct mode bypasses Tor anonymity — use only on trusted LAN/localhost",
-            Style::default().fg(theme.accent_warning).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(theme.accent_warning)
+                .add_modifier(Modifier::BOLD),
         )));
     } else {
         form_lines.push(Line::from(Span::styled(
@@ -2035,9 +2185,15 @@ fn render_connecting_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer,
             HandshakeStepState::Failed => ("✗", theme.accent_error),
         };
         lines.push(Line::from(vec![
-            Span::styled(format!("  {icon} "), Style::default().fg(col).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                format!("  {icon} "),
+                Style::default().fg(col).add_modifier(Modifier::BOLD),
+            ),
             Span::styled(step.label.clone(), Style::default().fg(theme.text_primary)),
-            Span::styled(format!("  ·  {}", step.detail), Style::default().fg(theme.gray)),
+            Span::styled(
+                format!("  ·  {}", step.detail),
+                Style::default().fg(theme.gray),
+            ),
         ]));
     }
 
@@ -2047,17 +2203,37 @@ fn render_connecting_card(state: &AuthWizardState, area: Rect, buf: &mut Buffer,
         if state.tofu_mitm_warning {
             lines.push(Line::from(Span::styled(
                 "  ! CRITICAL: HUB IDENTITY KEY CHANGED SINCE LAST PIN (POSSIBLE MITM)",
-                Style::default().fg(theme.accent_error).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(theme.accent_error)
+                    .add_modifier(Modifier::BOLD),
             )));
         }
         lines.push(Line::from(vec![
             Span::styled("  Hub Visual Hash: ", Style::default().fg(theme.gray)),
-            Span::styled(sn.visual_glyphs, Style::default().fg(theme.accent_quantum).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                sn.visual_glyphs,
+                Style::default()
+                    .fg(theme.accent_quantum)
+                    .add_modifier(Modifier::BOLD),
+            ),
         ]));
         lines.push(Line::from(vec![
-            Span::styled("  [T / Enter] ", Style::default().fg(theme.accent_warning).add_modifier(Modifier::BOLD)),
-            Span::styled("Trust & Re-Pin Key    ", Style::default().fg(theme.text_primary)),
-            Span::styled("[Esc / A] ", Style::default().fg(theme.accent_error).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "  [T / Enter] ",
+                Style::default()
+                    .fg(theme.accent_warning)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                "Trust & Re-Pin Key    ",
+                Style::default().fg(theme.text_primary),
+            ),
+            Span::styled(
+                "[Esc / A] ",
+                Style::default()
+                    .fg(theme.accent_error)
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::styled("Abort Connection", Style::default().fg(theme.text_primary)),
         ]));
     }
@@ -2102,7 +2278,9 @@ pub fn run_auth_wizard(data_dir: &Path) -> Result<AuthOutcome> {
             let area = f.area();
             render_auth_wizard(&state, area, f.buffer_mut());
             state.drag_selection.capture_buffer(f.buffer_mut());
-            state.drag_selection.render_highlight(f.buffer_mut(), &theme);
+            state
+                .drag_selection
+                .render_highlight(f.buffer_mut(), &theme);
         })?;
 
         if event::poll(Duration::from_millis(33))? {

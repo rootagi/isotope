@@ -1,7 +1,7 @@
-use tokio::net::TcpStream;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use anyhow::{bail, Context, Result};
 use std::net::SocketAddr;
-use anyhow::{Result, bail, Context};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
 
 async fn consume_socks5_bound_addr(stream: &mut TcpStream, atyp: u8) -> Result<()> {
     match atyp {
@@ -24,7 +24,11 @@ async fn consume_socks5_bound_addr(stream: &mut TcpStream, atyp: u8) -> Result<(
     Ok(())
 }
 
-pub async fn connect_socks5(proxy: SocketAddr, target_host: &str, target_port: u16) -> Result<TcpStream> {
+pub async fn connect_socks5(
+    proxy: SocketAddr,
+    target_host: &str,
+    target_port: u16,
+) -> Result<TcpStream> {
     if target_host.is_empty() || target_host.len() > 255 {
         bail!("Invalid target hostname length: {}", target_host.len());
     }

@@ -8,21 +8,19 @@
 //! Unused blocks are initialized with CSPRNG noise, and neither partition can grow past its
 //! half-boundary, keeping container file size strictly constant and preserving deniability.
 
+use anyhow::{bail, Result};
+use rand::{rngs::OsRng, RngCore};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::Path;
-use anyhow::{Result, bail};
-use rand::{RngCore, rngs::OsRng};
 
-use isotope_crypto::keys::validate_password;
 use super::block::{BLOCK_SIZE, HEADER_SALT_SIZE};
 use super::filesystem::Vault;
+use isotope_crypto::keys::validate_password;
 
 const HIDDEN_VOLUME_MAGIC: [u8; 32] = [
-    0x7a, 0x3f, 0x8c, 0x2d, 0xe1, 0x9b, 0x5f, 0x0a,
-    0xc4, 0x72, 0x1e, 0x88, 0x3d, 0xa6, 0x59, 0xf0,
-    0x2b, 0x94, 0x6d, 0xe3, 0x17, 0x8a, 0x4c, 0xf5,
-    0x0d, 0x61, 0xb8, 0x23, 0x9e, 0x47, 0xca, 0x76,
+    0x7a, 0x3f, 0x8c, 0x2d, 0xe1, 0x9b, 0x5f, 0x0a, 0xc4, 0x72, 0x1e, 0x88, 0x3d, 0xa6, 0x59, 0xf0,
+    0x2b, 0x94, 0x6d, 0xe3, 0x17, 0x8a, 0x4c, 0xf5, 0x0d, 0x61, 0xb8, 0x23, 0x9e, 0x47, 0xca, 0x76,
 ];
 
 /// Default container size when auto-creating a dual-volume vault (256 blocks = ~1 MiB).
@@ -130,7 +128,11 @@ impl HiddenVault {
         // 1. Try Outer Volume (block 0, bounded to first half if large enough to be dual-region)
         let outer_key = Vault::derive_key(password, &salt)?;
         let outer_file = OpenOptions::new().read(true).write(true).open(path)?;
-        let outer_cap = if total_blocks >= 8 { Some(half_blocks) } else { None };
+        let outer_cap = if total_blocks >= 8 {
+            Some(half_blocks)
+        } else {
+            None
+        };
         if let Ok(vault) = Vault::open_region(outer_file, outer_key, 0, outer_cap, total_blocks) {
             return Ok(Self {
                 inner_vault: vault,

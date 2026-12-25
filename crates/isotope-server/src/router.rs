@@ -1,26 +1,26 @@
-use tokio::net::TcpStream;
-use tokio::sync::mpsc;
-use tokio::time::{timeout, Duration};
-use std::collections::HashSet;
-use std::net::SocketAddr;
-use std::sync::Arc;
-use std::time::Instant;
-use anyhow::{Result, anyhow, bail};
+use anyhow::{anyhow, bail, Result};
 use chrono::{Local, Utc};
 use crossterm::style::Stylize;
 use pqcrypto_kyber::kyber1024::*;
 use pqcrypto_traits::kem::{Ciphertext, PublicKey, SharedSecret};
+use std::collections::HashSet;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Instant;
+use tokio::net::TcpStream;
+use tokio::sync::mpsc;
+use tokio::time::{timeout, Duration};
 
-use isotope_crypto::Identity;
-use isotope_protocol::{IsotopePacket, SignalType, WireMessage};
-use isotope_net::{read_packet, write_packet_as_server};
-use isotope_crypto::defaults::READ_TIMEOUT_SEC;
+use super::admin::handle_admin_command;
+use super::handshake::perform_server_handshake;
 use super::state::{
     ClientOut, ServerState, StoredMessage, UserSession, CLIENT_CHANNEL_CAPACITY,
     MAX_MAILBOX_PER_USER, MAX_MAILBOX_TOTAL,
 };
-use super::handshake::perform_server_handshake;
-use super::admin::handle_admin_command;
+use isotope_crypto::defaults::READ_TIMEOUT_SEC;
+use isotope_crypto::Identity;
+use isotope_net::{read_packet, write_packet_as_server};
+use isotope_protocol::{IsotopePacket, SignalType, WireMessage};
 
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 
@@ -60,7 +60,11 @@ pub async fn handle_client(
             addr,
             "🚫",
             "BANNED",
-            format!("Fingerprint {} rejected ({})", &fp[..fp.len().min(8)], reason.value()),
+            format!(
+                "Fingerprint {} rejected ({})",
+                &fp[..fp.len().min(8)],
+                reason.value()
+            ),
         );
         bail!("Fingerprint banned");
     }
@@ -71,7 +75,11 @@ pub async fn handle_client(
     let user_did: String;
     let group: String;
     {
-        let wire_buf = timeout(Duration::from_secs(READ_TIMEOUT_SEC), read_packet(&mut stream)).await??;
+        let wire_buf = timeout(
+            Duration::from_secs(READ_TIMEOUT_SEC),
+            read_packet(&mut stream),
+        )
+        .await??;
         let decrypted = session
             .lock()
             .map_err(|e| anyhow!("Lock poisoned: {}", e))?
@@ -886,8 +894,14 @@ pub async fn handle_client(
     state.users.remove(&my_fp);
     let left_channels = state.unsubscribe_all(&my_fp);
     // Clean up any file offers owned by this disconnected client
-    state.file_offers.retain(|_, (owner_fp, _)| owner_fp != &my_fp);
-    state.push_log("○", "LEFT", format!("`@{}` disconnected from `#{}`", my_username, my_group));
+    state
+        .file_offers
+        .retain(|_, (owner_fp, _)| owner_fp != &my_fp);
+    state.push_log(
+        "○",
+        "LEFT",
+        format!("`@{}` disconnected from `#{}`", my_username, my_group),
+    );
 
     log_event(
         addr,

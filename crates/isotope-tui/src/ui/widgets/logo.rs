@@ -56,7 +56,14 @@ pub fn shine_opacity(diag: f32, secs: f32) -> f32 {
     (pulse + SHINE * shine).clamp(0.0, 1.0)
 }
 
-pub fn render_shimmer_art(area: Rect, buf: &mut Buffer, _theme: &Theme, art: &str, base: Color, hilite: Color) {
+pub fn render_shimmer_art(
+    area: Rect,
+    buf: &mut Buffer,
+    _theme: &Theme,
+    art: &str,
+    base: Color,
+    hilite: Color,
+) {
     if area.width == 0 || area.height == 0 || glyphs::is_legacy_windows_console() {
         return;
     }
@@ -102,11 +109,24 @@ pub fn render_shimmer_art(area: Rect, buf: &mut Buffer, _theme: &Theme, art: &st
 }
 
 pub fn render_compact_logo(area: Rect, buf: &mut Buffer, theme: &Theme) {
-    render_shimmer_art(area, buf, theme, LOGO_COMPACT, theme.gray, theme.accent_self);
+    render_shimmer_art(
+        area,
+        buf,
+        theme,
+        LOGO_COMPACT,
+        theme.gray,
+        theme.accent_self,
+    );
 }
 
 pub fn render_full_logo(area: Rect, buf: &mut Buffer, theme: &Theme) {
-    render_logo_adaptive(area, buf, theme, theme.bg_base, crate::ui::terminal::GraphicsMode::Auto);
+    render_logo_adaptive(
+        area,
+        buf,
+        theme,
+        theme.bg_base,
+        crate::ui::terminal::GraphicsMode::Auto,
+    );
 }
 
 /// Render the Big ISOTOPE Logo using razor-sharp supersampled `2×4` HD Braille
@@ -124,9 +144,11 @@ pub fn render_logo_adaptive(
     }
     if mode == crate::ui::terminal::GraphicsMode::HalfBlock {
         if let Some(img) = crate::ui::graphics::logo_image() {
-            if let Some(hb) =
-                crate::ui::graphics::HalfBlockImage::from_dynamic_image(img, area.width, area.height)
-            {
+            if let Some(hb) = crate::ui::graphics::HalfBlockImage::from_dynamic_image(
+                img,
+                area.width,
+                area.height,
+            ) {
                 let phase = (anim_phase_secs() % 4.0) / 4.0;
                 hb.render_tinted_logo(area, buf, theme, surface_bg, phase);
                 return;
@@ -282,7 +304,10 @@ pub fn render_hero_card(
         )),
         Line::from(""),
         Line::from(vec![
-            Span::styled(format!("{} ", status_dot), Style::default().fg(status_color)),
+            Span::styled(
+                format!("{} ", status_dot),
+                Style::default().fg(status_color),
+            ),
             Span::styled(
                 status,
                 Style::default()
@@ -320,17 +345,42 @@ pub fn render_hero_card(
         ]),
         Line::from(""),
         Line::from(vec![
-            Span::styled("Ctrl+K", Style::default().fg(theme.accent_self).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "Ctrl+K",
+                Style::default()
+                    .fg(theme.accent_self)
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::styled(" switch   ", Style::default().fg(theme.gray)),
-            Span::styled("Ctrl+F", Style::default().fg(theme.text_secondary).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "Ctrl+F",
+                Style::default()
+                    .fg(theme.text_secondary)
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::styled(" search   ", Style::default().fg(theme.gray)),
-            Span::styled("Ctrl+/", Style::default().fg(theme.text_secondary).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "Ctrl+/",
+                Style::default()
+                    .fg(theme.text_secondary)
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::styled(" help", Style::default().fg(theme.gray)),
         ]),
         Line::from(vec![
-            Span::styled("Alt+1/2/3", Style::default().fg(theme.text_secondary).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "Alt+1/2/3",
+                Style::default()
+                    .fg(theme.text_secondary)
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::styled(" Comms · Vault · Intel   ", Style::default().fg(theme.gray)),
-            Span::styled("Ctrl+L", Style::default().fg(theme.accent_warning).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "Ctrl+L",
+                Style::default()
+                    .fg(theme.accent_warning)
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::styled(" lock", Style::default().fg(theme.gray)),
         ]),
     ];

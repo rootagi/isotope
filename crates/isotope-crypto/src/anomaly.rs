@@ -37,8 +37,15 @@ impl std::fmt::Display for AnomalyType {
             AnomalyType::UnusualActiveHour { hour } => {
                 write!(f, "Unusual active hour ({:02}:00)", hour)
             }
-            AnomalyType::ExtendedSession { duration_secs, expected } => {
-                write!(f, "Extended session ({}s vs avg {}s)", duration_secs, expected)
+            AnomalyType::ExtendedSession {
+                duration_secs,
+                expected,
+            } => {
+                write!(
+                    f,
+                    "Extended session ({}s vs avg {}s)",
+                    duration_secs, expected
+                )
             }
             AnomalyType::RapidCommands { commands_per_min } => {
                 write!(f, "Rapid command burst ({}/min)", commands_per_min)
@@ -94,9 +101,8 @@ impl BehaviorProfile {
     pub fn end_session(&mut self) {
         if self.sessions_counted > 0 {
             let total_messages = self.avg_messages_per_session * self.sessions_counted as f64;
-            self.avg_messages_per_session =
-                (total_messages + self.current_session_messages as f64)
-                    / (self.sessions_counted + 1) as f64;
+            self.avg_messages_per_session = (total_messages + self.current_session_messages as f64)
+                / (self.sessions_counted + 1) as f64;
 
             if let Some(start) = self.current_session_start {
                 let duration = start.elapsed().as_secs();

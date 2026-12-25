@@ -1,12 +1,7 @@
 pub mod panic;
 pub mod voice;
 
-use isotope_crypto::defaults::HANDSHAKE_TIMEOUT_SEC;
-use isotope_crypto::{BehaviorProfile, Identity, NoiseSession, validate_password};
-use isotope_net::{
-    connect_multi_hop, parse_proxy_chain, parse_target_address, read_packet, write_packet_as_client,
-};
-use isotope_protocol::{IsotopePacket, SignalType, WireMessage};
+use crate::ui::app::{decode_reply_wire_content, encode_reply_wire_content};
 use crate::ui::render::draw_ui;
 use crate::ui::sync_render::{draw_synced, CursorTracker, ScrollNormalizer};
 use crate::ui::widgets::logo::shimmer_frame;
@@ -17,13 +12,18 @@ use crate::ui::widgets::shortcuts_bar::PendingConfirmKind;
 use crate::ui::widgets::toast::ToastLevel;
 use crate::ui::widgets::vault_preview::{SafetyVerifyModalState, VaultPreviewState};
 use crate::ui::wizards::auth::{run_auth_wizard, AuthOutcome};
-use crate::ui::app::{decode_reply_wire_content, encode_reply_wire_content};
 use crate::ui::{
     ActiveModal, AppState, ConversationTarget, Focus, MessageKind, SearchScope, Tab, ThemeKind,
 };
+use isotope_crypto::defaults::HANDSHAKE_TIMEOUT_SEC;
 use isotope_crypto::{
     ring_sign, split_secret, RecoveryShard, RingKeypair, SafetyNumber, TrustState,
 };
+use isotope_crypto::{validate_password, BehaviorProfile, Identity, NoiseSession};
+use isotope_net::{
+    connect_multi_hop, parse_proxy_chain, parse_target_address, read_packet, write_packet_as_client,
+};
+use isotope_protocol::{IsotopePacket, SignalType, WireMessage};
 use isotope_vault::{HiddenVault, TransportKind, DEFAULT_HIDDEN_VAULT_BLOCKS};
 
 use panic::{expand_path, nuke_everything, sanitize_filename, set_panic_hook};
@@ -76,13 +76,21 @@ enum NetCommand {
 /// Events delivered from the background network worker (or demo simulator) to the UI loop.
 enum NetEvent {
     Status(String),
-    Encryption { level: String, epoch: u64, msgs_until_rekey: u64 },
+    Encryption {
+        level: String,
+        epoch: u64,
+        msgs_until_rekey: u64,
+    },
     Log(String),
     Toast(String, ToastLevel),
     Message(WireMessage),
-    Connected { tx: mpsc::Sender<NetCommand> },
+    Connected {
+        tx: mpsc::Sender<NetCommand>,
+    },
     Disconnected,
-    RekeyCompleted { epoch: u64 },
+    RekeyCompleted {
+        epoch: u64,
+    },
     Progress(String, f64),
     TransferComplete(String),
 }
@@ -115,7 +123,11 @@ fn read_process_rss_mb() -> f64 {
     #[cfg(target_os = "linux")]
     {
         if let Ok(statm) = fs::read_to_string("/proc/self/statm") {
-            if let Some(rss_pages) = statm.split_whitespace().nth(1).and_then(|s| s.parse::<u64>().ok()) {
+            if let Some(rss_pages) = statm
+                .split_whitespace()
+                .nth(1)
+                .and_then(|s| s.parse::<u64>().ok())
+            {
                 return (rss_pages * 4096) as f64 / (1024.0 * 1024.0);
             }
         }
@@ -284,31 +296,34 @@ pub async fn run(
     };
 
     // Ephemeral mode never touches disk for identity or vault!
-    let (id, user_pass, created_duress_pass): (Identity, Option<Zeroizing<String>>, Option<Zeroizing<String>>) =
-        if temp {
-            (Identity::generate("temp")?, None, None)
+    let (id, user_pass, created_duress_pass): (
+        Identity,
+        Option<Zeroizing<String>>,
+        Option<Zeroizing<String>>,
+    ) = if temp {
+        (Identity::generate("temp")?, None, None)
+    } else {
+        let path = Path::new(&identity);
+        if path.exists() {
+            println!("Enter identity password:");
+            let pass = Zeroizing::new(rpassword::read_password()?);
+            let loaded_id = Identity::load(&identity, &pass)?;
+            (loaded_id, Some(pass), None)
         } else {
-            let path = Path::new(&identity);
-            if path.exists() {
-                println!("Enter identity password:");
-                let pass = Zeroizing::new(rpassword::read_password()?);
-                let loaded_id = Identity::load(&identity, &pass)?;
-                (loaded_id, Some(pass), None)
-            } else {
-                println!("Identity file not found. Creating dual-slot identity.");
-                println!("Set REAL password (min 8 chars, 1 uppercase, 1 digit):");
-                let pass_ops = Zeroizing::new(rpassword::read_password()?);
-                validate_password(&pass_ops)?;
-                println!("Set DURESS password (distinct decoy password, same rules):");
-                let pass_casual = Zeroizing::new(rpassword::read_password()?);
-                validate_password(&pass_casual)?;
+            println!("Identity file not found. Creating dual-slot identity.");
+            println!("Set REAL password (min 8 chars, 1 uppercase, 1 digit):");
+            let pass_ops = Zeroizing::new(rpassword::read_password()?);
+            validate_password(&pass_ops)?;
+            println!("Set DURESS password (distinct decoy password, same rules):");
+            let pass_casual = Zeroizing::new(rpassword::read_password()?);
+            validate_password(&pass_casual)?;
 
-                Identity::setup_dual(&identity, &pass_ops, &pass_casual)?;
-                println!("Dual-slot identity created. Logging in with REAL profile...");
-                let loaded_id = Identity::load(&identity, &pass_ops)?;
-                (loaded_id, Some(pass_ops), Some(pass_casual))
-            }
-        };
+            Identity::setup_dual(&identity, &pass_ops, &pass_casual)?;
+            println!("Dual-slot identity created. Logging in with REAL profile...");
+            let loaded_id = Identity::load(&identity, &pass_ops)?;
+            (loaded_id, Some(pass_ops), Some(pass_casual))
+        }
+    };
 
     let mut app = AppState::new(
         username.clone(),
@@ -327,7 +342,9 @@ pub async fn run(
     };
 
     if temp {
-        app.add_log("Ephemeral (--temp) mode: zero-trace RAM identity; disk vault disabled.".to_string());
+        app.add_log(
+            "Ephemeral (--temp) mode: zero-trace RAM identity; disk vault disabled.".to_string(),
+        );
         app.vault_volume_label = "EPHEMERAL (DISABLED)".to_string();
     }
 
@@ -342,7 +359,8 @@ pub async fn run(
                 HiddenVault::create(vault_path, duress, pass, DEFAULT_HIDDEN_VAULT_BLOCKS)
             } else {
                 // Create standard single vault if identity already existed without a vault
-                isotope_vault::Vault::open(vault_path, pass).and_then(|_| HiddenVault::open(vault_path, pass))
+                isotope_vault::Vault::open(vault_path, pass)
+                    .and_then(|_| HiddenVault::open(vault_path, pass))
             }
         } else {
             HiddenVault::open(vault_path, pass)
@@ -442,7 +460,9 @@ async fn run_demo_inner(username: String, group: String) -> Result<LoopExit> {
     ];
     app.vault_state.select(Some(0));
     app.add_log("ISOTOPE v0.1.0 Fluid Workspace Demo initialized (offline simulation).".into());
-    app.add_log("Zero-Knowledge E2EE · Noise_XX + Kyber-1024 + Double Ratchet active (Epoch #3).".into());
+    app.add_log(
+        "Zero-Knowledge E2EE · Noise_XX + Kyber-1024 + Double Ratchet active (Epoch #3).".into(),
+    );
     app.add_log("Try Ctrl+K (Switch), Ctrl+F (Search), Ctrl+E (Anon), Ctrl+B (Sidebar), Alt+2 (Vault Studio).".into());
     app.channels = vec![group.clone(), "ops".into(), "cryptography".into()];
     app.active_target = ConversationTarget::Channel(group.clone());
@@ -650,7 +670,9 @@ async fn network_worker(
     loop {
         if retry_count > 0 {
             let delay = std::cmp::min(10, retry_count * 2) as u64;
-            let _ = ev_tx.send(NetEvent::Status(format!("RETRYING ({}s)", delay))).await;
+            let _ = ev_tx
+                .send(NetEvent::Status(format!("RETRYING ({}s)", delay)))
+                .await;
             let _ = ev_tx
                 .send(NetEvent::Log(format!("Reconnecting in {}s...", delay)))
                 .await;
@@ -704,7 +726,11 @@ async fn network_worker(
         let hs_res: Result<()> = async {
             let len = handshake.write_message(&[], &mut buf)?;
             write_packet_as_client(&mut stream, &buf[..len]).await?;
-            let msg = timeout(Duration::from_secs(HANDSHAKE_TIMEOUT_SEC), read_packet(&mut stream)).await??;
+            let msg = timeout(
+                Duration::from_secs(HANDSHAKE_TIMEOUT_SEC),
+                read_packet(&mut stream),
+            )
+            .await??;
             handshake.read_message(&msg, &mut buf)?;
             let len = handshake.write_message(&[], &mut buf)?;
             write_packet_as_client(&mut stream, &buf[..len]).await?;
@@ -769,7 +795,11 @@ async fn network_worker(
             .await;
 
         let pq_res: Result<()> = async {
-            let wire_buf = timeout(Duration::from_secs(HANDSHAKE_TIMEOUT_SEC), read_packet(&mut stream)).await??;
+            let wire_buf = timeout(
+                Duration::from_secs(HANDSHAKE_TIMEOUT_SEC),
+                read_packet(&mut stream),
+            )
+            .await??;
             let decrypted = session
                 .lock()
                 .map_err(|e| anyhow::anyhow!("Lock poisoned: {}", e))?
@@ -848,10 +878,15 @@ async fn network_worker(
             .await;
         let _ = ev_tx.send(NetEvent::Status("ONLINE".into())).await;
         let _ = ev_tx
-            .send(NetEvent::Log("Quantum shield established (Noise_XX + Kyber-1024).".into()))
+            .send(NetEvent::Log(
+                "Quantum shield established (Noise_XX + Kyber-1024).".into(),
+            ))
             .await;
         let _ = ev_tx
-            .send(NetEvent::Toast("Connected · Kyber-1024 active".into(), ToastLevel::Success))
+            .send(NetEvent::Toast(
+                "Connected · Kyber-1024 active".into(),
+                ToastLevel::Success,
+            ))
             .await;
 
         let (mut reader, mut writer) = stream.into_split();
@@ -867,7 +902,11 @@ async fn network_worker(
         let hb_handle = tokio::spawn(async move {
             loop {
                 tokio::time::sleep(Duration::from_secs(10)).await;
-                if hb_tx.send(NetCommand::Send(WireMessage::Heartbeat)).await.is_err() {
+                if hb_tx
+                    .send(NetCommand::Send(WireMessage::Heartbeat))
+                    .await
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -900,10 +939,7 @@ async fn network_worker(
         let rekey_handle = tokio::spawn(async move {
             loop {
                 tokio::time::sleep(Duration::from_secs(3)).await;
-                let needs = rekey_sess
-                    .lock()
-                    .map(|l| l.needs_rekey())
-                    .unwrap_or(false);
+                let needs = rekey_sess.lock().map(|l| l.needs_rekey()).unwrap_or(false);
                 if needs {
                     if rekey_tx.send(NetCommand::ForceRekey).await.is_err() {
                         break;
@@ -927,15 +963,21 @@ async fn network_worker(
                     .fetch_add(wire.len() as u64, Ordering::Relaxed);
 
                 let (plain, epoch, remaining) = {
-                    let Ok(mut lock) = sess_read.lock() else { break };
+                    let Ok(mut lock) = sess_read.lock() else {
+                        break;
+                    };
                     match lock.decrypt(&wire) {
                         Ok(p) => (p, lock.rekey_epoch, lock.messages_until_rekey()),
                         Err(_) => break, // Fatal AEAD tamper/desync -> reconnect
                     }
                 };
 
-                let Ok(pkt) = IsotopePacket::from_bytes(&plain) else { continue };
-                let Ok(msg) = bincode::deserialize::<WireMessage>(&pkt.payload) else { continue };
+                let Ok(pkt) = IsotopePacket::from_bytes(&plain) else {
+                    continue;
+                };
+                let Ok(msg) = bincode::deserialize::<WireMessage>(&pkt.payload) else {
+                    continue;
+                };
 
                 match msg {
                     WireMessage::Heartbeat | WireMessage::Dummy { .. } => {}
@@ -946,7 +988,9 @@ async fn network_worker(
                                 let ss = decapsulate(&ct, &sk);
                                 let ss_bytes = ss.as_bytes().to_vec();
                                 let new_epoch = {
-                                    let Ok(mut lock) = sess_read.lock() else { break };
+                                    let Ok(mut lock) = sess_read.lock() else {
+                                        break;
+                                    };
                                     // Immediately upgrade client RX so next server packet decrypts cleanly
                                     lock.upgrade_pq_rx(&ss_bytes, true);
                                     lock.rekey_epoch
@@ -1644,7 +1688,10 @@ async fn handle_key_event(
         app.focus = Focus::Input;
         app.composer.set_text("/join ");
         app.slash_dropdown.open = false;
-        app.show_toast("Type a #channel to join (or /msg @user for DM)", ToastLevel::Info);
+        app.show_toast(
+            "Type a #channel to join (or /msg @user for DM)",
+            ToastLevel::Info,
+        );
         return KeyOutcome::Redraw;
     }
 
@@ -1781,10 +1828,15 @@ async fn handle_key_event(
                                 app.set_tab(Tab::Vault);
                                 app.vault_filter.clear();
                                 app.vault_filter_active = false;
-                                if let Some(pos) = app.vault_files.iter().position(|(n, _)| n == &fname) {
+                                if let Some(pos) =
+                                    app.vault_files.iter().position(|(n, _)| n == &fname)
+                                {
                                     app.vault_state.select(Some(pos));
                                 }
-                                app.show_toast(format!("Previewing {fname} in Vault Studio"), ToastLevel::Info);
+                                app.show_toast(
+                                    format!("Previewing {fname} in Vault Studio"),
+                                    ToastLevel::Info,
+                                );
                             }
                             PaletteAction::VerifyPeer(peer) => {
                                 execute_command(
@@ -1814,7 +1866,11 @@ async fn handle_key_event(
                                 app.show_toast(
                                     format!(
                                         "Cover Traffic: {}",
-                                        if app.settings.cover_traffic { "ON" } else { "OFF" }
+                                        if app.settings.cover_traffic {
+                                            "ON"
+                                        } else {
+                                            "OFF"
+                                        }
                                     ),
                                     ToastLevel::Info,
                                 );
@@ -1822,7 +1878,10 @@ async fn handle_key_event(
                             PaletteAction::ToggleSidebar => {
                                 app.toggle_sidebar();
                                 app.show_toast(
-                                    format!("Sidebar: {}", app.settings.sidebar_mode.display_name()),
+                                    format!(
+                                        "Sidebar: {}",
+                                        app.settings.sidebar_mode.display_name()
+                                    ),
                                     ToastLevel::Info,
                                 );
                             }
@@ -1945,7 +2004,10 @@ async fn handle_key_event(
                     if let Some(ref mut sv) = app.safety_verify {
                         sv.trust_state = TrustState::Verified;
                         let peer = sv.peer_handle.clone();
-                        app.show_toast(format!("Verified @{peer} out-of-band!"), ToastLevel::Success);
+                        app.show_toast(
+                            format!("Verified @{peer} out-of-band!"),
+                            ToastLevel::Success,
+                        );
                     }
                 }
                 _ => return KeyOutcome::Noop,
@@ -1973,7 +2035,10 @@ async fn handle_key_event(
                     if let Some(&mid) = pinned_ids.get(app.pinned_drawer_selected) {
                         app.active_modal = ActiveModal::None;
                         if app.jump_to_message_id(mid) {
-                            app.show_toast(format!("Jumped to pinned message #{mid}"), ToastLevel::Info);
+                            app.show_toast(
+                                format!("Jumped to pinned message #{mid}"),
+                                ToastLevel::Info,
+                            );
                         }
                     } else {
                         app.active_modal = ActiveModal::None;
@@ -2387,7 +2452,10 @@ async fn handle_key_event(
                     }
                     app.show_toast(format!("Retracted message #{mid}"), ToastLevel::Info);
                 } else {
-                    app.show_toast("You can only retract your own messages", ToastLevel::Warning);
+                    app.show_toast(
+                        "You can only retract your own messages",
+                        ToastLevel::Warning,
+                    );
                 }
                 return KeyOutcome::Redraw;
             }
@@ -2403,11 +2471,19 @@ async fn handle_key_event(
                 return KeyOutcome::Redraw;
             }
             KeyCode::Char('g') if !ctrl && !alt => {
-                if let Some((parent_id, _, _)) = app.messages.get(sel_idx).and_then(|m| m.reply_to.clone()) {
+                if let Some((parent_id, _, _)) =
+                    app.messages.get(sel_idx).and_then(|m| m.reply_to.clone())
+                {
                     if app.jump_to_message_id(parent_id) {
-                        app.show_toast(format!("Jumped to original message #{parent_id}"), ToastLevel::Info);
+                        app.show_toast(
+                            format!("Jumped to original message #{parent_id}"),
+                            ToastLevel::Info,
+                        );
                     } else {
-                        app.show_toast("Original message is no longer in history", ToastLevel::Warning);
+                        app.show_toast(
+                            "Original message is no longer in history",
+                            ToastLevel::Warning,
+                        );
                     }
                 }
                 return KeyOutcome::Redraw;
@@ -2707,7 +2783,12 @@ async fn handle_key_event(
 
 fn rect_contains(rect: Option<ratatui::layout::Rect>, col: u16, row: u16) -> bool {
     rect.is_some_and(|r| {
-        r.width > 0 && r.height > 0 && col >= r.x && col < r.right() && row >= r.y && row < r.bottom()
+        r.width > 0
+            && r.height > 0
+            && col >= r.x
+            && col < r.right()
+            && row >= r.y
+            && row < r.bottom()
     })
 }
 
@@ -2731,7 +2812,9 @@ fn handle_mouse_event(
         MouseEventKind::ScrollUp => {
             match app.active_modal {
                 ActiveModal::Help => app.help_scroll = app.help_scroll.saturating_sub(2),
-                ActiveModal::MessageInspect => app.inspect_scroll = app.inspect_scroll.saturating_sub(2),
+                ActiveModal::MessageInspect => {
+                    app.inspect_scroll = app.inspect_scroll.saturating_sub(2)
+                }
                 ActiveModal::None
                     if app.current_tab == Tab::Comms
                         && app.slash_dropdown.open
@@ -2751,7 +2834,9 @@ fn handle_mouse_event(
         MouseEventKind::ScrollDown => {
             match app.active_modal {
                 ActiveModal::Help => app.help_scroll = app.help_scroll.saturating_add(2),
-                ActiveModal::MessageInspect => app.inspect_scroll = app.inspect_scroll.saturating_add(2),
+                ActiveModal::MessageInspect => {
+                    app.inspect_scroll = app.inspect_scroll.saturating_add(2)
+                }
                 ActiveModal::None
                     if app.current_tab == Tab::Comms
                         && app.slash_dropdown.open
@@ -2841,7 +2926,10 @@ fn handle_mouse_event(
                     if app.vault_available && !app.is_demo_mode {
                         app.open_browser(true);
                     } else {
-                        app.show_toast("Vault write unavailable in ephemeral/demo mode", ToastLevel::Warning);
+                        app.show_toast(
+                            "Vault write unavailable in ephemeral/demo mode",
+                            ToastLevel::Warning,
+                        );
                     }
                     return MouseOutcome::Redraw;
                 }
@@ -2868,7 +2956,9 @@ fn handle_mouse_event(
                         if isotope_vault::is_protected_vault_entry(&name) {
                             app.vault_confirm_delete = None;
                             app.show_toast(
-                                format!("Protected ISOTOPE system file '{name}' cannot be shredded"),
+                                format!(
+                                    "Protected ISOTOPE system file '{name}' cannot be shredded"
+                                ),
                                 ToastLevel::Error,
                             );
                             return MouseOutcome::Redraw;
@@ -3118,9 +3208,15 @@ fn handle_mouse_event(
             for (parent_id, rect) in app.hit_areas.reply_jump_rects.clone() {
                 if col >= rect.x && col < rect.right() && row >= rect.y && row < rect.bottom() {
                     if app.jump_to_message_id(parent_id) {
-                        app.show_toast(format!("Jumped to original message #{parent_id}"), ToastLevel::Info);
+                        app.show_toast(
+                            format!("Jumped to original message #{parent_id}"),
+                            ToastLevel::Info,
+                        );
                     } else {
-                        app.show_toast("Original message not in current buffer", ToastLevel::Warning);
+                        app.show_toast(
+                            "Original message not in current buffer",
+                            ToastLevel::Warning,
+                        );
                     }
                     return MouseOutcome::Redraw;
                 }
@@ -3212,7 +3308,10 @@ async fn execute_command(
             app.dashboard_state.rekey_epoch += 1;
             app.dashboard_state.msgs_until_rekey = isotope_crypto::noise::REKEY_MESSAGE_THRESHOLD;
             app.show_toast(
-                format!("Demo rotated Kyber-1024 · Epoch #{}", app.dashboard_state.rekey_epoch),
+                format!(
+                    "Demo rotated Kyber-1024 · Epoch #{}",
+                    app.dashboard_state.rekey_epoch
+                ),
                 ToastLevel::Success,
             );
             return None;
@@ -3318,7 +3417,10 @@ async fn execute_command(
                 }
                 app.show_toast(format!("Retracted message #{mid}"), ToastLevel::Info);
             } else {
-                app.show_toast("You can only retract your own messages", ToastLevel::Warning);
+                app.show_toast(
+                    "You can only retract your own messages",
+                    ToastLevel::Warning,
+                );
             }
         }
         return None;
@@ -3361,7 +3463,10 @@ async fn execute_command(
                         }))
                         .await;
                 }
-                app.show_toast("Dispatched Ristretto255 ring-signed anonymous frame", ToastLevel::Success);
+                app.show_toast(
+                    "Dispatched Ristretto255 ring-signed anonymous frame",
+                    ToastLevel::Success,
+                );
             }
         }
         return None;
@@ -3399,7 +3504,10 @@ async fn execute_command(
                 MessageKind::System,
                 Some(120),
             );
-            app.show_toast("Generated 3-of-5 recovery shards (auto-burns in 120s)", ToastLevel::Warning);
+            app.show_toast(
+                "Generated 3-of-5 recovery shards (auto-burns in 120s)",
+                ToastLevel::Warning,
+            );
         }
         return None;
     }
@@ -3412,7 +3520,9 @@ async fn execute_command(
                         app.vault_preview = Some(VaultPreviewState::new(fname, bytes));
                         app.active_modal = ActiveModal::VaultPreview;
                     }
-                    Err(e) => app.show_toast(format!("Vault preview failed: {e}"), ToastLevel::Error),
+                    Err(e) => {
+                        app.show_toast(format!("Vault preview failed: {e}"), ToastLevel::Error)
+                    }
                 }
             } else if app.is_demo_mode {
                 let sample = format!(
@@ -3446,7 +3556,11 @@ async fn execute_command(
                     .await;
             }
             app.show_toast(
-                if pinned { format!("Pinned #{mid}") } else { format!("Unpinned #{mid}") },
+                if pinned {
+                    format!("Pinned #{mid}")
+                } else {
+                    format!("Unpinned #{mid}")
+                },
                 ToastLevel::Info,
             );
         }
@@ -3456,7 +3570,10 @@ async fn execute_command(
         if let Some(kind) = ThemeKind::from_name(name) {
             app.settings.theme_kind = kind;
             app.theme = kind.resolve();
-            app.show_toast(format!("Theme: {}", kind.display_name()), ToastLevel::Success);
+            app.show_toast(
+                format!("Theme: {}", kind.display_name()),
+                ToastLevel::Success,
+            );
         } else {
             app.show_toast(
                 "Themes: night | oscura | tokyonight | rosepine | day | terminal",
@@ -3568,7 +3685,10 @@ async fn execute_command(
             );
             app.open_dm(target);
         } else {
-            app.show_toast("Usage: /ttl <user> <seconds> <message>", ToastLevel::Warning);
+            app.show_toast(
+                "Usage: /ttl <user> <seconds> <message>",
+                ToastLevel::Warning,
+            );
         }
         return None;
     }
@@ -3583,7 +3703,10 @@ async fn execute_command(
             if path.is_file() {
                 let size = metadata.len();
                 if size > MAX_FILE_SIZE {
-                    app.show_toast(format!("File too large ({} MB > 10 MB)", size / 1024 / 1024), ToastLevel::Error);
+                    app.show_toast(
+                        format!("File too large ({} MB > 10 MB)", size / 1024 / 1024),
+                        ToastLevel::Error,
+                    );
                 } else if let Ok(raw) = fs::read(&path) {
                     let blake3_hash = *blake3::hash(&raw).as_bytes();
                     let id = rand::thread_rng().gen_range(1000..9999);
@@ -3649,16 +3772,27 @@ async fn execute_command(
                         match v.write_file(filename, &data) {
                             Ok(_) => {
                                 app.vault_files = v.list_files_with_sizes();
-                                app.add_log(format!("Stored '{}' ({} B) in Vault", filename, data.len()));
-                                app.show_toast(format!("Encrypted '{}' into Vault", filename), ToastLevel::Success);
+                                app.add_log(format!(
+                                    "Stored '{}' ({} B) in Vault",
+                                    filename,
+                                    data.len()
+                                ));
+                                app.show_toast(
+                                    format!("Encrypted '{}' into Vault", filename),
+                                    ToastLevel::Success,
+                                );
                             }
-                            Err(e) => app.show_toast(format!("Vault write error: {}", e), ToastLevel::Error),
+                            Err(e) => app
+                                .show_toast(format!("Vault write error: {}", e), ToastLevel::Error),
                         }
                     }
                     Err(e) => app.show_toast(format!("Read error: {}", e), ToastLevel::Error),
                 }
             } else {
-                app.show_toast("Vault not unlocked (disabled in --temp/demo)", ToastLevel::Warning);
+                app.show_toast(
+                    "Vault not unlocked (disabled in --temp/demo)",
+                    ToastLevel::Warning,
+                );
             }
         } else {
             app.show_toast("File not found", ToastLevel::Error);
@@ -3681,7 +3815,10 @@ async fn execute_command(
                     let out_path = Path::new("downloads").join(&safe_name);
                     match fs::write(&out_path, data) {
                         Ok(_) => {
-                            app.show_toast(format!("Extracted to downloads/{}", safe_name), ToastLevel::Success);
+                            app.show_toast(
+                                format!("Extracted to downloads/{}", safe_name),
+                                ToastLevel::Success,
+                            );
                             app.add_log(format!("Extracted vault file to {:?}", out_path));
                         }
                         Err(e) => app.show_toast(format!("Write error: {}", e), ToastLevel::Error),
@@ -3690,7 +3827,10 @@ async fn execute_command(
                 Err(e) => app.show_toast(format!("Vault read error: {}", e), ToastLevel::Error),
             }
         } else if app.is_demo_mode {
-            app.show_toast(format!("[Demo] Simulated extract of {}", safe_name), ToastLevel::Info);
+            app.show_toast(
+                format!("[Demo] Simulated extract of {}", safe_name),
+                ToastLevel::Info,
+            );
         } else {
             app.show_toast("Vault not available", ToastLevel::Warning);
         }
@@ -3700,7 +3840,10 @@ async fn execute_command(
         let raw_name = filename.trim();
         if isotope_vault::is_protected_vault_entry(raw_name) {
             app.show_toast(
-                format!("Protected ISOTOPE system file '{}' cannot be shredded", raw_name),
+                format!(
+                    "Protected ISOTOPE system file '{}' cannot be shredded",
+                    raw_name
+                ),
                 ToastLevel::Error,
             );
             return None;
@@ -3709,7 +3852,10 @@ async fn execute_command(
             match v.delete_file(raw_name) {
                 Ok(_) => {
                     app.vault_files = v.list_files_with_sizes();
-                    app.show_toast(format!("Shredded '{}' from Vault", raw_name), ToastLevel::Success);
+                    app.show_toast(
+                        format!("Shredded '{}' from Vault", raw_name),
+                        ToastLevel::Success,
+                    );
                     app.add_log(format!("Shredded vault file '{}'", raw_name));
                 }
                 Err(e) => app.show_toast(format!("Vault delete error: {}", e), ToastLevel::Error),
@@ -3819,9 +3965,15 @@ async fn execute_command(
                 }))
                 .await;
         } else {
-            app.show_toast("Not connected yet — anonymous frame not sent", ToastLevel::Warning);
+            app.show_toast(
+                "Not connected yet — anonymous frame not sent",
+                ToastLevel::Warning,
+            );
         }
-        app.show_toast("Dispatched Ristretto255 ring-signed anonymous frame", ToastLevel::Success);
+        app.show_toast(
+            "Dispatched Ristretto255 ring-signed anonymous frame",
+            ToastLevel::Success,
+        );
         return None;
     }
 
@@ -3914,7 +4066,10 @@ async fn execute_command(
                     id: reply_id,
                     channel: reply_ch,
                     sender: "Cipher".into(),
-                    content: format!("Copy that — received encrypted payload: *\"{}\"*", echo_preview),
+                    content: format!(
+                        "Copy that — received encrypted payload: *\"{}\"*",
+                        echo_preview
+                    ),
                     timestamp: Utc::now(),
                     ttl: active_ttl,
                 }))
@@ -3952,11 +4107,17 @@ async fn handle_wire_message(
     active_downloads: &mut HashMap<u32, ActiveDownload>,
 ) -> bool {
     match msg {
-        WireMessage::Join { username, group, .. } => {
+        WireMessage::Join {
+            username, group, ..
+        } => {
             app.add_log(format!("{} joined #{}", username, group));
         }
         WireMessage::PeerList { mut peers } => {
-            peers.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b)));
+            peers.sort_by(|a, b| {
+                a.to_lowercase()
+                    .cmp(&b.to_lowercase())
+                    .then_with(|| a.cmp(b))
+            });
             app.peers = peers;
         }
         WireMessage::ChannelMembers { channel, members } => {
@@ -4004,11 +4165,10 @@ async fn handle_wire_message(
             }
             if sender != app.username {
                 if let Some(ref tx) = net_tx {
-                    let _ = tx
-                        .try_send(NetCommand::Send(WireMessage::ReadReceipt {
-                            message_id: id,
-                            reader: app.username.clone(),
-                        }));
+                    let _ = tx.try_send(NetCommand::Send(WireMessage::ReadReceipt {
+                        message_id: id,
+                        reader: app.username.clone(),
+                    }));
                 }
             }
         }
@@ -4043,7 +4203,10 @@ async fn handle_wire_message(
         } => {
             if pinned {
                 app.pinned_ids.insert(message_id);
-                app.show_toast(format!("{pinned_by} pinned #{message_id}"), ToastLevel::Info);
+                app.show_toast(
+                    format!("{pinned_by} pinned #{message_id}"),
+                    ToastLevel::Info,
+                );
             } else {
                 app.pinned_ids.remove(&message_id);
             }
@@ -4101,11 +4264,10 @@ async fn handle_wire_message(
             );
             if sender != app.username {
                 if let Some(ref tx) = net_tx {
-                    let _ = tx
-                        .try_send(NetCommand::Send(WireMessage::ReadReceipt {
-                            message_id: id,
-                            reader: app.username.clone(),
-                        }));
+                    let _ = tx.try_send(NetCommand::Send(WireMessage::ReadReceipt {
+                        message_id: id,
+                        reader: app.username.clone(),
+                    }));
                 }
             }
         }
@@ -4206,7 +4368,10 @@ async fn handle_wire_message(
                                     if i % 8 == 0 || i as u32 + 1 == total {
                                         let pct = (i + 1) as f64 / total as f64;
                                         let _ = tx_ev
-                                            .send(NetEvent::Progress(file_name_display.clone(), pct))
+                                            .send(NetEvent::Progress(
+                                                file_name_display.clone(),
+                                                pct,
+                                            ))
                                             .await;
                                     }
                                     tokio::time::sleep(Duration::from_millis(2)).await;
@@ -4228,10 +4393,10 @@ async fn handle_wire_message(
         } => {
             if download_whitelist.contains(&file_id) && total_chunks > 0 {
                 let entry = active_downloads.entry(file_id).or_insert_with(|| {
-                    let (name, _, hash) = pending_offers
-                        .get(&file_id)
-                        .cloned()
-                        .unwrap_or_else(|| (format!("file_{}.bin", file_id), String::new(), [0u8; 32]));
+                    let (name, _, hash) =
+                        pending_offers.get(&file_id).cloned().unwrap_or_else(|| {
+                            (format!("file_{}.bin", file_id), String::new(), [0u8; 32])
+                        });
                     ActiveDownload {
                         name,
                         expected_hash: hash,
@@ -4261,10 +4426,14 @@ async fn handle_wire_message(
                         }
 
                         if !complete {
-                            app.show_toast("Download incomplete — missing chunks", ToastLevel::Error);
+                            app.show_toast(
+                                "Download incomplete — missing chunks",
+                                ToastLevel::Error,
+                            );
                         } else {
                             let actual_hash = *blake3::hash(&assembled).as_bytes();
-                            if done.expected_hash != [0u8; 32] && actual_hash != done.expected_hash {
+                            if done.expected_hash != [0u8; 32] && actual_hash != done.expected_hash
+                            {
                                 app.add_msg(
                                     "SYSTEM".into(),
                                     format!(
@@ -4285,7 +4454,10 @@ async fn handle_wire_message(
                                                 assembled.len()
                                             ),
                                         );
-                                        app.show_toast(format!("Downloaded {}", safe), ToastLevel::Success);
+                                        app.show_toast(
+                                            format!("Downloaded {}", safe),
+                                            ToastLevel::Success,
+                                        );
                                     }
                                 }
                             }
@@ -4444,23 +4616,51 @@ mod tests {
 
         let backend = TestBackend::new(130, 40);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        terminal
+            .draw(|f| {
+                draw_ui(f, &mut app);
+            })
+            .unwrap();
 
         let mut scroll_norm = ScrollNormalizer::new();
 
         // Click `[◈ ANON]` composer chip
-        let anon_rect = app.hit_areas.composer_chips.anon_chip.expect("anon chip hitbox");
-        let _ = handle_mouse_event(&mut app, make_click(anon_rect.x + 1, anon_rect.y), &mut scroll_norm);
+        let anon_rect = app
+            .hit_areas
+            .composer_chips
+            .anon_chip
+            .expect("anon chip hitbox");
+        let _ = handle_mouse_event(
+            &mut app,
+            make_click(anon_rect.x + 1, anon_rect.y),
+            &mut scroll_norm,
+        );
         assert!(app.anon_mode);
 
         // Click `[p Pin]` SelectionBox pill -> emits RunCommand("/pin 7")
-        let pin_rect = app.hit_areas.selection_pills.pin_pill.expect("pin pill hitbox");
-        let res = handle_mouse_event(&mut app, make_click(pin_rect.x + 1, pin_rect.y), &mut scroll_norm);
+        let pin_rect = app
+            .hit_areas
+            .selection_pills
+            .pin_pill
+            .expect("pin pill hitbox");
+        let res = handle_mouse_event(
+            &mut app,
+            make_click(pin_rect.x + 1, pin_rect.y),
+            &mut scroll_norm,
+        );
         assert!(matches!(res, MouseOutcome::RunCommand(ref c) if c == "/pin 7"));
 
         // Click `[r Reply]` SelectionBox pill -> sets Reply Banner
-        let reply_rect = app.hit_areas.selection_pills.reply_pill.expect("reply pill hitbox");
-        let _ = handle_mouse_event(&mut app, make_click(reply_rect.x + 1, reply_rect.y), &mut scroll_norm);
+        let reply_rect = app
+            .hit_areas
+            .selection_pills
+            .reply_pill
+            .expect("reply pill hitbox");
+        let _ = handle_mouse_event(
+            &mut app,
+            make_click(reply_rect.x + 1, reply_rect.y),
+            &mut scroll_norm,
+        );
         assert!(app.reply_to.is_some());
 
         // Add a reply message referencing #7, draw, and click its Quoted Reply Card -> jumps to #7!
@@ -4474,15 +4674,27 @@ mod tests {
             Some((7, "Cipher".into(), "Click-test message payload.".into())),
         );
         app.selected_msg_index = Some(1);
-        terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+        terminal
+            .draw(|f| {
+                draw_ui(f, &mut app);
+            })
+            .unwrap();
         let (jump_id, jump_rect) = app.hit_areas.reply_jump_rects[0];
         assert_eq!(jump_id, 7);
-        let _ = handle_mouse_event(&mut app, make_click(jump_rect.x + 2, jump_rect.y), &mut scroll_norm);
+        let _ = handle_mouse_event(
+            &mut app,
+            make_click(jump_rect.x + 2, jump_rect.y),
+            &mut scroll_norm,
+        );
         assert_eq!(app.selected_msg_index, Some(0));
 
         // Click `[Lock]` in Room Header -> returns MouseOutcome::LockAndSwitchHub
         let lock_rect = app.hit_areas.room_lock_btn.expect("lock button hitbox");
-        let res = handle_mouse_event(&mut app, make_click(lock_rect.x + 1, lock_rect.y), &mut scroll_norm);
+        let res = handle_mouse_event(
+            &mut app,
+            make_click(lock_rect.x + 1, lock_rect.y),
+            &mut scroll_norm,
+        );
         assert!(matches!(res, MouseOutcome::LockAndSwitchHub));
     }
 
@@ -4537,7 +4749,10 @@ mod tests {
         )
         .await;
         assert!(
-            matches!(net_rx.try_recv(), Ok(NetCommand::Send(WireMessage::Typing { .. }))),
+            matches!(
+                net_rx.try_recv(),
+                Ok(NetCommand::Send(WireMessage::Typing { .. }))
+            ),
             "Typing indicator should fire normally when ANON mode is OFF"
         );
 
@@ -4555,7 +4770,11 @@ mod tests {
             &mut behavior,
         )
         .await;
-        assert_eq!(app.vault_files.len(), 1, "Protected system dotfile must never be deleted");
+        assert_eq!(
+            app.vault_files.len(),
+            1,
+            "Protected system dotfile must never be deleted"
+        );
 
         // 3. Edit (`e`) and Retract (`x`) own message in Message Action Mode
         app.add_msg_in_room(
@@ -4601,7 +4820,10 @@ mod tests {
         assert!(app.messages[0].content.contains("Edited text"));
         assert!(matches!(
             net_rx.try_recv(),
-            Ok(NetCommand::Send(WireMessage::MessageEdit { message_id: 42, .. }))
+            Ok(NetCommand::Send(WireMessage::MessageEdit {
+                message_id: 42,
+                ..
+            }))
         ));
 
         app.selected_msg_index = Some(0);
@@ -4618,10 +4840,16 @@ mod tests {
             &mut last_typing,
         )
         .await;
-        assert!(app.messages.is_empty(), "Retracted message must be removed locally");
+        assert!(
+            app.messages.is_empty(),
+            "Retracted message must be removed locally"
+        );
         assert!(matches!(
             net_rx.try_recv(),
-            Ok(NetCommand::Send(WireMessage::MessageRetract { message_id: 42, .. }))
+            Ok(NetCommand::Send(WireMessage::MessageRetract {
+                message_id: 42,
+                ..
+            }))
         ));
     }
 }

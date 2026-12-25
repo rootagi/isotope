@@ -104,11 +104,7 @@ fn parse_ring_points(ring_public_keys: &[Vec<u8>]) -> Option<Vec<RistrettoPoint>
 ///
 /// The signer's Ristretto public key (`derive_ring_public_key(my_private)`) MUST appear
 /// in `ring_public_keys`; otherwise returns an empty `Vec` (refusing to emit a bogus sig).
-pub fn ring_sign(
-    message: &[u8],
-    my_private: &[u8],
-    ring_public_keys: &[Vec<u8>],
-) -> Vec<u8> {
+pub fn ring_sign(message: &[u8], my_private: &[u8], ring_public_keys: &[Vec<u8>]) -> Vec<u8> {
     if ring_public_keys.is_empty() || my_private.is_empty() {
         return vec![];
     }
@@ -161,11 +157,7 @@ pub fn ring_sign(
 }
 
 /// Verify a Ristretto255 SAG ring signature against `message` and `ring_public_keys`.
-pub fn ring_verify(
-    message: &[u8],
-    signature: &[u8],
-    ring_public_keys: &[Vec<u8>],
-) -> bool {
+pub fn ring_verify(message: &[u8], signature: &[u8], ring_public_keys: &[Vec<u8>]) -> bool {
     let n = ring_public_keys.len();
     if n == 0 || signature.len() != 32 + n * 32 {
         return false;

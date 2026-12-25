@@ -116,7 +116,12 @@ pub fn render_command_palette(
 
     // Search prompt
     Paragraph::new(Line::from(vec![
-        Span::styled(" ⌕ ", Style::default().fg(theme.accent_self).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            " ⌕ ",
+            Style::default()
+                .fg(theme.accent_self)
+                .add_modifier(Modifier::BOLD),
+        ),
         Span::styled(
             if state.query.is_empty() {
                 "Jump to #channel, @DM, Vault file, peer verify, theme, or command…".to_string()
@@ -144,25 +149,42 @@ pub fn render_command_palette(
             last_section = Some(entry.section);
             all_lines.push(Line::from(Span::styled(
                 format!("  ── {} ", entry.section.to_uppercase()),
-                Style::default().fg(theme.accent_quantum).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(theme.accent_quantum)
+                    .add_modifier(Modifier::BOLD),
             )));
         }
         let sel = vis_idx == state.selected;
         if sel {
             selected_line_idx = all_lines.len();
         }
-        let row_bg = if sel { theme.bg_highlight } else { theme.bg_dark };
+        let row_bg = if sel {
+            theme.bg_highlight
+        } else {
+            theme.bg_dark
+        };
         all_lines.push(Line::from(vec![
             Span::styled(
                 if sel { " ▸ " } else { "   " },
-                Style::default().fg(theme.accent_self).bg(row_bg).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(theme.accent_self)
+                    .bg(row_bg)
+                    .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
                 format!("{:<26}", entry.title),
                 Style::default()
-                    .fg(if sel { theme.text_primary } else { theme.text_secondary })
+                    .fg(if sel {
+                        theme.text_primary
+                    } else {
+                        theme.text_secondary
+                    })
                     .bg(row_bg)
-                    .add_modifier(if sel { Modifier::BOLD } else { Modifier::empty() }),
+                    .add_modifier(if sel {
+                        Modifier::BOLD
+                    } else {
+                        Modifier::empty()
+                    }),
             ),
             Span::styled(
                 format!(" {} ", entry.detail),

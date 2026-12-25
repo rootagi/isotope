@@ -1,5 +1,5 @@
+use anyhow::{bail, Context, Result};
 use std::net::SocketAddr;
-use anyhow::{Result, bail, Context};
 
 pub fn parse_onion_address(addr: &str) -> Result<(String, u16)> {
     parse_target_address(addr, false)
@@ -22,7 +22,8 @@ pub fn parse_target_address(addr: &str, allow_direct: bool) -> Result<(String, u
     }
 
     if allow_direct && !host.ends_with(".onion") {
-        let is_local = host == "127.0.0.1" || host == "localhost" || host == "[::1]" || host == "::1";
+        let is_local =
+            host == "127.0.0.1" || host == "localhost" || host == "[::1]" || host == "::1";
         if !is_local {
             bail!("--direct is restricted to localhost / 127.0.0.1 to protect OPSEC");
         }

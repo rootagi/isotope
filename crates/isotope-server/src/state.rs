@@ -155,11 +155,7 @@ impl ServerState {
 
     /// Returns true if `fp` belongs to `channel` (either as primary group or subscribed channel).
     pub fn is_in_channel(&self, channel: &str, fp: &str) -> bool {
-        if self
-            .users
-            .get(fp)
-            .is_some_and(|u| u.group == channel)
-        {
+        if self.users.get(fp).is_some_and(|u| u.group == channel) {
             return true;
         }
         self.channel_members
@@ -189,7 +185,11 @@ impl ServerState {
             })
             .map(|r| r.value().username.clone())
             .collect();
-        members.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b)));
+        members.sort_by(|a, b| {
+            a.to_lowercase()
+                .cmp(&b.to_lowercase())
+                .then_with(|| a.cmp(b))
+        });
         members.dedup();
         self.send_to_channel(
             channel,
@@ -259,8 +259,7 @@ impl ServerState {
             .users
             .iter()
             .filter(|r| {
-                r.value().group == group
-                    && exclude_fp.map_or(true, |ex| r.key().as_str() != ex)
+                r.value().group == group && exclude_fp.map_or(true, |ex| r.key().as_str() != ex)
             })
             .map(|r| r.value().tx.clone())
             .collect();
@@ -291,7 +290,11 @@ impl ServerState {
                 .filter(|(other_fp, _, _)| other_fp != fp)
                 .map(|(_, name, _)| name.clone())
                 .collect();
-            peers.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b)));
+            peers.sort_by(|a, b| {
+                a.to_lowercase()
+                    .cmp(&b.to_lowercase())
+                    .then_with(|| a.cmp(b))
+            });
             let _ = tx.try_send(ClientOut::Message(WireMessage::PeerList { peers }));
         }
     }

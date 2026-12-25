@@ -169,7 +169,9 @@ fn probe_terminal_caps_uncached() -> TerminalCaps {
         || std::env::var_os("SSH_CLIENT").is_some();
 
     let color_depth = detect_color_depth();
-    let term_program = std::env::var("TERM_PROGRAM").unwrap_or_default().to_lowercase();
+    let term_program = std::env::var("TERM_PROGRAM")
+        .unwrap_or_default()
+        .to_lowercase();
     let term = std::env::var("TERM").unwrap_or_default().to_lowercase();
 
     let graphics = if color_depth != ColorDepth::TrueColor {
@@ -210,7 +212,9 @@ fn detect_color_depth() -> ColorDepth {
         Some(level) if level.has_16m => ColorDepth::TrueColor,
         Some(level) if level.has_256 => ColorDepth::Ansi256,
         _ => {
-            let colorterm = std::env::var("COLORTERM").unwrap_or_default().to_lowercase();
+            let colorterm = std::env::var("COLORTERM")
+                .unwrap_or_default()
+                .to_lowercase();
             if colorterm.contains("truecolor") || colorterm.contains("24bit") {
                 ColorDepth::TrueColor
             } else {

@@ -313,7 +313,10 @@ impl DoubleRatchetSession {
     /// Decrypt an incoming `RatchetEnvelope`, handling DH ratchet steps and out-of-order messages.
     pub fn decrypt(&mut self, env: &RatchetEnvelope) -> Result<Vec<u8>> {
         // 1. Check skipped-message keys first (out-of-order delivery)
-        if let Some(mut mk) = self.skipped.remove(&(env.header.dh_pub, env.header.msg_num)) {
+        if let Some(mut mk) = self
+            .skipped
+            .remove(&(env.header.dh_pub, env.header.msg_num))
+        {
             let pt = decrypt_with_key(&mk, &env.header, &env.ciphertext);
             mk.zeroize();
             return pt;
@@ -424,7 +427,11 @@ fn header_aad(header: &RatchetHeader) -> [u8; 40] {
     aad
 }
 
-fn decrypt_with_key(msg_key: &[u8; 32], header: &RatchetHeader, ciphertext: &[u8]) -> Result<Vec<u8>> {
+fn decrypt_with_key(
+    msg_key: &[u8; 32],
+    header: &RatchetHeader,
+    ciphertext: &[u8],
+) -> Result<Vec<u8>> {
     let aad = header_aad(header);
     let nonce_bytes = derive_msg_nonce(msg_key, header.msg_num);
     let cipher = ChaCha20Poly1305::new(Key::from_slice(msg_key));
@@ -681,7 +688,10 @@ mod tests {
 
         // Bob replies (triggers DH ratchet step!), then Alice replies (another DH ratchet step!)
         let b1 = bob.encrypt(b"copy that alice, ratcheting back").unwrap();
-        assert_eq!(alice.decrypt(&b1).unwrap(), b"copy that alice, ratcheting back");
+        assert_eq!(
+            alice.decrypt(&b1).unwrap(),
+            b"copy that alice, ratcheting back"
+        );
 
         let a4 = alice.encrypt(b"post-compromise secure reply").unwrap();
         assert_eq!(bob.decrypt(&a4).unwrap(), b"post-compromise secure reply");
@@ -699,8 +709,14 @@ mod tests {
         let c0 = alice_sk.encrypt(b"zero-knowledge channel msg 0").unwrap();
         let c1 = alice_sk.encrypt(b"zero-knowledge channel msg 1").unwrap();
 
-        assert_eq!(bob_rx.decrypt(&c1).unwrap(), b"zero-knowledge channel msg 1");
-        assert_eq!(bob_rx.decrypt(&c0).unwrap(), b"zero-knowledge channel msg 0");
+        assert_eq!(
+            bob_rx.decrypt(&c1).unwrap(),
+            b"zero-knowledge channel msg 1"
+        );
+        assert_eq!(
+            bob_rx.decrypt(&c0).unwrap(),
+            b"zero-knowledge channel msg 0"
+        );
 
         // After rotation (e.g., Bob was kicked), Bob cannot decrypt epoch 2
         let _new_dist = alice_sk.rotate();

@@ -38,7 +38,10 @@ pub fn draw_top_bar(f: &mut Frame, app: &mut AppState, area: Rect) {
     };
 
     let brand_spans = [
-        (format!("{} ", dot), Style::default().fg(dot_color).bg(bar_bg)),
+        (
+            format!("{} ", dot),
+            Style::default().fg(dot_color).bg(bar_bg),
+        ),
         (
             "ISOTOPE".to_string(),
             Style::default()
@@ -209,9 +212,9 @@ pub fn draw_top_bar(f: &mut Frame, app: &mut AppState, area: Rect) {
             height: 1,
         };
         app.hit_areas.palette_btn = Some(pal_rect);
-        let pal_hov = app.mouse_pos.is_some_and(|(mx, my)| {
-            my == area.y && mx >= pal_rect.x && mx < pal_rect.right()
-        });
+        let pal_hov = app
+            .mouse_pos
+            .is_some_and(|(mx, my)| my == area.y && mx >= pal_rect.x && mx < pal_rect.right());
         buf.set_span(
             cx,
             area.y,

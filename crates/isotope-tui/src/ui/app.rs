@@ -49,7 +49,8 @@ pub fn decode_reply_wire_content(raw: &str) -> (Option<(u64, String, String)>, S
         return (None, raw.to_string());
     };
     let mut parts = header.splitn(3, '|');
-    let (Some(id_s), Some(sender), Some(snippet)) = (parts.next(), parts.next(), parts.next()) else {
+    let (Some(id_s), Some(sender), Some(snippet)) = (parts.next(), parts.next(), parts.next())
+    else {
         return (None, raw.to_string());
     };
     let Ok(id) = id_s.parse::<u64>() else {
@@ -620,11 +621,23 @@ impl AppState {
         }
         // Core OPSEC & Messaging Commands
         for (cmd, desc, key) in [
-            ("/anon ", "Send Ristretto255 ring-signed anonymous message", "Ctrl+E"),
+            (
+                "/anon ",
+                "Send Ristretto255 ring-signed anonymous message",
+                "Ctrl+E",
+            ),
             ("/verify ", "Open Safety Number & QR peer verification", ""),
             ("/join ", "Subscribe to another #channel", "Ctrl+N"),
-            ("/rekey", "Force immediate Kyber-1024 PQ ratchet rotation", ""),
-            ("/backup-shards", "Generate 3-of-5 GF(256) Shamir recovery shards", ""),
+            (
+                "/rekey",
+                "Force immediate Kyber-1024 PQ ratchet rotation",
+                "",
+            ),
+            (
+                "/backup-shards",
+                "Generate 3-of-5 GF(256) Shamir recovery shards",
+                "",
+            ),
             ("/settings", "Open appearance & OPSEC settings", "Ctrl+,"),
             ("/help", "Open keyboard shortcuts & reference", "Ctrl+/"),
         ] {
@@ -695,7 +708,14 @@ impl AppState {
         entries.push(PaletteEntry {
             section: "OPSEC",
             title: "Toggle Cover-Traffic Padding".into(),
-            detail: format!("Currently {}", if self.settings.cover_traffic { "ON" } else { "OFF" }),
+            detail: format!(
+                "Currently {}",
+                if self.settings.cover_traffic {
+                    "ON"
+                } else {
+                    "OFF"
+                }
+            ),
             shortcut: String::new(),
             action: PaletteAction::ToggleCoverTraffic,
         });
@@ -942,7 +962,11 @@ impl AppState {
             .remove(&ConversationTarget::Channel(clean.clone()));
         self.channel_members.remove(&clean);
         if self.active_target == ConversationTarget::Channel(clean.clone()) {
-            let fallback = self.channels.first().cloned().unwrap_or_else(|| self.group.clone());
+            let fallback = self
+                .channels
+                .first()
+                .cloned()
+                .unwrap_or_else(|| self.group.clone());
             self.switch_channel(&fallback);
         }
         Some(clean)
@@ -952,7 +976,10 @@ impl AppState {
     pub fn active_channel_peer_count(&self) -> usize {
         if let ConversationTarget::Channel(ref ch) = self.active_target {
             if let Some(members) = self.channel_members.get(ch) {
-                return members.iter().filter(|m| m.as_str() != self.username).count();
+                return members
+                    .iter()
+                    .filter(|m| m.as_str() != self.username)
+                    .count();
             }
         }
         self.peers.len()
@@ -970,12 +997,7 @@ impl AppState {
     /// Attach a quoted reply banner for the given message index in `self.messages`.
     pub fn set_reply_to_message(&mut self, msg_idx: usize) {
         if let Some(m) = self.messages.get(msg_idx) {
-            let clean_preview: String = m
-                .content
-                .replace('\n', " ")
-                .chars()
-                .take(64)
-                .collect();
+            let clean_preview: String = m.content.replace('\n', " ").chars().take(64).collect();
             self.editing_msg_id = None;
             self.reply_to_id = Some(m.id);
             self.reply_to = Some((m.id, m.sender.clone(), clean_preview));
@@ -1222,8 +1244,20 @@ impl AppState {
         self.add_msg_with_id(id, sender, content, kind, None)
     }
 
-    pub fn add_ttl_msg(&mut self, id: u64, sender: String, content: String, ttl_seconds: u64) -> u64 {
-        self.add_msg_with_id(id, sender, content, MessageKind::DirectMessage, Some(ttl_seconds))
+    pub fn add_ttl_msg(
+        &mut self,
+        id: u64,
+        sender: String,
+        content: String,
+        ttl_seconds: u64,
+    ) -> u64 {
+        self.add_msg_with_id(
+            id,
+            sender,
+            content,
+            MessageKind::DirectMessage,
+            Some(ttl_seconds),
+        )
     }
 
     pub fn add_log(&mut self, log: String) {
@@ -1245,7 +1279,8 @@ impl AppState {
             file_offer_id: None,
         });
         if self.system_logs.len() > MAX_SYSTEM_LOGS {
-            self.system_logs.drain(0..self.system_logs.len() - MAX_SYSTEM_LOGS);
+            self.system_logs
+                .drain(0..self.system_logs.len() - MAX_SYSTEM_LOGS);
         }
     }
 
@@ -1280,7 +1315,8 @@ impl AppState {
 
     pub fn cleanup_typing(&mut self) {
         let timeout = std::time::Duration::from_secs(3);
-        self.typing_users.retain(|_, instant| instant.elapsed() < timeout);
+        self.typing_users
+            .retain(|_, instant| instant.elapsed() < timeout);
     }
 
     pub fn mark_read(&mut self, message_id: u64, reader: String) {
@@ -1432,9 +1468,8 @@ impl AppState {
 
     pub fn cleanup_expired(&mut self) {
         let now = Utc::now();
-        self.messages.retain(|msg| {
-            msg.expires_at.map_or(true, |expiry| expiry > now)
-        });
+        self.messages
+            .retain(|msg| msg.expires_at.map_or(true, |expiry| expiry > now));
     }
 
     pub fn scroll_lines(&mut self, delta: i32) {
@@ -1483,7 +1518,10 @@ impl AppState {
         self.current_tab = tab;
         if tab == Tab::Comms {
             self.unread_counts.remove(&self.active_target);
-        } else if tab == Tab::Vault && self.vault_state.selected().is_none() && !self.vault_files.is_empty() {
+        } else if tab == Tab::Vault
+            && self.vault_state.selected().is_none()
+            && !self.vault_files.is_empty()
+        {
             self.vault_state.select(Some(0));
         }
     }
@@ -1565,7 +1603,10 @@ impl AppState {
     }
 
     pub fn browser_select(&mut self) -> Option<(String, bool)> {
-        let for_vault = matches!(self.active_modal, ActiveModal::FileBrowser { for_vault: true });
+        let for_vault = matches!(
+            self.active_modal,
+            ActiveModal::FileBrowser { for_vault: true }
+        );
         if let Some(i) = self.browser_state.selected() {
             if let Some(selected) = self.dir_entries.get(i).cloned() {
                 if selected == PathBuf::from("..") {
@@ -1619,7 +1660,11 @@ impl AppState {
             Some(i) => {
                 let cur = i.min(count - 1);
                 if up {
-                    if cur == 0 { count - 1 } else { cur - 1 }
+                    if cur == 0 {
+                        count - 1
+                    } else {
+                        cur - 1
+                    }
                 } else if cur >= count - 1 {
                     0
                 } else {

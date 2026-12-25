@@ -104,15 +104,20 @@ impl VaultPreviewState {
             .enumerate()
             .map(|(row, chunk)| {
                 let offset = row * bytes_per_row;
-                let hex_part: String = chunk
-                    .iter()
-                    .map(|b| format!("{b:02x} "))
-                    .collect();
+                let hex_part: String = chunk.iter().map(|b| format!("{b:02x} ")).collect();
                 let ascii_part: String = chunk
                     .iter()
-                    .map(|&b| if (0x20..=0x7e).contains(&b) { b as char } else { '.' })
+                    .map(|&b| {
+                        if (0x20..=0x7e).contains(&b) {
+                            b as char
+                        } else {
+                            '.'
+                        }
+                    })
                     .collect();
-                Line::from(format!("{offset:08x}  {hex_part:<hex_pad$}  |{ascii_part}|"))
+                Line::from(format!(
+                    "{offset:08x}  {hex_part:<hex_pad$}  |{ascii_part}|"
+                ))
             })
             .collect()
     }
@@ -254,11 +259,7 @@ pub fn render_safety_verify_modal(
 
     let qr_payload = state.safety.qr_payload(&state.peer_handle);
     let raw_qr = ServerWizardState::render_qr_lines(&qr_payload);
-    let qr_w = raw_qr
-        .iter()
-        .map(|l| l.chars().count())
-        .max()
-        .unwrap_or(30) as u16;
+    let qr_w = raw_qr.iter().map(|l| l.chars().count()).max().unwrap_or(30) as u16;
     let qr_col_w = (qr_w + 2).min(inner.width.saturating_sub(32).max(20));
 
     let cols = Layout::default()
@@ -278,18 +279,44 @@ pub fn render_safety_verify_modal(
     let row3 = groups.get(8..12).unwrap_or(&[]).join("   ");
 
     let left_lines = vec![
-        Line::from(Span::styled(badge, Style::default().fg(badge_col).add_modifier(Modifier::BOLD))),
-        Line::from(""),
-        Line::from(Span::styled("Visual Glyphs (Compare Voice/In-Person):", Style::default().fg(theme.gray))),
         Line::from(Span::styled(
-            format!("  {}", state.safety.visual_glyphs),
-            Style::default().fg(theme.accent_quantum).add_modifier(Modifier::BOLD),
+            badge,
+            Style::default().fg(badge_col).add_modifier(Modifier::BOLD),
         )),
         Line::from(""),
-        Line::from(Span::styled("60-Digit Safety Number:", Style::default().fg(theme.gray))),
-        Line::from(Span::styled(format!("  {row1}"), Style::default().fg(theme.text_primary).add_modifier(Modifier::BOLD))),
-        Line::from(Span::styled(format!("  {row2}"), Style::default().fg(theme.text_primary).add_modifier(Modifier::BOLD))),
-        Line::from(Span::styled(format!("  {row3}"), Style::default().fg(theme.text_primary).add_modifier(Modifier::BOLD))),
+        Line::from(Span::styled(
+            "Visual Glyphs (Compare Voice/In-Person):",
+            Style::default().fg(theme.gray),
+        )),
+        Line::from(Span::styled(
+            format!("  {}", state.safety.visual_glyphs),
+            Style::default()
+                .fg(theme.accent_quantum)
+                .add_modifier(Modifier::BOLD),
+        )),
+        Line::from(""),
+        Line::from(Span::styled(
+            "60-Digit Safety Number:",
+            Style::default().fg(theme.gray),
+        )),
+        Line::from(Span::styled(
+            format!("  {row1}"),
+            Style::default()
+                .fg(theme.text_primary)
+                .add_modifier(Modifier::BOLD),
+        )),
+        Line::from(Span::styled(
+            format!("  {row2}"),
+            Style::default()
+                .fg(theme.text_primary)
+                .add_modifier(Modifier::BOLD),
+        )),
+        Line::from(Span::styled(
+            format!("  {row3}"),
+            Style::default()
+                .fg(theme.text_primary)
+                .add_modifier(Modifier::BOLD),
+        )),
     ];
     Paragraph::new(left_lines)
         .wrap(Wrap { trim: false })

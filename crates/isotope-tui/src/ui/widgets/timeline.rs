@@ -54,7 +54,8 @@ pub fn render_timeline_rail(
     // Top overflow chevron
     if window_start > 0 {
         if let Some(cell) = buf.cell_mut((area.x, area.y)) {
-            cell.set_char('▴').set_style(Style::default().fg(theme.gray));
+            cell.set_char('▴')
+                .set_style(Style::default().fg(theme.gray));
         }
     }
 
@@ -74,9 +75,11 @@ pub fn render_timeline_rail(
                 TimelineMarkerKind::Standard => theme.gray_dim,
             }
         };
-        let style = Style::default()
-            .fg(color)
-            .add_modifier(if is_active { Modifier::BOLD } else { Modifier::empty() });
+        let style = Style::default().fg(color).add_modifier(if is_active {
+            Modifier::BOLD
+        } else {
+            Modifier::empty()
+        });
         for (dx, ch) in glyph.chars().enumerate() {
             if let Some(cell) = buf.cell_mut((area.x + dx as u16, y)) {
                 cell.set_char(ch).set_style(style);
@@ -88,7 +91,8 @@ pub fn render_timeline_rail(
     if window_end < total {
         let y_bot = area.y + area.height - 1;
         if let Some(cell) = buf.cell_mut((area.x, y_bot)) {
-            cell.set_char('▾').set_style(Style::default().fg(theme.gray));
+            cell.set_char('▾')
+                .set_style(Style::default().fg(theme.gray));
         }
     }
 }

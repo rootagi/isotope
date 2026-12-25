@@ -1,9 +1,9 @@
-use serde::{Serialize, Deserialize};
+use anyhow::{bail, Result};
+use chrono::{DateTime, Utc};
 use isotope_crypto::PLAINTEXT_SIZE;
-use anyhow::{Result, bail};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha12Rng;
-use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 
 pub const PROTOCOL_MAJOR: u8 = 0;
 pub const PROTOCOL_MINOR: u8 = 1;
@@ -22,7 +22,10 @@ pub enum SignalType {
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub enum WireMessage {
-    Version { major: u8, minor: u8 },
+    Version {
+        major: u8,
+        minor: u8,
+    },
     Signal(SignalType),
     /// Server-stamped emergency broadcast emitted when a group member triggers panic/dead-man switch.
     DuressAlert {
@@ -31,7 +34,9 @@ pub enum WireMessage {
     },
     Heartbeat,
     /// T1: Cover Traffic - dummy packets to mask real traffic timing.
-    Dummy { noise: Vec<u8> },
+    Dummy {
+        noise: Vec<u8>,
+    },
 
     Join {
         username: String,
@@ -120,7 +125,6 @@ pub enum WireMessage {
     },
 
     // --- ISOTOPE v0.1.0 Zero-Knowledge E2EE, Multi-Channel & Ring-Signed Anon ---
-
     /// Publish signed PQXDH PreKey Bundle to Hub's untrusted directory.
     PreKeyBundlePublish {
         bundle: isotope_crypto::PreKeyBundle,

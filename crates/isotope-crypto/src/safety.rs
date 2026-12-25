@@ -8,8 +8,8 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 const VISUAL_GLYPHS: &[&str] = &[
-    "◆", "◈", "⬡", "⬢", "▲", "▼", "◀", "▶", "★", "✦", "❖", "◎", "⊕", "⊗", "⊞", "⊠",
-    "⌘", "⌬", "⏣", "⚡", "☢", "☣", "☤", "⚷", "⛨", "⚚", "⚛", "⚜", "⟐", "⟑", "⬟", "⬠",
+    "◆", "◈", "⬡", "⬢", "▲", "▼", "◀", "▶", "★", "✦", "❖", "◎", "⊕", "⊗", "⊞", "⊠", "⌘", "⌬", "⏣",
+    "⚡", "☢", "☣", "☤", "⚷", "⛨", "⚚", "⚛", "⚜", "⟐", "⟑", "⬟", "⬠",
 ];
 
 /// Deterministic symmetric verification fingerprint shared by both parties.
@@ -163,7 +163,11 @@ mod tests {
         let sn_ab = SafetyNumber::compute(&a, &b);
         let sn_ba = SafetyNumber::compute(&b, &a);
         assert_eq!(sn_ab, sn_ba);
-        let digits: String = sn_ab.numeric.chars().filter(|c| c.is_ascii_digit()).collect();
+        let digits: String = sn_ab
+            .numeric
+            .chars()
+            .filter(|c| c.is_ascii_digit())
+            .collect();
         assert_eq!(digits.len(), 60);
         assert_eq!(sn_ab.visual_glyphs.split_whitespace().count(), 6);
     }
@@ -175,6 +179,9 @@ mod tests {
         store.mark_verified("alice", "FP_A", 105);
         assert_eq!(store.observe("alice", "FP_A", 110), TrustState::Verified);
         // MITM substitutes different key
-        assert_eq!(store.observe("alice", "FP_EVIL", 120), TrustState::KeyChanged);
+        assert_eq!(
+            store.observe("alice", "FP_EVIL", 120),
+            TrustState::KeyChanged
+        );
     }
 }

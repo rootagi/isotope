@@ -1,7 +1,7 @@
-use std::fs::{self, OpenOptions};
-use std::io::{Write, Seek};
-use std::path::{Path, PathBuf};
 use rand::RngCore;
+use std::fs::{self, OpenOptions};
+use std::io::{Seek, Write};
+use std::path::{Path, PathBuf};
 
 pub fn set_panic_hook() {
     let original_hook = std::panic::take_hook();

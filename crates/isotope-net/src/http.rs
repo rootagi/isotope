@@ -1,6 +1,6 @@
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use anyhow::{Result, bail, Context};
+use anyhow::{bail, Context, Result};
 use isotope_protocol::HttpWrapper;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// Maximum permitted HTTP body size (Noise protocol max message size is 65,535 bytes).
 /// Prevents OOM DoS attacks via maliciously huge `Content-Length` headers.

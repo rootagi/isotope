@@ -95,7 +95,8 @@ pub fn render_selection_box_overlay(
         let clear_from = x.saturating_sub(1).max(rect.x + 1);
         for cx in clear_from..right_border_x {
             if let Some(cell) = buf.cell_mut((cx, y)) {
-                cell.set_char(' ').set_style(Style::default().bg(theme.bg_base));
+                cell.set_char(' ')
+                    .set_style(Style::default().bg(theme.bg_base));
             }
         }
 
@@ -110,9 +111,8 @@ pub fn render_selection_box_overlay(
                 width: w,
                 height: 1,
             };
-            let hovered = mouse_pos.is_some_and(|(mx, my)| {
-                my == y && mx >= pill_rect.x && mx < pill_rect.right()
-            });
+            let hovered = mouse_pos
+                .is_some_and(|(mx, my)| my == y && mx >= pill_rect.x && mx < pill_rect.right());
             let pill_bg = match idx {
                 4 => theme.accent_success,
                 6 => theme.accent_error,
@@ -164,7 +164,11 @@ pub fn render_message_inspect_modal(
         buf,
         area,
         title,
-        &[("↑↓/PgUp/PgDn", "scroll"), ("C", "copy raw"), ("Esc", "close")],
+        &[
+            ("↑↓/PgUp/PgDn", "scroll"),
+            ("C", "copy raw"),
+            ("Esc", "close"),
+        ],
         84,
         82,
         theme,

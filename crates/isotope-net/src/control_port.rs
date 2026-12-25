@@ -94,9 +94,7 @@ impl TorControlClient {
         existing_key: Option<&str>,
     ) -> Result<ProvisionedOnion> {
         let key_spec = existing_key.unwrap_or("NEW:ED25519-V3");
-        let cmd = format!(
-            "ADD_ONION {key_spec} Port={virtual_port},127.0.0.1:{local_port}\r\n"
-        );
+        let cmd = format!("ADD_ONION {key_spec} Port={virtual_port},127.0.0.1:{local_port}\r\n");
         let lines = self.send_command(&cmd).await?;
         parse_add_onion_reply(&lines, virtual_port, local_port)
     }

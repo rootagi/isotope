@@ -260,7 +260,10 @@ impl Composer {
     /// Process a key event. Returns `true` if the composer consumed the key.
     pub fn handle_key(&mut self, key: KeyEvent) -> bool {
         match key.code {
-            KeyCode::Enter if key.modifiers.contains(KeyModifiers::SHIFT) || key.modifiers.contains(KeyModifiers::ALT) => {
+            KeyCode::Enter
+                if key.modifiers.contains(KeyModifiers::SHIFT)
+                    || key.modifiers.contains(KeyModifiers::ALT) =>
+            {
                 self.insert_newline();
                 true
             }
@@ -310,7 +313,10 @@ impl Composer {
                 self.delete();
                 true
             }
-            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) && !key.modifiers.contains(KeyModifiers::ALT) => {
+            KeyCode::Char(c)
+                if !key.modifiers.contains(KeyModifiers::CONTROL)
+                    && !key.modifiers.contains(KeyModifiers::ALT) =>
+            {
                 self.insert_char(c);
                 true
             }
@@ -382,7 +388,10 @@ impl Composer {
                 buf.set_span(
                     rx,
                     bottom_y,
-                    &Span::styled(label, Style::default().fg(theme.accent_quantum).bg(theme.bg_base)),
+                    &Span::styled(
+                        label,
+                        Style::default().fg(theme.accent_quantum).bg(theme.bg_base),
+                    ),
                     lw,
                 );
             }
@@ -410,19 +419,32 @@ impl Composer {
 
             let compact_chips = inner.width < 66;
             let anon_txt = if anon_mode {
-                if compact_chips { "[◈ ANON: ON]" } else { "[◈ ANON: ON (Ctrl+E)]" }
+                if compact_chips {
+                    "[◈ ANON: ON]"
+                } else {
+                    "[◈ ANON: ON (Ctrl+E)]"
+                }
             } else if compact_chips {
                 "[◈ ANON: OFF]"
             } else {
                 "[◈ ANON: OFF (Ctrl+E)]"
             };
             let ttl_txt = format!("[◷ TTL: {}]", ttl_label);
-            let attach_txt = if compact_chips { "[+ File]" } else { "[+ File (Ctrl+U)]" };
+            let attach_txt = if compact_chips {
+                "[+ File]"
+            } else {
+                "[+ File (Ctrl+U)]"
+            };
             let cmds_txt = "[/ Cmds]";
 
             let chips: [(&str, bool, ratatui::style::Color, usize); 4] = [
                 (anon_txt, anon_mode, theme.accent_quantum, 0),
-                (ttl_txt.as_str(), ttl_label != "OFF", theme.accent_warning, 1),
+                (
+                    ttl_txt.as_str(),
+                    ttl_label != "OFF",
+                    theme.accent_warning,
+                    1,
+                ),
                 (attach_txt, false, theme.accent_self, 2),
                 (cmds_txt, false, theme.text_secondary, 3),
             ];
@@ -438,9 +460,8 @@ impl Composer {
                     width: w,
                     height: 1,
                 };
-                let hovered = mouse_pos.is_some_and(|(mx, my)| {
-                    my == chip_y && mx >= rect.x && mx < rect.right()
-                });
+                let hovered = mouse_pos
+                    .is_some_and(|(mx, my)| my == chip_y && mx >= rect.x && mx < rect.right());
                 let style = if active {
                     Style::default()
                         .fg(theme.bg_base)

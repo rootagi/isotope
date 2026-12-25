@@ -94,10 +94,8 @@ impl HdBrailleImage {
         let max_dot_h = (max_rows as u32) * 4;
         let scale = (max_dot_w as f64 / cw as f64).min(max_dot_h as f64 / ch as f64);
 
-        let cols = (((cw as f64 * scale) / 2.0).round() as u32)
-            .clamp(4, max_cols as u32) as u16;
-        let rows = (((ch as f64 * scale) / 4.0).round() as u32)
-            .clamp(2, max_rows as u32) as u16;
+        let cols = (((cw as f64 * scale) / 2.0).round() as u32).clamp(4, max_cols as u32) as u16;
+        let rows = (((ch as f64 * scale) / 4.0).round() as u32).clamp(2, max_rows as u32) as u16;
 
         let dot_w = (cols as u32) * 2;
         let dot_h = (rows as u32) * 4;
@@ -142,13 +140,7 @@ impl HdBrailleImage {
     }
 
     /// Render razor-sharp HD Braille logo centered in `area` with smooth diagonal shimmer.
-    pub fn render_shimmer(
-        &self,
-        area: Rect,
-        buf: &mut Buffer,
-        theme: &Theme,
-        shimmer_secs: f32,
-    ) {
+    pub fn render_shimmer(&self, area: Rect, buf: &mut Buffer, theme: &Theme, shimmer_secs: f32) {
         let x0 = area.x + area.width.saturating_sub(self.cols) / 2;
         let y0 = area.y + area.height.saturating_sub(self.rows) / 2;
         let cols_f = self.cols.max(1) as f32;
@@ -187,7 +179,8 @@ impl HdBrailleImage {
                 let base = blend_color(theme.gray, theme.accent_self, 0.35).unwrap_or(theme.gray);
                 let fg = blend_color(base, theme.text_primary, t).unwrap_or(theme.text_primary);
                 if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_char(cell_data.ch).set_style(Style::default().fg(fg));
+                    cell.set_char(cell_data.ch)
+                        .set_style(Style::default().fg(fg));
                 }
             }
         }
@@ -233,7 +226,9 @@ impl HalfBlockImage {
         let target_px_h = (max_rows as f64) * 2.0;
         let scale = (target_px_w / iw as f64).min(target_px_h / ih as f64);
 
-        let px_w = ((iw as f64 * scale).round() as u32).max(2).min(max_cols as u32);
+        let px_w = ((iw as f64 * scale).round() as u32)
+            .max(2)
+            .min(max_cols as u32);
         let px_h = ((ih as f64 * scale).round() as u32)
             .max(2)
             .min((max_rows as u32) * 2);
@@ -287,7 +282,8 @@ impl HalfBlockImage {
                 let fg = composite_over_bg(top, bg);
                 let bg_px = composite_over_bg(bot, bg);
                 if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_char('▀').set_style(Style::default().fg(fg).bg(bg_px));
+                    cell.set_char('▀')
+                        .set_style(Style::default().fg(fg).bg(bg_px));
                 }
             }
         }
@@ -340,7 +336,8 @@ impl HalfBlockImage {
                 };
 
                 if let Some(cell) = buf.cell_mut((x, y)) {
-                    cell.set_char('▀').set_style(Style::default().fg(fg).bg(bg_px));
+                    cell.set_char('▀')
+                        .set_style(Style::default().fg(fg).bg(bg_px));
                 }
             }
         }

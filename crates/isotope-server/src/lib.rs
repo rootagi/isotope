@@ -1,23 +1,23 @@
-pub mod state;
+pub mod admin;
 pub mod handshake;
 pub mod router;
-pub mod admin;
+pub mod state;
 
 pub use router::set_tui_stdout_suppressed;
 
-use tokio::net::TcpListener;
-use tokio::sync::Semaphore;
-use tokio::time::Duration;
+use anyhow::Result;
+use crossterm::style::Stylize;
 use dashmap::DashMap;
 use std::sync::Arc;
 use std::time::Instant;
-use anyhow::Result;
-use tracing::{warn, error};
-use crossterm::style::Stylize;
+use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
+use tokio::time::Duration;
+use tracing::{error, warn};
 
-use isotope_crypto::{Identity, validate_password};
-use state::{ServerState, load_disk_state};
+use isotope_crypto::{validate_password, Identity};
 use router::handle_client;
+use state::{load_disk_state, ServerState};
 
 const MAX_CONCURRENT_CONNECTIONS: usize = 256;
 const LOGO_COMPACT: &str = include_str!("../assets/logo_compact.txt");
@@ -30,10 +30,22 @@ fn print_banner(port: u16, fingerprint: &str) {
     }
     println!();
     println!("   {}", "I S O T O P E   H U B".white().bold());
-    println!("   {} {}", "► VERSION :".dim(), "0.1.0 (POST-QUANTUM KYBER-1024)".cyan());
-    println!("   {} {}", "► LISTEN  :".dim(), format!("127.0.0.1:{}", port).yellow());
+    println!(
+        "   {} {}",
+        "► VERSION :".dim(),
+        "0.1.0 (POST-QUANTUM KYBER-1024)".cyan()
+    );
+    println!(
+        "   {} {}",
+        "► LISTEN  :".dim(),
+        format!("127.0.0.1:{}", port).yellow()
+    );
     println!("   {} {}", "► SERVER  :".dim(), fingerprint.green());
-    println!("   {} {}", "► STATUS  :".dim(), "ONLINE & SECURE".green().bold());
+    println!(
+        "   {} {}",
+        "► STATUS  :".dim(),
+        "ONLINE & SECURE".green().bold()
+    );
     println!(
         "   {}",
         "────────────────────────────────────────────────────────────".dim()
@@ -183,7 +195,10 @@ pub async fn spawn_hub(cfg: HubConfig, id: Identity) -> Result<HubHandle> {
                     _ => isotope_net::ControlAuth::None,
                 };
                 match ctl.authenticate(&auth).await {
-                    Ok(()) => match ctl.add_onion(local_addr.port(), local_addr.port(), None).await {
+                    Ok(()) => match ctl
+                        .add_onion(local_addr.port(), local_addr.port(), None)
+                        .await
+                    {
                         Ok(prov) => {
                             state.push_log(
                                 "◆",

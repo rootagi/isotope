@@ -1,17 +1,17 @@
 use chrono::Utc;
 use isotope_crypto::ring_sig::{derive_ring_public_key, ring_sign, ring_verify};
+use isotope_crypto::PLAINTEXT_SIZE;
 use isotope_crypto::{AnomalyType, BehaviorProfile, Identity, NoiseSession};
+use isotope_net::onion::{build_onion_packet, peel_onion_layer, Hop};
 use isotope_net::{
     parse_onion_address, parse_proxy_chain, parse_target_address, read_http_message, read_packet,
     write_packet_as_client,
 };
-use isotope_net::onion::{build_onion_packet, peel_onion_layer, Hop};
 use isotope_protocol::{IsotopePacket, SignalType, WireMessage};
 use isotope_server::run_with_listener;
 use isotope_tui::ui::render::draw_ui;
 use isotope_tui::ui::{ActiveModal, AppState, MessageKind, RevealMode, Tab, ThemeKind};
 use isotope_vault::{HiddenVault, Vault};
-use isotope_crypto::PLAINTEXT_SIZE;
 use pqcrypto_kyber::kyber1024::*;
 use pqcrypto_traits::kem::{Ciphertext, PublicKey, SharedSecret};
 use ratatui::backend::TestBackend;
@@ -75,7 +75,12 @@ fn test_packet_serialization_and_oversize_rejection() {
     let restored = IsotopePacket::from_bytes(&wire_bytes).unwrap();
     let restored_msg: WireMessage = bincode::deserialize(&restored.payload).unwrap();
     match restored_msg {
-        WireMessage::Chat { id, sender, content, .. } => {
+        WireMessage::Chat {
+            id,
+            sender,
+            content,
+            ..
+        } => {
             assert_eq!(id, 42);
             assert_eq!(sender, "Alice");
             assert_eq!(content, "Hello Quantum World");
@@ -104,21 +109,36 @@ fn test_ristretto_ring_signature_and_forgery_resistance() {
     let sig = ring_sign(message, &id2.keypair.private, &ring);
 
     assert!(!sig.is_empty());
-    assert!(ring_verify(message, &sig, &ring), "Valid ring signature must verify");
-    assert!(!ring_verify(b"Tampered", &sig, &ring), "Tampered message must fail");
+    assert!(
+        ring_verify(message, &sig, &ring),
+        "Valid ring signature must verify"
+    );
+    assert!(
+        !ring_verify(b"Tampered", &sig, &ring),
+        "Tampered message must fail"
+    );
 
     // Outsider cannot sign for the ring
     let outsider_sig = ring_sign(message, &outsider.keypair.private, &ring);
-    assert!(outsider_sig.is_empty(), "Non-member must not produce a signature");
+    assert!(
+        outsider_sig.is_empty(),
+        "Non-member must not produce a signature"
+    );
 
     // Forged arbitrary bytes of exact valid length must fail verification
     let mut forged = vec![0x42u8; 32 + ring.len() * 32];
-    assert!(!ring_verify(message, &forged, &ring), "Forged signature must fail");
+    assert!(
+        !ring_verify(message, &forged, &ring),
+        "Forged signature must fail"
+    );
 
     // Bit-flip on valid signature must fail
     let mut mutated = sig.clone();
     mutated[5] ^= 0x01;
-    assert!(!ring_verify(message, &mutated, &ring), "Mutated signature must fail");
+    assert!(
+        !ring_verify(message, &mutated, &ring),
+        "Mutated signature must fail"
+    );
     forged[0] ^= 1;
     assert!(!ring_verify(message, &forged, &ring));
 }
@@ -191,7 +211,10 @@ fn test_hidden_vault_dual_region_plausible_deniability() {
     {
         let mut outer = HiddenVault::open(&path, outer_pass).expect("Reopen outer failed");
         assert!(!outer.is_inner());
-        assert_eq!(outer.read_file("groceries.txt").unwrap(), b"Milk, Bread, Coffee");
+        assert_eq!(
+            outer.read_file("groceries.txt").unwrap(),
+            b"Milk, Bread, Coffee"
+        );
         assert!(outer.read_file("real_secret.txt").is_err());
     }
     {
@@ -215,9 +238,18 @@ fn test_onion_3hop_build_and_peel_roundtrip() {
     let s3 = isotope_crypto::e2ee::random_x25519_secret();
 
     let hops = vec![
-        Hop { pk: *DhPublicKey::from(&s1).as_bytes(), addr: "entry.onion:9001".into() },
-        Hop { pk: *DhPublicKey::from(&s2).as_bytes(), addr: "middle.onion:9002".into() },
-        Hop { pk: *DhPublicKey::from(&s3).as_bytes(), addr: "exit.onion:9003".into() },
+        Hop {
+            pk: *DhPublicKey::from(&s1).as_bytes(),
+            addr: "entry.onion:9001".into(),
+        },
+        Hop {
+            pk: *DhPublicKey::from(&s2).as_bytes(),
+            addr: "middle.onion:9002".into(),
+        },
+        Hop {
+            pk: *DhPublicKey::from(&s3).as_bytes(),
+            addr: "exit.onion:9003".into(),
+        },
     ];
 
     let payload = b"Deep onion encrypted payload".to_vec();
@@ -267,7 +299,10 @@ async fn test_http_content_length_oom_dos_rejected() {
     let evil = b"POST /api HTTP/1.1\r\nContent-Length: 999999999999\r\n\r\n";
     let mut cursor = std::io::Cursor::new(evil.as_slice());
     let res = read_http_message(&mut cursor).await;
-    assert!(res.is_err(), "Huge Content-Length must be rejected before allocation");
+    assert!(
+        res.is_err(),
+        "Huge Content-Length must be rejected before allocation"
+    );
     assert!(res.unwrap_err().to_string().contains("exceeds maximum"));
 }
 
@@ -286,11 +321,15 @@ async fn connect_test_client(
     let mut buf = vec![0u8; 65535];
 
     let len = hs.write_message(&[], &mut buf).unwrap();
-    write_packet_as_client(&mut stream, &buf[..len]).await.unwrap();
+    write_packet_as_client(&mut stream, &buf[..len])
+        .await
+        .unwrap();
     let msg = read_packet(&mut stream).await.unwrap();
     hs.read_message(&msg, &mut buf).unwrap();
     let len = hs.write_message(&[], &mut buf).unwrap();
-    write_packet_as_client(&mut stream, &buf[..len]).await.unwrap();
+    write_packet_as_client(&mut stream, &buf[..len])
+        .await
+        .unwrap();
 
     let mut session = NoiseSession::new(hs).unwrap();
 
@@ -307,7 +346,9 @@ async fn connect_test_client(
         ciphertext: ct.as_bytes().to_vec(),
     })
     .unwrap();
-    let enc = session.encrypt(&IsotopePacket::new(&fin).unwrap().to_bytes().unwrap()).unwrap();
+    let enc = session
+        .encrypt(&IsotopePacket::new(&fin).unwrap().to_bytes().unwrap())
+        .unwrap();
     write_packet_as_client(&mut stream, &enc).await.unwrap();
     session.upgrade_to_pq(ss.as_bytes(), true);
 
@@ -318,7 +359,9 @@ async fn connect_test_client(
         group: group.to_string(),
     })
     .unwrap();
-    let enc = session.encrypt(&IsotopePacket::new(&join).unwrap().to_bytes().unwrap()).unwrap();
+    let enc = session
+        .encrypt(&IsotopePacket::new(&join).unwrap().to_bytes().unwrap())
+        .unwrap();
     write_packet_as_client(&mut stream, &enc).await.unwrap();
 
     (stream, session)
@@ -355,7 +398,8 @@ async fn test_e2e_server_chat_rekey_duress_reactions_and_isolation() {
         let _ = run_with_listener(listener, server_id, vec![], false).await;
     });
 
-    let (mut alice_s, mut alice_sess) = connect_test_client(addr, &alice_id, "Alice", "alpha").await;
+    let (mut alice_s, mut alice_sess) =
+        connect_test_client(addr, &alice_id, "Alice", "alpha").await;
     let (mut bob_s, mut bob_sess) = connect_test_client(addr, &bob_id, "Bob", "alpha").await;
     let (mut eve_s, mut eve_sess) = connect_test_client(addr, &eve_id, "Eve", "beta").await;
 
@@ -377,7 +421,13 @@ async fn test_e2e_server_chat_rekey_duress_reactions_and_isolation() {
     let mut received_chat_id = 0u64;
     for _ in 0..8 {
         let m = recv_wire(&mut bob_s, &mut bob_sess).await;
-        if let WireMessage::Chat { id, sender, content, .. } = m {
+        if let WireMessage::Chat {
+            id,
+            sender,
+            content,
+            ..
+        } = m
+        {
             assert_eq!(sender, "Alice");
             assert_eq!(content, "Hello Bob");
             assert!(id > 0);
@@ -402,7 +452,12 @@ async fn test_e2e_server_chat_rekey_duress_reactions_and_isolation() {
     let mut got_reaction = false;
     for _ in 0..8 {
         let m = recv_wire(&mut alice_s, &mut alice_sess).await;
-        if let WireMessage::Reaction { message_id, emoji, sender } = m {
+        if let WireMessage::Reaction {
+            message_id,
+            emoji,
+            sender,
+        } = m
+        {
             assert_eq!(message_id, received_chat_id);
             assert_eq!(emoji, "🔥");
             assert_eq!(sender, "Bob");
@@ -457,7 +512,10 @@ async fn test_e2e_server_chat_rekey_duress_reactions_and_isolation() {
             break;
         }
     }
-    assert!(got_duress, "Bob never received Alice's post-rekey DuressAlert");
+    assert!(
+        got_duress,
+        "Bob never received Alice's post-rekey DuressAlert"
+    );
 
     // 5. Cross-group isolation: Eve (in group "beta") must NOT receive alpha's DuressAlert
     // Send a chat from Eve in beta and ensure Eve only sees beta messages (not Alice's)
@@ -503,7 +561,11 @@ fn test_tui_renders_cleanly_across_themes_modals_and_sizes() {
         for (w, h) in [(48u16, 16u16), (110, 34), (160, 48)] {
             let backend = TestBackend::new(w, h);
             let mut terminal = Terminal::new(backend).unwrap();
-            terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+            terminal
+                .draw(|f| {
+                    draw_ui(f, &mut app);
+                })
+                .unwrap();
         }
 
         // Smooth text reveal + Markdown + code block + reactions + slash dropdown
@@ -531,12 +593,20 @@ fn test_tui_renders_cleanly_across_themes_modals_and_sizes() {
         // Render COMMS, VAULT, INTEL, Settings modal, and Help modal
         for tab in [Tab::Comms, Tab::Vault, Tab::Intel] {
             app.current_tab = tab;
-            terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+            terminal
+                .draw(|f| {
+                    draw_ui(f, &mut app);
+                })
+                .unwrap();
         }
         app.current_tab = Tab::Comms;
         for modal in [ActiveModal::Settings, ActiveModal::Help] {
             app.active_modal = modal;
-            terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+            terminal
+                .draw(|f| {
+                    draw_ui(f, &mut app);
+                })
+                .unwrap();
         }
     }
 }
@@ -662,7 +732,10 @@ async fn test_v6_zero_knowledge_e2ee_hub_double_ratchet_sender_keys_and_anon_rin
             break;
         }
     }
-    assert_eq!(decrypted_chan.as_deref(), Some(b"opaque channel msg".as_slice()));
+    assert_eq!(
+        decrypted_chan.as_deref(),
+        Some(b"opaque channel msg".as_slice())
+    );
 
     // 5. Ring-Signed Anonymous /anon frame verified by Hub and broadcast to channel
     let rk_a = RingKeypair::generate();
@@ -674,7 +747,10 @@ async fn test_v6_zero_knowledge_e2ee_hub_double_ratchet_sender_keys_and_anon_rin
     let ring_vecs = vec![rk_a.public.to_vec(), pk_b.to_vec(), rk_c.public.to_vec()];
     let anon_body = b"whistleblower anonymous report";
     let sig = ring_sign(anon_body, &signer_seed, &ring_vecs);
-    assert!(!sig.is_empty(), "ring_sign must produce a non-empty SAG proof");
+    assert!(
+        !sig.is_empty(),
+        "ring_sign must produce a non-empty SAG proof"
+    );
     send_wire(
         &mut alice_s,
         &mut alice_sess,
@@ -699,7 +775,10 @@ async fn test_v6_zero_knowledge_e2ee_hub_double_ratchet_sender_keys_and_anon_rin
             break;
         }
     }
-    assert!(got_anon, "Verified Ristretto255 SAG /anon frame must reach channel peers");
+    assert!(
+        got_anon,
+        "Verified Ristretto255 SAG /anon frame must reach channel peers"
+    );
     assert!(
         hub.state
             .e2ee_frames_routed
@@ -729,8 +808,8 @@ fn test_v6_ui_modals_vault_preview_bookmarks_and_wizards() {
     // 1. Real vs Duress Vault Bookmarks & Transcript Isolation
     let dir = tempfile::tempdir().unwrap();
     let vp = dir.path().join("test.vault");
-    let _ = HiddenVault::create(&vp, "OuterPass1", "InnerPass2", DEFAULT_HIDDEN_VAULT_BLOCKS)
-        .unwrap();
+    let _ =
+        HiddenVault::create(&vp, "OuterPass1", "InnerPass2", DEFAULT_HIDDEN_VAULT_BLOCKS).unwrap();
 
     let mut real_v = HiddenVault::open(&vp, "InnerPass2").unwrap();
     upsert_bookmark(
@@ -788,24 +867,44 @@ fn test_v6_ui_modals_vault_preview_bookmarks_and_wizards() {
 
     let backend = TestBackend::new(120, 40);
     let mut terminal = Terminal::new(backend).unwrap();
-    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    terminal
+        .draw(|f| {
+            draw_ui(f, &mut app);
+        })
+        .unwrap();
 
     app.open_history_search();
-    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    terminal
+        .draw(|f| {
+            draw_ui(f, &mut app);
+        })
+        .unwrap();
 
     app.active_modal = ActiveModal::MessageInspect;
-    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    terminal
+        .draw(|f| {
+            draw_ui(f, &mut app);
+        })
+        .unwrap();
 
     app.vault_preview = Some(VaultPreviewState::new(
         "audit.rs".into(),
         b"fn main() { println!(\"zero-disk\"); }".to_vec(),
     ));
     app.active_modal = ActiveModal::VaultPreview;
-    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    terminal
+        .draw(|f| {
+            draw_ui(f, &mut app);
+        })
+        .unwrap();
     if let Some(ref mut prev) = app.vault_preview {
         prev.mode = VaultPreviewMode::HexDump;
     }
-    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    terminal
+        .draw(|f| {
+            draw_ui(f, &mut app);
+        })
+        .unwrap();
 
     app.safety_verify = Some(SafetyVerifyModalState {
         peer_handle: "Cipher".into(),
@@ -814,7 +913,11 @@ fn test_v6_ui_modals_vault_preview_bookmarks_and_wizards() {
         trust_state: TrustState::Verified,
     });
     app.active_modal = ActiveModal::SafetyVerify;
-    terminal.draw(|f| { draw_ui(f, &mut app); }).unwrap();
+    terminal
+        .draw(|f| {
+            draw_ui(f, &mut app);
+        })
+        .unwrap();
 }
 
 #[tokio::test]
@@ -909,7 +1012,10 @@ async fn test_p0_cross_channel_isolation_ttl_members_dm_ack_and_edit_retract() {
         }
     }
     assert!(ops_msg_id > 0, "Charlie never received #ops message");
-    assert!(saw_ops_members, "Hub should broadcast sorted ChannelMembers for #ops");
+    assert!(
+        saw_ops_members,
+        "Hub should broadcast sorted ChannelMembers for #ops"
+    );
 
     // 2. Alice then sends a `#general` message; Bob must ONLY see `#general`, NEVER `#ops`!
     send_wire(
@@ -939,7 +1045,9 @@ async fn test_p0_cross_channel_isolation_ttl_members_dm_ack_and_edit_retract() {
                     bob_peer_list_sorted = true;
                 }
             }
-            WireMessage::Chat { channel, content, .. } => {
+            WireMessage::Chat {
+                channel, content, ..
+            } => {
                 assert_ne!(
                     content, "TOP SECRET OPS ONLY MESSAGE",
                     "#ops message must not leak into #general"
@@ -974,8 +1082,10 @@ async fn test_p0_cross_channel_isolation_ttl_members_dm_ack_and_edit_retract() {
 
     let mut canonical_dm_id = 0u64;
     for _ in 0..16 {
-        if let WireMessage::DirectMessageAck { local_id, message_id } =
-            recv_wire(&mut alice_s, &mut alice_sess).await
+        if let WireMessage::DirectMessageAck {
+            local_id,
+            message_id,
+        } = recv_wire(&mut alice_s, &mut alice_sess).await
         {
             assert_eq!(local_id, local_dm_id);
             assert!(message_id > 0);
@@ -983,7 +1093,10 @@ async fn test_p0_cross_channel_isolation_ttl_members_dm_ack_and_edit_retract() {
             break;
         }
     }
-    assert!(canonical_dm_id > 0, "Alice must receive DirectMessageAck with canonical ID");
+    assert!(
+        canonical_dm_id > 0,
+        "Alice must receive DirectMessageAck with canonical ID"
+    );
 
     let mut bob_dm_id = 0u64;
     for _ in 0..10 {
@@ -1018,7 +1131,10 @@ async fn test_p0_cross_channel_isolation_ttl_members_dm_ack_and_edit_retract() {
             }
         }
     }
-    assert!(alice_got_dm_receipt, "Alice must receive Bob's DM ReadReceipt matching canonical ID");
+    assert!(
+        alice_got_dm_receipt,
+        "Alice must receive Bob's DM ReadReceipt matching canonical ID"
+    );
 
     // 4. MessageEdit & MessageRetract in `#ops` reach Charlie
     send_wire(
@@ -1047,9 +1163,11 @@ async fn test_p0_cross_channel_isolation_ttl_members_dm_ack_and_edit_retract() {
     let mut saw_retract = false;
     for _ in 0..10 {
         match recv_wire(&mut charlie_s, &mut charlie_sess).await {
-            WireMessage::MessageEdit { message_id, new_content, .. }
-                if message_id == ops_msg_id && new_content == "UPDATED OPS INTEL" =>
-            {
+            WireMessage::MessageEdit {
+                message_id,
+                new_content,
+                ..
+            } if message_id == ops_msg_id && new_content == "UPDATED OPS INTEL" => {
                 saw_edit = true;
             }
             WireMessage::MessageRetract { message_id, .. } if message_id == ops_msg_id => {
@@ -1059,7 +1177,10 @@ async fn test_p0_cross_channel_isolation_ttl_members_dm_ack_and_edit_retract() {
             _ => {}
         }
     }
-    assert!(saw_edit && saw_retract, "Charlie must receive MessageEdit and MessageRetract");
+    assert!(
+        saw_edit && saw_retract,
+        "Charlie must receive MessageEdit and MessageRetract"
+    );
 
     hub.shutdown();
 }

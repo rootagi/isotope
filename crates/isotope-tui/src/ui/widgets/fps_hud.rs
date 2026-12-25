@@ -29,7 +29,9 @@ pub fn render_sticky_header(
         width: area.width,
         height: 1,
     };
-    Block::default().style(Style::default().bg(bg)).render(row, buf);
+    Block::default()
+        .style(Style::default().bg(bg))
+        .render(row, buf);
 
     let room_label = if channel.starts_with('#') || channel.starts_with('@') {
         format!(" {channel} ")
@@ -76,7 +78,9 @@ pub fn render_fps_hud(area: Rect, buf: &mut Buffer, theme: &Theme, telemetry: &F
     let block = Block::default()
         .title(Span::styled(
             " Render HUD (/debug fps) ",
-            Style::default().fg(theme.accent_quantum).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(theme.accent_quantum)
+                .add_modifier(Modifier::BOLD),
         ))
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
@@ -91,8 +95,13 @@ pub fn render_fps_hud(area: Rect, buf: &mut Buffer, theme: &Theme, telemetry: &F
         Line::from(vec![
             Span::styled("FPS     ", Style::default().fg(theme.gray)),
             Span::styled(
-                format!("{:5.1} / {}Hz", telemetry.effective_fps, telemetry.target_hz),
-                Style::default().fg(theme.accent_success).add_modifier(Modifier::BOLD),
+                format!(
+                    "{:5.1} / {}Hz",
+                    telemetry.effective_fps, telemetry.target_hz
+                ),
+                Style::default()
+                    .fg(theme.accent_success)
+                    .add_modifier(Modifier::BOLD),
             ),
         ]),
         Line::from(vec![
@@ -105,14 +114,20 @@ pub fn render_fps_hud(area: Rect, buf: &mut Buffer, theme: &Theme, telemetry: &F
         Line::from(vec![
             Span::styled("PTY     ", Style::default().fg(theme.gray)),
             Span::styled(
-                format!("{} B  (skip {})", telemetry.last_pty_bytes, telemetry.skipped_empty_frames),
+                format!(
+                    "{} B  (skip {})",
+                    telemetry.last_pty_bytes, telemetry.skipped_empty_frames
+                ),
                 Style::default().fg(theme.accent_self),
             ),
         ]),
         Line::from(vec![
             Span::styled("Frames  ", Style::default().fg(theme.gray)),
             Span::styled(
-                format!("{} (drop {})", telemetry.total_frames, telemetry.dropped_backpressure_frames),
+                format!(
+                    "{} (drop {})",
+                    telemetry.total_frames, telemetry.dropped_backpressure_frames
+                ),
                 Style::default().fg(theme.text_secondary),
             ),
         ]),

@@ -1,7 +1,7 @@
-use anyhow::{Result, anyhow, bail};
+use anyhow::{anyhow, bail, Result};
 use chacha20poly1305::{
-    XChaCha20Poly1305, Key, XNonce, AeadCore,
-    aead::{Aead, KeyInit}
+    aead::{Aead, KeyInit},
+    AeadCore, Key, XChaCha20Poly1305, XNonce,
 };
 use rand::rngs::OsRng;
 

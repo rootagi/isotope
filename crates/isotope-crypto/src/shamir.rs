@@ -70,7 +70,8 @@ impl RecoveryShard {
         payload.push(total);
         payload.extend_from_slice(&data);
         let expected = blake3::hash(&payload);
-        if subtle::ConstantTimeEq::ct_eq(&expected.as_bytes()[..4], chk_bytes.as_slice()).unwrap_u8()
+        if subtle::ConstantTimeEq::ct_eq(&expected.as_bytes()[..4], chk_bytes.as_slice())
+            .unwrap_u8()
             != 1
         {
             bail!("Shard checksum mismatch — possible transcription error");
@@ -132,7 +133,9 @@ pub fn split_secret(secret: &[u8], threshold: u8, total: u8) -> Result<Vec<Recov
     }
 
     let mut coeffs = vec![0u8; threshold as usize];
-    let mut shares: Vec<Vec<u8>> = (0..total).map(|_| Vec::with_capacity(secret.len())).collect();
+    let mut shares: Vec<Vec<u8>> = (0..total)
+        .map(|_| Vec::with_capacity(secret.len()))
+        .collect();
 
     for &byte in secret {
         coeffs[0] = byte;
@@ -251,13 +254,7 @@ mod tests {
             .collect();
 
         // Any 3 of 5 reconstruct identically
-        for combo in [
-            [0, 1, 2],
-            [0, 2, 4],
-            [1, 3, 4],
-            [2, 3, 4],
-            [0, 1, 4],
-        ] {
+        for combo in [[0, 1, 2], [0, 2, 4], [1, 3, 4], [2, 3, 4], [0, 1, 4]] {
             let subset = vec![
                 decoded[combo[0]].clone(),
                 decoded[combo[1]].clone(),

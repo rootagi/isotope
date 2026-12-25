@@ -66,5 +66,10 @@ pub fn render_toast(buf: &mut Buffer, area: Rect, toast: &Toast, anchor_rect: Re
         .bg(theme.bg_highlight)
         .add_modifier(Modifier::BOLD);
 
-    buf.set_span(x, y, &Span::styled(pill, style), w.min(area.right().saturating_sub(x)));
+    buf.set_span(
+        x,
+        y,
+        &Span::styled(pill, style),
+        w.min(area.right().saturating_sub(x)),
+    );
 }

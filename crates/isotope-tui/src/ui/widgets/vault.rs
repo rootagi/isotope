@@ -117,9 +117,9 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) {
             height: 1,
         };
         app.hit_areas.vault_sys_toggle_btn = Some(sys_rect);
-        let sys_hov = app.mouse_pos.is_some_and(|(mx, my)| {
-            my == sys_rect.y && mx >= sys_rect.x && mx < sys_rect.right()
-        });
+        let sys_hov = app
+            .mouse_pos
+            .is_some_and(|(mx, my)| my == sys_rect.y && mx >= sys_rect.x && mx < sys_rect.right());
         f.buffer_mut().set_span(
             sx,
             banner_rect.y,
@@ -150,17 +150,25 @@ pub fn draw(f: &mut Frame, app: &mut AppState, area: Rect) {
             height: 1,
         };
         app.hit_areas.vault_add_btn = Some(add_rect);
-        let hov = app.mouse_pos.is_some_and(|(mx, my)| {
-            my == add_rect.y && mx >= add_rect.x && mx < add_rect.right()
-        });
+        let hov = app
+            .mouse_pos
+            .is_some_and(|(mx, my)| my == add_rect.y && mx >= add_rect.x && mx < add_rect.right());
         f.buffer_mut().set_span(
             ax,
             banner_rect.y,
             &Span::styled(
                 add_lbl,
                 Style::default()
-                    .fg(if hov { theme.bg_base } else { theme.accent_self })
-                    .bg(if hov { theme.accent_self } else { theme.bg_highlight })
+                    .fg(if hov {
+                        theme.bg_base
+                    } else {
+                        theme.accent_self
+                    })
+                    .bg(if hov {
+                        theme.accent_self
+                    } else {
+                        theme.bg_highlight
+                    })
                     .add_modifier(Modifier::BOLD),
             ),
             add_w,
@@ -238,7 +246,9 @@ fn draw_file_list_pane(f: &mut Frame, app: &mut AppState, area: Rect, draw_right
     let inner = Rect {
         x: area.x + 1,
         y: area.y,
-        width: area.width.saturating_sub(if draw_right_divider { 3 } else { 2 }),
+        width: area
+            .width
+            .saturating_sub(if draw_right_divider { 3 } else { 2 }),
         height: area.height,
     };
     if inner.width < 10 || inner.height < 4 {
@@ -271,7 +281,10 @@ fn draw_file_list_pane(f: &mut Frame, app: &mut AppState, area: Rect, draw_right
         ])
     } else if !app.vault_filter.is_empty() {
         Line::from(vec![
-            Span::styled("⌕ ", Style::default().fg(theme.accent_self).bg(theme.bg_dark)),
+            Span::styled(
+                "⌕ ",
+                Style::default().fg(theme.accent_self).bg(theme.bg_dark),
+            ),
             Span::styled(
                 format!("{}  (Esc clear)", app.vault_filter),
                 Style::default().fg(theme.text_secondary).bg(theme.bg_dark),
@@ -324,7 +337,9 @@ fn draw_file_list_pane(f: &mut Frame, app: &mut AppState, area: Rect, draw_right
         app.vault_state.select(Some(sel));
 
         let vis = rows[1].height as usize;
-        let scroll = sel.saturating_sub(vis / 2).min(filtered.len().saturating_sub(vis));
+        let scroll = sel
+            .saturating_sub(vis / 2)
+            .min(filtered.len().saturating_sub(vis));
         let mouse_pos = app.mouse_pos;
 
         for (vis_i, (_, name, size)) in filtered.iter().enumerate().skip(scroll).take(vis) {
@@ -364,14 +379,18 @@ fn draw_file_list_pane(f: &mut Frame, app: &mut AppState, area: Rect, draw_right
             let size_w = size_str.width();
             let avail_name = (rows[1].width as usize).saturating_sub(prefix_w + size_w + 2);
             let name_disp = truncate_width(name, avail_name);
-            let gap = (rows[1].width as usize)
-                .saturating_sub(prefix_w + name_disp.width() + size_w);
+            let gap =
+                (rows[1].width as usize).saturating_sub(prefix_w + name_disp.width() + size_w);
 
             let line = Line::from(vec![
                 Span::styled(
                     prefix,
                     Style::default()
-                        .fg(if is_sel { theme.accent_self } else { theme.gray_dim })
+                        .fg(if is_sel {
+                            theme.accent_self
+                        } else {
+                            theme.gray_dim
+                        })
                         .bg(bg)
                         .add_modifier(Modifier::BOLD),
                 ),
@@ -384,7 +403,11 @@ fn draw_file_list_pane(f: &mut Frame, app: &mut AppState, area: Rect, draw_right
                             theme.text_secondary
                         })
                         .bg(bg)
-                        .add_modifier(if is_sel { Modifier::BOLD } else { Modifier::empty() }),
+                        .add_modifier(if is_sel {
+                            Modifier::BOLD
+                        } else {
+                            Modifier::empty()
+                        }),
                 ),
                 Span::styled(" ".repeat(gap), Style::default().bg(bg)),
                 Span::styled(size_str, Style::default().fg(theme.gray).bg(bg)),
@@ -443,7 +466,8 @@ fn draw_file_list_pane(f: &mut Frame, app: &mut AppState, area: Rect, draw_right
                 width: w,
                 height: 1,
             };
-            let hov = mouse_pos.is_some_and(|(mx, my)| my == act_y && mx >= rect.x && mx < rect.right());
+            let hov =
+                mouse_pos.is_some_and(|(mx, my)| my == act_y && mx >= rect.x && mx < rect.right());
             buf.set_span(
                 bx,
                 act_y,
@@ -544,17 +568,24 @@ fn draw_live_preview_pane(f: &mut Frame, app: &mut AppState, area: Rect) {
                     width: w,
                     height: 1,
                 };
-                let hov = mouse_pos.is_some_and(|(mx, my)| {
-                    my == rect.y && mx >= rect.x && mx < rect.right()
-                });
+                let hov = mouse_pos
+                    .is_some_and(|(mx, my)| my == rect.y && mx >= rect.x && mx < rect.right());
                 buf.set_span(
                     bx,
                     rows[0].y,
                     &Span::styled(
                         *lbl,
                         Style::default()
-                            .fg(if hov { theme.bg_base } else { theme.accent_self })
-                            .bg(if hov { theme.accent_self } else { theme.bg_highlight })
+                            .fg(if hov {
+                                theme.bg_base
+                            } else {
+                                theme.accent_self
+                            })
+                            .bg(if hov {
+                                theme.accent_self
+                            } else {
+                                theme.bg_highlight
+                            })
                             .add_modifier(Modifier::BOLD),
                     ),
                     w,

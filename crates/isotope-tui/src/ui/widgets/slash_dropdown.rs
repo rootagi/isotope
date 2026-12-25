@@ -23,11 +23,11 @@ pub const MAX_DROPDOWN_ROWS: usize = 8;
 
 /// Commands whose first argument is a room username (triggers automatic scrollable peer list).
 const USER_ARG_COMMANDS: &[(&str, bool)] = &[
-    ("/msg ", true),     // /msg <user> <text>  -> append space so user types message immediately
-    ("/ttl ", true),     // /ttl <user> <sec> <text>
+    ("/msg ", true), // /msg <user> <text>  -> append space so user types message immediately
+    ("/ttl ", true), // /ttl <user> <sec> <text>
     ("/verify ", false), // /verify <user>
-    ("/kick ", false),   // /kick <user>
-    ("/ban ", false),    // /ban <user>
+    ("/kick ", false), // /kick <user>
+    ("/ban ", false), // /ban <user>
 ];
 
 #[derive(Debug, Clone)]
@@ -39,36 +39,186 @@ pub struct SlashCommandDef {
 }
 
 pub const SLASH_COMMANDS: &[SlashCommandDef] = &[
-    SlashCommandDef { command: "/anon", insert: "/anon ", description: "Ristretto255 SAG ring-signed anonymous message: /anon <text>", category: "opsec" },
-    SlashCommandDef { command: "/verify", insert: "/verify ", description: "Inspect peer 60-digit Safety Number & QR code: /verify <user>", category: "crypto" },
-    SlashCommandDef { command: "/join", insert: "/join ", description: "Join or switch to another #channel: /join <channel>", category: "comms" },
-    SlashCommandDef { command: "/leave", insert: "/leave", description: "Leave the current secondary #channel (or /leave <channel>)", category: "comms" },
-    SlashCommandDef { command: "/pin", insert: "/pin ", description: "Pin or unpin a message ID in the active channel: /pin <id>", category: "comms" },
-    SlashCommandDef { command: "/pins", insert: "/pins", description: "Open Pinned Messages Drawer for the active room", category: "comms" },
-    SlashCommandDef { command: "/preview", insert: "/preview ", description: "Zero-disk in-RAM Vault preview (Code/Hex/Image): /preview <file>", category: "vault" },
-    SlashCommandDef { command: "/backup-shards", insert: "/backup-shards", description: "Generate GF(256) 3-of-5 Shamir identity recovery shards", category: "crypto" },
-    SlashCommandDef { command: "/debug fps", insert: "/debug fps", description: "Toggle live Render Telemetry HUD (FPS, frame ms, PTY bytes)", category: "ui" },
-    SlashCommandDef { command: "/msg", insert: "/msg ", description: "Send encrypted direct message: /msg <user> <text>", category: "comms" },
-    SlashCommandDef { command: "/ttl", insert: "/ttl ", description: "Self-destructing DM: /ttl <user> <sec> <text>", category: "opsec" },
-    SlashCommandDef { command: "/react", insert: "/react ", description: "React to a message ID: /react <id> <emoji>", category: "comms" },
-    SlashCommandDef { command: "/search", insert: "/search ", description: "Search chat history (Ctrl+F inline search)", category: "comms" },
-    SlashCommandDef { command: "/send", insert: "/send ", description: "Offer encrypted file transfer: /send <path>", category: "file" },
-    SlashCommandDef { command: "/get", insert: "/get ", description: "Accept offered file transfer: /get <id>", category: "file" },
-    SlashCommandDef { command: "/browse", insert: "/browse", description: "Open interactive file picker to send a file", category: "file" },
-    SlashCommandDef { command: "/vault_put", insert: "/vault_put ", description: "Encrypt & store file in Vault: /vault_put <path>", category: "vault" },
-    SlashCommandDef { command: "/vault_get", insert: "/vault_get ", description: "Extract file from Vault to downloads/: /vault_get <name>", category: "vault" },
-    SlashCommandDef { command: "/vault_del", insert: "/vault_del ", description: "Shred & remove file from Vault: /vault_del <name>", category: "vault" },
-    SlashCommandDef { command: "/vault_list", insert: "/vault_list", description: "List files inside the unlocked Vault", category: "vault" },
-    SlashCommandDef { command: "/rekey", insert: "/rekey", description: "Force immediate Kyber-1024 post-quantum key rotation", category: "crypto" },
-    SlashCommandDef { command: "/theme", insert: "/theme ", description: "Switch theme: auto | night | oscura | tokyonight | rosepine | day | terminal", category: "ui" },
-    SlashCommandDef { command: "/settings", insert: "/settings", description: "Open interactive Settings & Options modal", category: "ui" },
-    SlashCommandDef { command: "/help", insert: "/help", description: "Open searchable keyboard shortcuts cheatsheet", category: "ui" },
-    SlashCommandDef { command: "/clear", insert: "/clear", description: "Clear local chat viewport messages", category: "ui" },
-    SlashCommandDef { command: "/kick", insert: "/kick ", description: "Admin: kick user from hub: /kick <user>", category: "admin" },
-    SlashCommandDef { command: "/ban", insert: "/ban ", description: "Admin: fingerprint-ban user: /ban <user|fp>", category: "admin" },
-    SlashCommandDef { command: "/voice_sim", insert: "/voice_sim", description: "Send test encrypted voice packet", category: "comms" },
-    SlashCommandDef { command: "/nuke", insert: "/nuke", description: "PANIC: broadcast duress alert & shred all local data", category: "opsec" },
-    SlashCommandDef { command: "/quit", insert: "/quit", description: "Safely disconnect and exit ISOTOPE", category: "system" },
+    SlashCommandDef {
+        command: "/anon",
+        insert: "/anon ",
+        description: "Ristretto255 SAG ring-signed anonymous message: /anon <text>",
+        category: "opsec",
+    },
+    SlashCommandDef {
+        command: "/verify",
+        insert: "/verify ",
+        description: "Inspect peer 60-digit Safety Number & QR code: /verify <user>",
+        category: "crypto",
+    },
+    SlashCommandDef {
+        command: "/join",
+        insert: "/join ",
+        description: "Join or switch to another #channel: /join <channel>",
+        category: "comms",
+    },
+    SlashCommandDef {
+        command: "/leave",
+        insert: "/leave",
+        description: "Leave the current secondary #channel (or /leave <channel>)",
+        category: "comms",
+    },
+    SlashCommandDef {
+        command: "/pin",
+        insert: "/pin ",
+        description: "Pin or unpin a message ID in the active channel: /pin <id>",
+        category: "comms",
+    },
+    SlashCommandDef {
+        command: "/pins",
+        insert: "/pins",
+        description: "Open Pinned Messages Drawer for the active room",
+        category: "comms",
+    },
+    SlashCommandDef {
+        command: "/preview",
+        insert: "/preview ",
+        description: "Zero-disk in-RAM Vault preview (Code/Hex/Image): /preview <file>",
+        category: "vault",
+    },
+    SlashCommandDef {
+        command: "/backup-shards",
+        insert: "/backup-shards",
+        description: "Generate GF(256) 3-of-5 Shamir identity recovery shards",
+        category: "crypto",
+    },
+    SlashCommandDef {
+        command: "/debug fps",
+        insert: "/debug fps",
+        description: "Toggle live Render Telemetry HUD (FPS, frame ms, PTY bytes)",
+        category: "ui",
+    },
+    SlashCommandDef {
+        command: "/msg",
+        insert: "/msg ",
+        description: "Send encrypted direct message: /msg <user> <text>",
+        category: "comms",
+    },
+    SlashCommandDef {
+        command: "/ttl",
+        insert: "/ttl ",
+        description: "Self-destructing DM: /ttl <user> <sec> <text>",
+        category: "opsec",
+    },
+    SlashCommandDef {
+        command: "/react",
+        insert: "/react ",
+        description: "React to a message ID: /react <id> <emoji>",
+        category: "comms",
+    },
+    SlashCommandDef {
+        command: "/search",
+        insert: "/search ",
+        description: "Search chat history (Ctrl+F inline search)",
+        category: "comms",
+    },
+    SlashCommandDef {
+        command: "/send",
+        insert: "/send ",
+        description: "Offer encrypted file transfer: /send <path>",
+        category: "file",
+    },
+    SlashCommandDef {
+        command: "/get",
+        insert: "/get ",
+        description: "Accept offered file transfer: /get <id>",
+        category: "file",
+    },
+    SlashCommandDef {
+        command: "/browse",
+        insert: "/browse",
+        description: "Open interactive file picker to send a file",
+        category: "file",
+    },
+    SlashCommandDef {
+        command: "/vault_put",
+        insert: "/vault_put ",
+        description: "Encrypt & store file in Vault: /vault_put <path>",
+        category: "vault",
+    },
+    SlashCommandDef {
+        command: "/vault_get",
+        insert: "/vault_get ",
+        description: "Extract file from Vault to downloads/: /vault_get <name>",
+        category: "vault",
+    },
+    SlashCommandDef {
+        command: "/vault_del",
+        insert: "/vault_del ",
+        description: "Shred & remove file from Vault: /vault_del <name>",
+        category: "vault",
+    },
+    SlashCommandDef {
+        command: "/vault_list",
+        insert: "/vault_list",
+        description: "List files inside the unlocked Vault",
+        category: "vault",
+    },
+    SlashCommandDef {
+        command: "/rekey",
+        insert: "/rekey",
+        description: "Force immediate Kyber-1024 post-quantum key rotation",
+        category: "crypto",
+    },
+    SlashCommandDef {
+        command: "/theme",
+        insert: "/theme ",
+        description: "Switch theme: auto | night | oscura | tokyonight | rosepine | day | terminal",
+        category: "ui",
+    },
+    SlashCommandDef {
+        command: "/settings",
+        insert: "/settings",
+        description: "Open interactive Settings & Options modal",
+        category: "ui",
+    },
+    SlashCommandDef {
+        command: "/help",
+        insert: "/help",
+        description: "Open searchable keyboard shortcuts cheatsheet",
+        category: "ui",
+    },
+    SlashCommandDef {
+        command: "/clear",
+        insert: "/clear",
+        description: "Clear local chat viewport messages",
+        category: "ui",
+    },
+    SlashCommandDef {
+        command: "/kick",
+        insert: "/kick ",
+        description: "Admin: kick user from hub: /kick <user>",
+        category: "admin",
+    },
+    SlashCommandDef {
+        command: "/ban",
+        insert: "/ban ",
+        description: "Admin: fingerprint-ban user: /ban <user|fp>",
+        category: "admin",
+    },
+    SlashCommandDef {
+        command: "/voice_sim",
+        insert: "/voice_sim",
+        description: "Send test encrypted voice packet",
+        category: "comms",
+    },
+    SlashCommandDef {
+        command: "/nuke",
+        insert: "/nuke",
+        description: "PANIC: broadcast duress alert & shred all local data",
+        category: "opsec",
+    },
+    SlashCommandDef {
+        command: "/quit",
+        insert: "/quit",
+        description: "Safely disconnect and exit ISOTOPE",
+        category: "system",
+    },
 ];
 
 #[derive(Debug, Clone)]
@@ -182,7 +332,13 @@ impl SlashDropdownState {
                 ));
             } else if let Some((score, indices)) = matcher.fuzzy_indices(&def.command[1..], query) {
                 let shifted = indices.into_iter().map(|i| i + 1).collect();
-                scored.push((score, SlashMatch { def, indices: shifted }));
+                scored.push((
+                    score,
+                    SlashMatch {
+                        def,
+                        indices: shifted,
+                    },
+                ));
             }
         }
 
@@ -347,9 +503,8 @@ impl SlashDropdownState {
     }
 
     pub fn contains_point(&self, col: u16, row: u16) -> bool {
-        self.last_area.is_some_and(|a| {
-            col >= a.x && col < a.right() && row >= a.y && row < a.bottom()
-        })
+        self.last_area
+            .is_some_and(|a| col >= a.x && col < a.right() && row >= a.y && row < a.bottom())
     }
 
     pub fn render(&mut self, anchor_above: Rect, buf: &mut Buffer, theme: &Theme) {
@@ -448,9 +603,15 @@ impl SlashDropdownState {
                     };
                     buf.set_style(row_rect, bg_style);
 
-                    let bold = if is_sel { Modifier::BOLD } else { Modifier::empty() };
-                    let normal_style =
-                        Style::default().fg(theme.text_primary).bg(row_bg).add_modifier(bold);
+                    let bold = if is_sel {
+                        Modifier::BOLD
+                    } else {
+                        Modifier::empty()
+                    };
+                    let normal_style = Style::default()
+                        .fg(theme.text_primary)
+                        .bg(row_bg)
+                        .add_modifier(bold);
                     let match_style = Style::default()
                         .fg(theme.fuzzy_accent)
                         .bg(row_bg)
@@ -526,9 +687,15 @@ impl SlashDropdownState {
                     };
                     buf.set_style(row_rect, bg_style);
 
-                    let bold = if is_sel { Modifier::BOLD } else { Modifier::empty() };
-                    let normal_style =
-                        Style::default().fg(theme.text_primary).bg(row_bg).add_modifier(bold);
+                    let bold = if is_sel {
+                        Modifier::BOLD
+                    } else {
+                        Modifier::empty()
+                    };
+                    let normal_style = Style::default()
+                        .fg(theme.text_primary)
+                        .bg(row_bg)
+                        .add_modifier(bold);
                     let match_style = Style::default()
                         .fg(theme.fuzzy_accent)
                         .bg(row_bg)
@@ -562,7 +729,11 @@ impl SlashDropdownState {
                         Span::styled(
                             "@",
                             Style::default()
-                                .fg(if is_mention { theme.accent_self } else { theme.gray })
+                                .fg(if is_mention {
+                                    theme.accent_self
+                                } else {
+                                    theme.gray
+                                })
                                 .bg(row_bg)
                                 .add_modifier(bold),
                         ),
@@ -586,7 +757,10 @@ impl SlashDropdownState {
                         spans.push(Span::styled(" ".repeat(gap), bg_style));
                     }
                     if row_w > used + badge.width() {
-                        spans.push(Span::styled(badge, Style::default().fg(badge_color).bg(row_bg)));
+                        spans.push(Span::styled(
+                            badge,
+                            Style::default().fg(badge_color).bg(row_bg),
+                        ));
                     }
 
                     buf.set_line(inner.x, y, &Line::from(spans), row_w as u16);
@@ -622,7 +796,13 @@ fn find_trailing_mention(input: &str) -> Option<(usize, &str)> {
     }
     let last_ws = input.rfind(|c: char| c.is_whitespace());
     let token_start = match last_ws {
-        Some(idx) => idx + input[idx..].chars().next().map(|c| c.len_utf8()).unwrap_or(1),
+        Some(idx) => {
+            idx + input[idx..]
+                .chars()
+                .next()
+                .map(|c| c.len_utf8())
+                .unwrap_or(1)
+        }
         None => 0,
     };
     let token = &input[token_start..];
@@ -663,7 +843,10 @@ fn build_highlighted_spans(
         }
     }
     if !run.is_empty() {
-        spans.push(Span::styled(run, if run_is_match { matched } else { normal }));
+        spans.push(Span::styled(
+            run,
+            if run_is_match { matched } else { normal },
+        ));
     }
     spans
 }

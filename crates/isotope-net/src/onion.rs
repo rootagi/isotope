@@ -1,8 +1,11 @@
+use anyhow::{bail, Result};
+use chacha20poly1305::{
+    aead::{Aead, KeyInit},
+    AeadCore, ChaCha20Poly1305, Key, Nonce,
+};
 use isotope_crypto::e2ee::random_x25519_secret;
 use rand::rngs::OsRng;
 use x25519_dalek::{PublicKey as DhPublicKey, StaticSecret};
-use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce, AeadCore, aead::{Aead, KeyInit}};
-use anyhow::{Result, bail};
 
 /// Represents a node in an onion circuit.
 #[derive(Clone)]
@@ -92,7 +95,10 @@ pub fn build_onion_packet(payload: Vec<u8>, hops: &[Hop]) -> Result<Vec<u8>> {
 ///
 /// Returns `(Some(next_hop_addr), next_packet_with_ephemeral_pk)` for intermediate relays,
 /// or `(None, final_payload)` at the exit node.
-pub fn peel_onion_layer(packet: &[u8], node_secret: &StaticSecret) -> Result<(Option<String>, Vec<u8>)> {
+pub fn peel_onion_layer(
+    packet: &[u8],
+    node_secret: &StaticSecret,
+) -> Result<(Option<String>, Vec<u8>)> {
     if packet.len() < 32 + 12 + 16 {
         bail!("Onion packet too short");
     }

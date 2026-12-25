@@ -12,8 +12,8 @@ pub mod transcript;
 
 pub use bookmarks::{
     format_invite_uri, is_protected_vault_entry, load_bookmarks, load_profile, load_trust_store,
-    parse_invite_uri, save_bookmarks, save_profile, save_trust_store, upsert_bookmark,
-    HubBookmark, ParsedInviteUri, TransportKind, VaultProfile,
+    parse_invite_uri, save_bookmarks, save_profile, save_trust_store, upsert_bookmark, HubBookmark,
+    ParsedInviteUri, TransportKind, VaultProfile,
 };
 pub use error::VaultError;
 pub use filesystem::{Directory, FileEntry, Vault};
