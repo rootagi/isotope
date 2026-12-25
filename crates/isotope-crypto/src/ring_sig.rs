@@ -14,8 +14,16 @@ use curve25519_dalek::{
     ristretto::{CompressedRistretto, RistrettoPoint},
     scalar::Scalar,
 };
-use rand::rngs::OsRng;
+use rand::{rngs::OsRng, RngCore};
 use zeroize::{Zeroize, ZeroizeOnDrop};
+
+fn random_scalar() -> Scalar {
+    let mut wide = [0u8; 64];
+    OsRng.fill_bytes(&mut wide);
+    let scalar = Scalar::from_bytes_mod_order_wide(&wide);
+    wide.zeroize();
+    scalar
+}
 
 /// A Ristretto255 keypair suitable for SAG ring signatures.
 #[derive(Zeroize, ZeroizeOnDrop)]
@@ -28,7 +36,7 @@ pub struct RingKeypair {
 impl RingKeypair {
     /// Generate a fresh random Ristretto255 ring keypair.
     pub fn generate() -> Self {
-        let secret = Scalar::random(&mut OsRng);
+        let secret = random_scalar();
         let public = (secret * RISTRETTO_BASEPOINT_POINT).compress().to_bytes();
         Self { secret, public }
     }
@@ -124,7 +132,7 @@ pub fn ring_sign(
     let mut challenges = vec![Scalar::ZERO; n];
 
     // Step 1: Random commitment u * G
-    let mut u = Scalar::random(&mut OsRng);
+    let mut u = random_scalar();
     let u_point = u * RISTRETTO_BASEPOINT_POINT;
     let next_idx = (my_idx + 1) % n;
     challenges[next_idx] = hash_to_scalar(&domain, &u_point);
@@ -132,7 +140,7 @@ pub fn ring_sign(
     // Step 2: Simulate all other ring members with random responses
     let mut i = next_idx;
     while i != my_idx {
-        responses[i] = Scalar::random(&mut OsRng);
+        responses[i] = random_scalar();
         let l_i = responses[i] * RISTRETTO_BASEPOINT_POINT + challenges[i] * ring_points[i];
         let step_next = (i + 1) % n;
         challenges[step_next] = hash_to_scalar(&domain, &l_i);

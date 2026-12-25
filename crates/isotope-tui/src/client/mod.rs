@@ -687,7 +687,7 @@ async fn network_worker(
 
         let builder = match Builder::new("Noise_XX_25519_ChaChaPoly_BLAKE2b".parse().unwrap())
             .local_private_key(&id.keypair.private)
-            .build_initiator()
+            .and_then(|b| b.build_initiator())
         {
             Ok(h) => h,
             Err(e) => {

@@ -20,7 +20,7 @@ use snow::Builder;
 use std::fs;
 use std::time::{Duration, Instant};
 use tokio::net::{TcpListener, TcpStream};
-use x25519_dalek::{PublicKey as DhPublicKey, StaticSecret};
+use x25519_dalek::PublicKey as DhPublicKey;
 
 fn unique_tmp(prefix: &str, ext: &str) -> String {
     format!(
@@ -210,9 +210,9 @@ fn test_hidden_vault_dual_region_plausible_deniability() {
 
 #[test]
 fn test_onion_3hop_build_and_peel_roundtrip() {
-    let s1 = StaticSecret::random_from_rng(rand::rngs::OsRng);
-    let s2 = StaticSecret::random_from_rng(rand::rngs::OsRng);
-    let s3 = StaticSecret::random_from_rng(rand::rngs::OsRng);
+    let s1 = isotope_crypto::e2ee::random_x25519_secret();
+    let s2 = isotope_crypto::e2ee::random_x25519_secret();
+    let s3 = isotope_crypto::e2ee::random_x25519_secret();
 
     let hops = vec![
         Hop { pk: *DhPublicKey::from(&s1).as_bytes(), addr: "entry.onion:9001".into() },
@@ -280,6 +280,7 @@ async fn connect_test_client(
     let mut stream = TcpStream::connect(addr).await.unwrap();
     let mut hs = Builder::new("Noise_XX_25519_ChaChaPoly_BLAKE2b".parse().unwrap())
         .local_private_key(&id.keypair.private)
+        .unwrap()
         .build_initiator()
         .unwrap();
     let mut buf = vec![0u8; 65535];

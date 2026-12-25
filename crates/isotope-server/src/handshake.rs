@@ -20,7 +20,7 @@ pub async fn perform_server_handshake(
     _addr: SocketAddr,
 ) -> Result<(Arc<Mutex<NoiseSession>>, String)> {
     let builder = Builder::new("Noise_XX_25519_ChaChaPoly_BLAKE2b".parse()?);
-    let mut handshake = builder.local_private_key(&id.keypair.private).build_responder()?;
+    let mut handshake = builder.local_private_key(&id.keypair.private)?.build_responder()?;
     let mut buf = vec![0u8; 65535];
 
     let msg = timeout(Duration::from_secs(HANDSHAKE_TIMEOUT_SEC), read_packet(stream)).await??;

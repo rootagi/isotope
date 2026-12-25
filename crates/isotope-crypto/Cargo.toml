@@ -19,7 +19,6 @@ chrono = { workspace = true }
 curve25519-dalek = { workspace = true }
 ed25519-dalek = { workspace = true }
 hex = { workspace = true }
-hmac = { workspace = true }
 pqcrypto-kyber = { workspace = true }
 pqcrypto-traits = { workspace = true }
 rand = { workspace = true }

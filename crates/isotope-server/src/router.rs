@@ -108,7 +108,11 @@ pub async fn handle_client(
                     addr,
                     "🚫",
                     "BANNED",
-                    format!("{} tried to join (Reason: {})", username, reason.value()),
+                    format!(
+                        "Fingerprint {} rejected ({})",
+                        &fp[..fp.len().min(8)],
+                        reason.value()
+                    ),
                 );
                 bail!("User Banned");
             }
@@ -153,7 +157,7 @@ pub async fn handle_client(
                 addr,
                 "●",
                 "JOINED",
-                format!("{} @ #{}", username.clone().bold(), group.clone().cyan()),
+                format!("Client {} authenticated", &fp[..fp.len().min(8)]),
             );
             state.push_log(
                 "●",
@@ -208,7 +212,11 @@ pub async fn handle_client(
                         addr,
                         "📬",
                         "MAILBOX",
-                        format!("Delivered {} messages to {}", valid_msgs.len(), username),
+                        format!(
+                            "Delivered {} queued messages to {}",
+                            valid_msgs.len(),
+                            &fp[..fp.len().min(8)]
+                        ),
                     );
                     for sm in valid_msgs {
                         let data = bincode::serialize(&sm.msg)?;
@@ -337,7 +345,7 @@ pub async fn handle_client(
                                         addr,
                                         "📥",
                                         "SAVED",
-                                        format!("Offline DM for {} (TTL: {:?})", target, ttl),
+                                        format!("Queued offline DM (TTL: {:?})", ttl),
                                     );
                                 }
                             }
@@ -349,7 +357,10 @@ pub async fn handle_client(
                             addr,
                             "🚨",
                             "DURESS",
-                            format!("{} triggered emergency distress in #{}", my_username, my_group),
+                            format!(
+                                "Emergency distress signal from {}",
+                                &my_fp[..my_fp.len().min(8)]
+                            ),
                         );
                         state_inner.send_to_group(
                             &my_group,
@@ -430,7 +441,10 @@ pub async fn handle_client(
                                     addr,
                                     "🔑",
                                     "REKEY",
-                                    format!("Rotated Kyber-1024 session key for {}", my_username),
+                                    format!(
+                                        "Rotated Kyber-1024 session key for {}",
+                                        &my_fp[..my_fp.len().min(8)]
+                                    ),
                                 );
                             }
                         }
@@ -456,7 +470,11 @@ pub async fn handle_client(
                             addr,
                             "📎",
                             "FILE",
-                            format!("{} offered '{}' ({} B)", my_username, file_name, file_size),
+                            format!(
+                                "Client {} relayed file offer ({} B)",
+                                &my_fp[..my_fp.len().min(8)],
+                                file_size
+                            ),
                         );
                         state_inner.send_to_group(
                             &my_group,
@@ -871,7 +889,12 @@ pub async fn handle_client(
     state.file_offers.retain(|_, (owner_fp, _)| owner_fp != &my_fp);
     state.push_log("○", "LEFT", format!("`@{}` disconnected from `#{}`", my_username, my_group));
 
-    log_event(addr, "🔴", "LEFT", format!("{}", my_username.clone().dim()));
+    log_event(
+        addr,
+        "🔴",
+        "LEFT",
+        format!("Client {} disconnected", &my_fp[..my_fp.len().min(8)]),
+    );
     state.broadcast_peer_list(&my_group);
     state.broadcast_channel_members(&my_group);
     for ch in left_channels {
