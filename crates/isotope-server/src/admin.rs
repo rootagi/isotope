@@ -9,7 +9,7 @@ use isotope_protocol::WireMessage;
 pub async fn handle_admin_command(
     command: String,
     target: String,
-    my_username: &str,
+    _my_username: &str,
     my_fp: &str,
     my_group: &str,
     addr: SocketAddr,
